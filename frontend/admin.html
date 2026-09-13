@@ -3,13 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VoiceDesk — Admin</title>
+    <title>VoiceDesk — admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="admin.css" />
   </head>
   <body>
     <header class="topbar">
-      <h1>VoiceDesk <span class="dim">/ admin</span></h1>
-      <a class="back-link" href="index.html">&larr; call demo</a>
+      <a class="mark" href="admin.html" aria-label="VoiceDesk">
+        <svg width="20" height="20" viewBox="0 0 22 22" fill="none" aria-hidden="true">
+          <path d="M4 13c0-4.4 3.1-8 7-8s7 3.6 7 8" stroke="#d98e3f" stroke-width="1.6" stroke-linecap="round" />
+          <path d="M2 13c0-5.5 4-10 9-10s9 4.5 9 10" stroke="#4fb8ae" stroke-width="1.6" stroke-linecap="round" opacity="0.6" />
+          <rect x="3" y="13" width="3.4" height="5" rx="1.4" fill="#4fb8ae" />
+          <rect x="15.6" y="13" width="3.4" height="5" rx="1.4" fill="#d98e3f" />
+        </svg>
+        VoiceDesk<span class="suite">admin</span>
+      </a>
+      <a class="back-link" href="index.html">&larr; call console</a>
     </header>
 
     <div id="dbWarning" class="banner warn" hidden>
@@ -34,6 +49,8 @@
           <button type="button" id="cancelNewClientBtn" class="ghost">Cancel</button>
         </form>
       </section>
+
+      <p id="pickerHint" class="dim picker-hint">Select or create a business above to edit its setup and review its calls.</p>
 
       <section id="clientArea" class="client-area" hidden>
         <nav class="tabs">

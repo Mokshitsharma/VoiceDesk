@@ -1,5 +1,6 @@
 const TARGET_SR = 16000; // must match backend AUDIO_SAMPLE_RATE
 const FRAME_MS = 20;
+const BAR_COUNT = 28;
 
 const els = {
   call: document.getElementById('callBtn'),
@@ -10,7 +11,41 @@ const els = {
   speaking: document.getElementById('speaking'),
   partial: document.getElementById('partial'),
   log: document.getElementById('log'),
+  waveform: document.getElementById('waveform'),
+  logEmpty: document.getElementById('logEmpty'),
+  callMeta: document.getElementById('callMeta'),
+  metaRate: document.getElementById('metaRate'),
+  metaId: document.getElementById('metaId'),
 };
+
+let ws = null;
+let audioCtx = null;
+let micStream = null;
+let workletNode = null;
+let sourceNode = null;
+let playCursor = 0; // next scheduled playback time in audioCtx time
+let resampleRemainder = new Float32Array(0);
+let agentSpeaking = false;
+
+function setStatus(s, cls = '') {
+  els.status.textContent = s;
+  els.status.className = `status-pill ${cls}`;
+}
+
+function logLine(who, text) {
+  const div = document.createElement('div');
+  div.className = `entry ${who}`;
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  const label = document.createElement('span');
+  label.className = 'who';
+  label.textContent = who === 'agent' ? 'agent' : who === 'caller' ? 'you' : '';
+  const body = document.createElement('span');
+  body.textContent = text;
+  div.append(dot, label, body);
+  els.log.prepend(div);
+  els.logEmpty.hidden = true;
+}
 
 /* ---------- client list (optional — links a call to a business) ---------- */
 
@@ -31,25 +66,39 @@ async function loadClients() {
 }
 loadClients();
 
-let ws = null;
-let audioCtx = null;
-let micStream = null;
-let workletNode = null;
-let sourceNode = null;
-let playCursor = 0; // next scheduled playback time in audioCtx time
-let resampleRemainder = new Float32Array(0);
+/* ---------- live waveform: reflects real mic / playback amplitude ---------- */
 
-function setStatus(s, cls = '') {
-  els.status.textContent = s;
-  els.status.className = cls;
+const bars = [];
+const barWeights = [];
+for (let i = 0; i < BAR_COUNT; i++) {
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  els.waveform.appendChild(bar);
+  bars.push(bar);
+  barWeights.push(0.45 + Math.random() * 0.55);
 }
 
-function logLine(who, text) {
-  const div = document.createElement('div');
-  div.className = `line ${who}`;
-  div.textContent = `${who === 'agent' ? '🤖' : who === 'caller' ? '🧑' : 'ℹ️'} ${text}`;
-  els.log.prepend(div);
+let micLevel = 0;
+let playLevel = 0;
+
+function rms(float32) {
+  let sum = 0;
+  for (let i = 0; i < float32.length; i++) sum += float32[i] * float32[i];
+  return Math.sqrt(sum / float32.length);
 }
+
+(function tick(t) {
+  micLevel *= 0.86;
+  playLevel *= 0.86;
+  const active = agentSpeaking ? playLevel : micLevel;
+  els.waveform.className = 'waveform' + (active > 0.01 ? (agentSpeaking ? ' signal' : ' wire') : '');
+  for (let i = 0; i < BAR_COUNT; i++) {
+    const wobble = 0.75 + 0.25 * Math.sin(t / 240 + i * 0.7);
+    const h = 6 + Math.min(1, active * 5.5) * 80 * barWeights[i] * wobble;
+    bars[i].style.height = `${h}px`;
+  }
+  requestAnimationFrame(tick);
+})(0);
 
 /* ---------- outbound: mic -> 16k PCM16 ---------- */
 
@@ -86,7 +135,13 @@ function playPcm16(arrayBuf) {
   const n = arrayBuf.byteLength / 2;
   const buffer = audioCtx.createBuffer(1, n, TARGET_SR);
   const ch = buffer.getChannelData(0);
-  for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 0x8000;
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) {
+    const s = view.getInt16(i * 2, true) / 0x8000;
+    ch[i] = s;
+    sumSq += s * s;
+  }
+  playLevel = Math.sqrt(sumSq / n);
 
   const src = audioCtx.createBufferSource();
   src.buffer = buffer;
@@ -129,7 +184,8 @@ async function startCall() {
     wireMic();
     setStatus('connected', 'ok');
     els.hang.disabled = false;
-    logLine('info', `call started in ${els.mode.value} mode — use headphones`);
+    const modeLabel = els.mode.value === 'agent' ? 'live agent' : 'echo test';
+    logLine('info', `call started in ${modeLabel} mode`);
   };
 
   ws.onmessage = (ev) => {
@@ -161,6 +217,7 @@ function wireMic() {
     for (const b of batch) { merged.set(b, o); o += b.length; }
     batch = [];
     batchSamples = 0;
+    micLevel = rms(merged);
     ws.send(floatTo16kPCM(merged, inRate));
   };
 
@@ -172,7 +229,10 @@ function wireMic() {
 function handleEvent(msg) {
   switch (msg.type) {
     case 'ready':
-      logLine('info', `ready · callId ${msg.callId.slice(0, 8)} · ${msg.sampleRate} Hz`);
+      els.metaRate.textContent = `${msg.sampleRate} Hz`;
+      els.metaId.textContent = `#${msg.callId.slice(0, 8)}`;
+      els.callMeta.hidden = false;
+      logLine('info', 'connected');
       break;
     case 'partial_transcript':
       els.partial.textContent = msg.text;
@@ -185,14 +245,18 @@ function handleEvent(msg) {
       logLine('agent', msg.text);
       break;
     case 'agent_speaking':
+      agentSpeaking = msg.value;
       els.speaking.hidden = !msg.value;
       break;
     case 'interrupted':
       playCursor = 0;
-      logLine('info', `agent interrupted (${msg.reason})`);
+      logLine('info', `interrupted — ${msg.reason}`);
       break;
     case 'call_should_end':
       logLine('info', `call ending: ${msg.reason}`);
+      break;
+    case 'booking_confirmed':
+      logLine('info', `booking confirmed for ${msg.booking?.customerName || 'caller'}`);
       break;
     default:
       break;
@@ -207,9 +271,14 @@ function endCall(fromServer = false) {
   if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
   if (ws && ws.readyState === WebSocket.OPEN) ws.close();
   ws = null; audioCtx = null; micStream = null; workletNode = null; sourceNode = null;
+  agentSpeaking = false;
+  micLevel = 0;
+  playLevel = 0;
+  els.callMeta.hidden = true;
   els.call.disabled = false;
   els.hang.disabled = true;
   els.speaking.hidden = true;
+  els.partial.textContent = '';
   setStatus(fromServer ? 'call ended' : 'hung up');
 }
 

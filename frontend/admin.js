@@ -9,6 +9,7 @@ const els = {
   newBizName: document.getElementById('newBizName'),
   newIndustry: document.getElementById('newIndustry'),
   cancelNewClientBtn: document.getElementById('cancelNewClientBtn'),
+  pickerHint: document.getElementById('pickerHint'),
   clientArea: document.getElementById('clientArea'),
   tabs: document.querySelectorAll('.tab'),
   configForm: document.getElementById('configForm'),
@@ -63,10 +64,12 @@ async function selectClient(id) {
   currentClientId = id || null;
   if (!currentClientId) {
     els.clientArea.hidden = true;
+    els.pickerHint.hidden = false;
     return;
   }
   const client = await api(`/${currentClientId}`);
   populateConfigForm(client.config || {});
+  els.pickerHint.hidden = true;
   els.clientArea.hidden = false;
   await Promise.all([loadCalls(), loadBookings()]);
 }

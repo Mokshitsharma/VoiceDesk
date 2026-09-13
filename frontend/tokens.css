@@ -1,0 +1,70 @@
+/*
+ * Shared design tokens for VoiceDesk's two surfaces (call console + admin).
+ * Palette story: a night switchboard — deep ink navy, with two signal
+ * colors that carry real meaning rather than decoration:
+ *   --signal (brass)  = the business / the agent's voice
+ *   --wire   (teal)   = the live line / the caller's voice
+ */
+:root {
+  --ink: #13161f;
+  --panel: #1b2030;
+  --panel-raised: #212739;
+  --line: #2b3247;
+  --line-soft: #232a3c;
+  --paper: #edeae1;
+  --paper-dim: #a9aebd;
+  --paper-faint: #6d7387;
+
+  --signal: #d98e3f;
+  --signal-dim: #7a5a30;
+  --wire: #4fb8ae;
+  --wire-dim: #34645f;
+  --caution: #e2695a;
+  --caution-dim: #6e2f28;
+  --ok: #6fbf7a;
+
+  --display: 'Fraunces', ui-serif, Georgia, serif;
+  --sans: 'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+}
+
+* { box-sizing: border-box; }
+
+/* wins over any author rule that sets its own `display` (e.g. flex utility
+   classes), so [hidden] can't be silently overridden by a specificity tie */
+[hidden] { display: none !important; }
+
+html { color-scheme: dark; }
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: 15px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--wire); }
+
+::selection { background: var(--signal-dim); color: var(--paper); }
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--wire);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
