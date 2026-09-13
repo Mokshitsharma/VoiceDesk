@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceDesk — Admin</title>
+    <link rel="stylesheet" href="admin.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>VoiceDesk <span class="dim">/ admin</span></h1>
+      <a class="back-link" href="index.html">&larr; call demo</a>
+    </header>
+
+    <div id="dbWarning" class="banner warn" hidden>
+      Database not connected — the admin panel needs MongoDB. Set
+      <code>MONGODB_URI</code> in <code>backend/.env</code> and restart the server.
+    </div>
+
+    <main class="wrap">
+      <section class="panel client-picker">
+        <label class="field">
+          Client
+          <select id="clientSel">
+            <option value="">— select a business —</option>
+          </select>
+        </label>
+        <button id="newClientBtn" class="ghost">+ New client</button>
+
+        <form id="newClientForm" class="inline-form" hidden>
+          <input id="newBizName" type="text" placeholder="Business name" required />
+          <input id="newIndustry" type="text" placeholder="Industry (optional)" />
+          <button type="submit" class="primary">Create</button>
+          <button type="button" id="cancelNewClientBtn" class="ghost">Cancel</button>
+        </form>
+      </section>
+
+      <section id="clientArea" class="client-area" hidden>
+        <nav class="tabs">
+          <button class="tab active" data-tab="config">Config</button>
+          <button class="tab" data-tab="calls">Calls</button>
+          <button class="tab" data-tab="bookings">Bookings</button>
+        </nav>
+
+        <section id="tab-config" class="tab-panel active">
+          <form id="configForm">
+            <div class="panel">
+              <h2>Persona</h2>
+              <label class="field">
+                Greeting
+                <textarea id="cfgGreeting" rows="2"></textarea>
+              </label>
+              <label class="field">
+                Voice persona
+                <input id="cfgPersona" type="text" placeholder="e.g. friendly, concise, professional" />
+              </label>
+              <label class="field">
+                Language
+                <input id="cfgLanguage" type="text" placeholder="en" />
+              </label>
+            </div>
+
+            <div class="panel">
+              <h2>Business hours</h2>
+              <div class="row">
+                <label class="field small">
+                  Open
+                  <input id="cfgOpen" type="time" />
+                </label>
+                <label class="field small">
+                  Close
+                  <input id="cfgClose" type="time" />
+                </label>
+                <label class="field small">
+                  Slot length (min)
+                  <input id="cfgSlotMin" type="number" min="5" step="5" />
+                </label>
+              </div>
+              <div class="field">
+                Open days
+                <div id="cfgDays" class="days"></div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2>Escalation keywords</h2>
+              <label class="field">
+                Comma-separated — a caller saying any of these ends the call and hands off to a human
+                <input id="cfgEscalation" type="text" placeholder="emergency, human, manager" />
+              </label>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2>FAQ knowledge base</h2>
+                <button type="button" id="addFaqBtn" class="ghost">+ Add FAQ</button>
+              </div>
+              <div id="faqList" class="faq-list"></div>
+            </div>
+
+            <div class="save-row">
+              <button type="submit" class="primary">Save changes</button>
+              <span id="saveStatus" class="save-status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section id="tab-calls" class="tab-panel">
+          <div class="panel">
+            <h2>Recent calls</h2>
+            <div id="callsList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="tab-bookings" class="tab-panel">
+          <div class="panel">
+            <h2>Bookings</h2>
+            <table class="table">
+              <thead>
+                <tr><th>Customer</th><th>Phone</th><th>Slot time</th><th>Status</th></tr>
+              </thead>
+              <tbody id="bookingsBody"></tbody>
+            </table>
+            <p id="bookingsEmpty" class="dim" hidden>No bookings yet.</p>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="admin.js"></script>
+  </body>
+</html>

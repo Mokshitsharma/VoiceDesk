@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceDesk — Call Demo</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <h1>VoiceDesk</h1>
+      <p class="tag">AI voice receptionist — browser call demo</p>
+
+      <label class="mode">
+        Client <span class="dim">(optional — links this call to a business for transcript/booking logging)</span>
+        <select id="clientSel">
+          <option value="">— none —</option>
+        </select>
+      </label>
+
+      <label class="mode">
+        Mode
+        <select id="modeSel">
+          <option value="echo">Phase 1 · echo (no AI)</option>
+          <option value="agent">Agent · STT → dialogue → TTS</option>
+        </select>
+      </label>
+
+      <div class="controls">
+        <button id="callBtn" class="primary">Call now</button>
+        <button id="hangBtn" class="danger" disabled>Hang up</button>
+      </div>
+
+      <p class="status-row">
+        Status: <span id="status">idle</span>
+        <span id="speaking" class="pill" hidden>agent speaking…</span>
+      </p>
+
+      <p class="partial" id="partial"></p>
+      <div class="log" id="log"></div>
+
+      <p class="hint">Use headphones — echo mode plays your mic straight back and will feed back through speakers.</p>
+      <p class="hint"><a href="admin.html">Admin panel &rarr;</a></p>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

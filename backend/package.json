@@ -1,0 +1,28 @@
+{
+  "name": "voicedesk-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VoiceDesk backend — real-time voice agent (WebSocket audio pipeline)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon --watch src src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "chrono-node": "^2.10.1",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "ioredis": "^5.4.1",
+    "mongoose": "^8.5.1",
+    "pino": "^9.3.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4",
+    "pino-pretty": "^11.2.2"
+  }
+}
