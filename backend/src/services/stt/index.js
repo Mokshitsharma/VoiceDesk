@@ -12,7 +12,7 @@ import { breakers } from '../../util/circuitBreaker.js';
 export class EchoSttProvider extends SttProvider {
   #frames = 0;
 
-  pushAudio(pcm16) {
+  pushAudio(_pcm16) {
     this.#frames++;
     if (this.#frames % 25 === 0) {
       this.emit('partial', { text: `(listening… ${this.#frames} frames)` });

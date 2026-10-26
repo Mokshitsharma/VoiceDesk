@@ -3,13 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "VoiceDesk backend — real-time voice agent (WebSocket audio pipeline)",
+  "description": "VoiceDesk backend \u2014 real-time voice agent (WebSocket audio pipeline)",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon --watch src src/index.js",
     "seed:client": "node scripts/create-client.mjs",
-    "start:demo": "node scripts/demo-start.mjs"
+    "start:demo": "node scripts/demo-start.mjs",
+    "test": "node --import ./test/setup.mjs --test --test-concurrency=1 \"test/*.test.js\"",
+    "coverage": "c8 --check-coverage --lines 80 --functions 75 --branches 70 --reporter=text-summary --reporter=json-summary node --import ./test/setup.mjs --test --test-concurrency=1 \"test/*.test.js\"",
+    "lint": "eslint .",
+    "eval": "node --import ./test/setup.mjs eval/run-eval.mjs",
+    "loadtest": "node --import ./test/setup.mjs eval/loadtest.mjs"
   },
   "engines": {
     "node": ">=18"
