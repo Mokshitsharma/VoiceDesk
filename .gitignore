@@ -8,3 +8,4 @@ dist/
 coverage/
 data/
 results/runs/*/items.jsonl
+!backend/eval/data/
