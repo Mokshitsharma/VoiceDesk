@@ -2,13 +2,14 @@ import { SttProvider } from './SttProvider.js';
 import { DeepgramSttProvider } from './DeepgramSttProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
+import { breakers } from '../../util/circuitBreaker.js';
 
 /**
  * Phase 1 stub: no real transcription. Emits a placeholder 'final' when the
  * utterance ends so the rest of the pipeline (dialogue, TTS) can be wired and
  * timed before a real STT vendor is plugged in.
  */
-class EchoSttProvider extends SttProvider {
+export class EchoSttProvider extends SttProvider {
   #frames = 0;
 
   pushAudio(pcm16) {
@@ -43,4 +44,13 @@ export function createStt() {
     return REGISTRY.echo();
   }
   return factory();
+}
+
+/**
+ * False when the real STT vendor's circuit breaker is open: the call should apologise and
+ * end instead of opening another doomed vendor socket. Always true for the offline stub.
+ */
+export function sttAvailable() {
+  if (config.providers.stt !== 'deepgram' || !config.deepgram.apiKey) return true;
+  return breakers.stt.state !== 'open' || breakers.stt.canRequest();
 }

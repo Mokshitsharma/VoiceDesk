@@ -3,6 +3,8 @@ import { DeepgramTtsProvider } from './DeepgramTtsProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { float32ToPcm16 } from '../../ws/audio.js';
+import { breakers } from '../../util/circuitBreaker.js';
+import { inc } from '../../util/metrics.js';
 
 /**
  * Phase 1 stub: renders text as a short pattern of tones (one ~90ms blip per
@@ -10,7 +12,7 @@ import { float32ToPcm16 } from '../../ws/audio.js';
  * PCM source so the dialogue -> TTS -> playback path and its latency marks can
  * be exercised before Piper/Coqui are installed.
  */
-class EchoTtsProvider extends TtsProvider {
+export class EchoTtsProvider extends TtsProvider {
   async *synthesize(text, { signal } = {}) {
     const sr = config.audio.sampleRate;
     const words = String(text).trim().split(/\s+/).filter(Boolean).slice(0, 40);
@@ -38,9 +40,48 @@ class EchoTtsProvider extends TtsProvider {
   }
 }
 
+/**
+ * Fallback chain: primary (Deepgram) behind a circuit breaker, then the offline echo
+ * tones. Falls back only if the primary fails before its first audio chunk — once
+ * audio has started we never splice two voices together mid-sentence.
+ */
+export class FallbackTtsProvider extends TtsProvider {
+  constructor(primary, secondary, breaker = breakers.tts) {
+    super();
+    Object.assign(this, { primary, secondary, breaker });
+  }
+
+  async *synthesize(text, opts = {}) {
+    if (this.breaker.canRequest()) {
+      let started = false;
+      try {
+        for await (const chunk of this.primary.synthesize(text, opts)) {
+          if (!started) this.breaker.onSuccess();
+          started = true;
+          yield chunk;
+        }
+        if (!started) this.breaker.onSuccess();
+        return;
+      } catch (err) {
+        if (opts.signal?.aborted) return;
+        this.breaker.onFailure();
+        inc('voicedesk_tts_fallback_total');
+        if (started) throw err;
+        logger.warn({ err: err.message }, 'primary TTS failed — falling back');
+      }
+    }
+    yield* this.secondary.synthesize(text, opts);
+  }
+
+  async close() {
+    await this.primary.close?.();
+    await this.secondary.close?.();
+  }
+}
+
 const REGISTRY = {
   echo: () => new EchoTtsProvider(),
-  deepgram: () => new DeepgramTtsProvider(),
+  deepgram: () => new FallbackTtsProvider(new DeepgramTtsProvider(), new EchoTtsProvider()),
   // piper: () => new PiperTtsProvider(config.piper),
   // coqui: () => new CoquiTtsProvider(),
 };

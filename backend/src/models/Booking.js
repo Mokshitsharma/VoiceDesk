@@ -15,5 +15,10 @@ const BookingSchema = new Schema(
 );
 
 BookingSchema.index({ clientId: 1, slotTime: 1 });
+// One confirmed booking per (client, slot start): the DB itself rejects a double-booking race.
+BookingSchema.index(
+  { clientId: 1, slotTime: 1, status: 1 },
+  { unique: true, partialFilterExpression: { status: 'confirmed' }, name: 'uniq_confirmed_slot' },
+);
 
 export const Booking = mongoose.model('Booking', BookingSchema);

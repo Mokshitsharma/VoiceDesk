@@ -1,32 +1,35 @@
+import mongoose from 'mongoose';
 import { Booking } from '../../models/Booking.js';
 import { mongoReady } from '../../config/db.js';
+import { config } from '../../config/index.js';
+import { isWithinBusinessHours } from './dates.js';
+
+export { isWithinBusinessHours } from './dates.js';
 
 /**
  * Availability + booking against the internal DB (no external calendar at MVP,
- * spec §6.4). All rules come from Client.config.businessHours — never hardcoded.
+ * spec §6.4). All rules come from Client.config — never hardcoded.
+ *
+ * Every booking is validated here, server-side, right before it is written. Nothing an
+ * LLM produces is ever passed in: BookingFlow collects the fields with deterministic
+ * parsers, and this function re-checks all of them anyway.
  */
 
-function parseHM(hm) {
-  const [h, m] = String(hm).split(':').map(Number);
-  return { h: h || 0, m: m || 0 };
+export class BookingValidationError extends Error {
+  constructor(reason) {
+    super(`invalid booking: ${reason}`);
+    this.code = 'BOOKING_INVALID';
+    this.reason = reason;
+  }
 }
 
-/** Is `date` inside the business's configured open days + hours? */
-export function isWithinBusinessHours(date, businessHours) {
-  const bh = businessHours || {};
-  const days = bh.days || [1, 2, 3, 4, 5];
-  if (!days.includes(date.getDay())) return false;
-  const open = parseHM(bh.open || '09:00');
-  const close = parseHM(bh.close || '18:00');
-  const mins = date.getHours() * 60 + date.getMinutes();
-  return mins >= open.h * 60 + open.m && mins < close.h * 60 + close.m;
-}
+export const tzOf = (clientConfig) => clientConfig?.timezone || config.defaultTimezone;
 
 /**
  * @returns {Promise<{ available: boolean, reason?: string }>}
  */
 export async function checkSlot(clientId, slotTime, clientConfig) {
-  if (!isWithinBusinessHours(slotTime, clientConfig?.businessHours)) {
+  if (!isWithinBusinessHours(slotTime, clientConfig?.businessHours, tzOf(clientConfig))) {
     return { available: false, reason: 'outside business hours' };
   }
   if (!mongoReady()) return { available: true }; // Phase 1: optimistic without DB
@@ -41,13 +44,40 @@ export async function checkSlot(clientId, slotTime, clientConfig) {
   return clash ? { available: false, reason: 'slot already taken' } : { available: true };
 }
 
-export async function createBooking({ clientId, callSessionId, customerName, customerPhone, slotTime }) {
-  // Booking.clientId is a required field — a call not linked to a business
-  // (no clientId) can never be persisted, so degrade the same way as the
-  // no-database case rather than let Mongoose's validation error crash the call.
-  if (!mongoReady() || !clientId) {
-    return { _id: null, clientId, customerName, customerPhone, slotTime, status: 'confirmed', persisted: false };
+/** Pure field validation; throws BookingValidationError. */
+export function validateBookingFields({ clientId, customerName, customerPhone, slotTime }, clientConfig, now = new Date()) {
+  if (clientId && !mongoose.isValidObjectId(clientId)) throw new BookingValidationError('bad client id');
+  const name = typeof customerName === 'string' ? customerName.trim() : '';
+  if (!name || name.length > 60 || !/^\p{L}[\p{L}\p{M} .'-]*$/u.test(name)) throw new BookingValidationError('bad name');
+  const phone = typeof customerPhone === 'string' ? customerPhone : '';
+  if (!/^\+?\d{7,15}$/.test(phone)) throw new BookingValidationError('bad phone');
+  if (!(slotTime instanceof Date) || Number.isNaN(slotTime.getTime())) throw new BookingValidationError('bad slot time');
+  if (slotTime.getTime() <= now.getTime()) throw new BookingValidationError('slot in the past');
+  if (slotTime.getTime() - now.getTime() > 366 * 24 * 3600_000) throw new BookingValidationError('slot too far ahead');
+  if (!isWithinBusinessHours(slotTime, clientConfig?.businessHours, tzOf(clientConfig))) {
+    throw new BookingValidationError('outside business hours');
   }
-  const doc = await Booking.create({ clientId, callSessionId, customerName, customerPhone, slotTime });
-  return { ...doc.toObject(), persisted: true };
+  return { customerName: name, customerPhone: phone };
+}
+
+export async function createBooking({ clientId, callSessionId, customerName, customerPhone, slotTime }, clientConfig, now) {
+  const clean = validateBookingFields({ clientId, customerName, customerPhone, slotTime }, clientConfig, now);
+
+  // Booking.clientId is required — a call not linked to a business (no clientId) can
+  // never be persisted, so degrade the same way as the no-database case.
+  if (!mongoReady() || !clientId) {
+    return { _id: null, clientId, ...clean, slotTime, status: 'confirmed', persisted: false };
+  }
+  // Re-check the slot at write time (the caller may have taken a while to say "yes").
+  const { available, reason } = await checkSlot(clientId, slotTime, clientConfig);
+  if (!available) throw new BookingValidationError(reason);
+  try {
+    const doc = await Booking.create({ clientId, callSessionId, ...clean, slotTime });
+    return { ...doc.toObject(), persisted: true };
+  } catch (err) {
+    // Unique partial index on (clientId, slotTime) for confirmed bookings: when two calls
+    // race for the same slot, exactly one wins.
+    if (err?.code === 11000) throw new BookingValidationError('slot already taken');
+    throw err;
+  }
 }

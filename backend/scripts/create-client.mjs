@@ -34,7 +34,7 @@ console.log(`  id:      ${client._id}`);
 console.log(`  name:    ${client.businessName}`);
 console.log(`  apiKey:  ${client.apiKey}`);
 console.log('\nUse this key as the x-api-key header on /api/clients/* requests,');
-console.log('or as ?apiKey=... on the /call/connect WebSocket (see frontend/app.js).');
+console.log('or as the first {"type":"auth","apiKey":"..."} message on the /call/connect WebSocket.');
 
 await mongoose.disconnect();
 process.exit(0);

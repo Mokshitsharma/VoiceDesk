@@ -186,14 +186,13 @@ async function startCall() {
   gotReady = false;
 
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  // Query param, not a WS subprotocol header — a browser WebSocket client
-  // can't set arbitrary headers on the handshake at all, and a subprotocol
-  // needs the server to echo it back correctly or some browsers refuse the
-  // connection. A query param works identically here and in curl/node tests.
-  ws = new WebSocket(`${proto}://${location.host}/call/connect?apiKey=${encodeURIComponent(apiKey)}`);
+  // The API key goes in the first WebSocket message, never the URL (URLs end up in
+  // proxy logs and history). The server closes the socket if auth isn't first.
+  ws = new WebSocket(`${proto}://${location.host}/call/connect`);
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'auth', apiKey }));
     ws.send(JSON.stringify({ type: 'mode', value: els.mode.value }));
     ws.send(JSON.stringify({ type: 'start' }));
     wireMic();
@@ -259,6 +258,7 @@ function handleEvent(msg) {
       els.metaId.textContent = `#${msg.callId.slice(0, 8)}`;
       els.callMeta.hidden = false;
       logLine('info', 'connected');
+      if (msg.disclosure) logLine('info', msg.disclosure);
       break;
     case 'partial_transcript':
       els.partial.textContent = msg.text;

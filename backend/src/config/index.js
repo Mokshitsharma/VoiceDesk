@@ -57,6 +57,42 @@ export const config = {
   whisper: { bin: process.env.WHISPER_BIN || '' },
   piper: { bin: process.env.PIPER_BIN || '', voice: process.env.PIPER_VOICE || '' },
 
+  // --- Hardening (2026-10) ---
+  security: {
+    // Comma-separated browser origins allowed to open /call/connect and call the REST API
+    // cross-origin. Empty = same-origin only (Origin host must equal the Host header).
+    allowedOrigins: (process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    wsAuthTimeoutMs: num(process.env.WS_AUTH_TIMEOUT_MS, 5000),
+    wsMaxPayloadBytes: num(process.env.WS_MAX_PAYLOAD_BYTES, 64 * 1024), // hard frame cap (ws lib)
+    wsMaxControlBytes: num(process.env.WS_MAX_CONTROL_BYTES, 4 * 1024), // JSON control messages
+    wsMaxAudioFrameBytes: num(process.env.WS_MAX_AUDIO_FRAME_BYTES, 32 * 1024),
+    wsMaxPendingAuth: num(process.env.WS_MAX_PENDING_AUTH, 100),
+    maxUtteranceChars: num(process.env.MAX_UTTERANCE_CHARS, 500),
+    // Spoken before the business greeting on every agent call.
+    aiDisclosure:
+      process.env.AI_DISCLOSURE ?? 'You are speaking with an automated AI assistant, and this call may be recorded.',
+  },
+
+  // Per-call resource limits (backpressure + memory).
+  callLimits: {
+    maxOutboundBufferedBytes: num(process.env.MAX_OUTBOUND_BUFFERED_BYTES, 1024 * 1024),
+    maxTurnsPerCall: num(process.env.MAX_TURNS_PER_CALL, 200),
+    maxAudioFramesPerSec: num(process.env.MAX_AUDIO_FRAMES_PER_SEC, 100),
+    maxCallDurationMs: num(process.env.MAX_CALL_DURATION_MS, 15 * 60_000),
+  },
+
+  // Business time zone used for booking dates + business-hours checks when a client has none.
+  defaultTimezone: process.env.BUSINESS_TZ || 'Asia/Kolkata',
+
+  // Stored call/turn data is deleted by Mongo TTL indexes after this many days.
+  retentionDays: num(process.env.RETENTION_DAYS, 30),
+
+  clientCacheTtlMs: num(process.env.CLIENT_CACHE_TTL_MS, 60_000),
+  metricsToken: process.env.METRICS_TOKEN || '',
+
   mongodbUri: process.env.MONGODB_URI || '',
   redisUrl: process.env.REDIS_URL || '',
 

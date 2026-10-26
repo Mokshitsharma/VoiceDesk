@@ -1,17 +1,24 @@
-import * as chrono from 'chrono-node';
-import { checkSlot, createBooking } from './bookingService.js';
+import { checkSlot, createBooking, tzOf, BookingValidationError } from './bookingService.js';
+import { parseSlot, formatSlot } from './dates.js';
 
 const CANCEL_RE = /\b(cancel|never ?mind|forget it|stop|not anymore)\b/i;
 const YES_RE = /\b(yes|yeah|yep|yup|correct|confirm|sounds good|that works|go ahead)\b/i;
 const NO_RE = /\b(no|nope|not|different|change|another)\b/i;
 const NAME_PREFIX_RE = /^(?:my name is|this is|it'?s|i'?m|i am|name'?s)\s+/i;
+const LEADING_FILLER_RE = /^(?:(?:uh+|um+|hmm+|ah|er|well|so|okay|ok|yeah|sure)[,.]?\s+)+/i;
 const PHONE_RE = /(\+?\d[\d\s().-]{5,}\d)/;
 const FILLER_WORDS = new Set(['uh', 'um', 'umm', 'uhh', 'hmm', 'ah', 'er', 'well', 'so', 'like', 'actually']);
 
-function extractName(text) {
-  const t = text.trim().replace(NAME_PREFIX_RE, '').replace(/[.,!?]+$/, '');
+export function extractName(text) {
+  const t = text
+    .trim()
+    .replace(LEADING_FILLER_RE, '')
+    .replace(NAME_PREFIX_RE, '').replace(/[.,!?]+$/, '');
   if (!t || t.length > 60 || !/[a-zA-Z]/.test(t)) return null;
-  const words = t.split(/\s+/).filter((w) => !FILLER_WORDS.has(w.toLowerCase().replace(/[^a-z]/gi, '')));
+  const words = t
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{M}'-]/gu, ''))
+    .filter((w) => w && !FILLER_WORDS.has(w.toLowerCase()));
   if (words.length === 0) return null;
   return words
     .slice(0, 4)
@@ -19,7 +26,7 @@ function extractName(text) {
     .join(' ');
 }
 
-function extractPhone(text) {
+export function extractPhone(text) {
   const match = text.match(PHONE_RE);
   if (!match) return null;
   const digits = match[1].replace(/[^\d+]/g, '');
@@ -27,32 +34,32 @@ function extractPhone(text) {
   return digitCount >= 7 && digitCount <= 15 ? digits : null;
 }
 
-function formatSlot(date) {
-  return date.toLocaleString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
+const SLOT_REPROMPT = {
+  no_date: 'Sorry, I didn\'t catch a day and time — could you say something like "tomorrow at 3pm"?',
+  no_time: 'What time on that day would suit you?',
+  past: "That time has already passed — what's a future day and time that works?",
+};
 
 /**
  * Multi-turn appointment booking sub-flow (spec §6.4): collects name -> phone
  * -> a day/time that's within business hours and free, then confirms and
  * persists it. Driven from CallHandler while `convo.booking.active` is true —
  * see conversationState.js for why that's tracked separately from `state`.
+ *
+ * Purely deterministic: no LLM output ever reaches createBooking().
  */
 export class BookingFlow {
-  constructor(clientId, clientConfig) {
+  constructor(clientId, clientConfig, { now = () => new Date() } = {}) {
     this.clientId = clientId;
     this.clientConfig = clientConfig;
+    this.now = now;
   }
 
   /** @returns {Promise<{ text: string, intent: string, booking?: object }>} */
   async handle(text, convo) {
     const trimmed = (text || '').trim();
     const b = convo.booking;
+    const tz = tzOf(this.clientConfig);
 
     if (!trimmed) {
       return { text: "Sorry, I didn't catch that — could you repeat it?", intent: 'book_continue' };
@@ -86,13 +93,9 @@ export class BookingFlow {
     }
 
     if (!b.slotTime) {
-      const when = chrono.parseDate(trimmed, new Date(), { forwardDate: true });
-      if (!when || when.getTime() < Date.now()) {
-        return {
-          text: 'Sorry, I didn\'t catch a day and time — could you say something like "tomorrow at 3pm"?',
-          intent: 'book_continue',
-        };
-      }
+      const parsed = parseSlot(trimmed, { now: this.now(), timezone: tz });
+      if (!parsed.ok) return { text: SLOT_REPROMPT[parsed.reason], intent: 'book_continue' };
+      const when = parsed.date;
       const { available, reason } = await checkSlot(this.clientId, when, this.clientConfig);
       if (!available) {
         return {
@@ -101,18 +104,35 @@ export class BookingFlow {
         };
       }
       b.slotTime = when;
-      return { text: `${formatSlot(when)} works. Should I confirm the booking for ${b.name}?`, intent: 'book_continue' };
+      return {
+        text: `${formatSlot(when, tz)} works. Should I confirm the booking for ${b.name}?`,
+        intent: 'book_continue',
+      };
     }
 
     if (YES_RE.test(trimmed)) {
-      const booking = await createBooking({
-        clientId: this.clientId,
-        callSessionId: null,
-        customerName: b.name,
-        customerPhone: b.phone,
-        slotTime: b.slotTime,
-      });
-      const when = formatSlot(b.slotTime);
+      let booking;
+      try {
+        booking = await createBooking(
+          {
+            clientId: this.clientId,
+            callSessionId: null,
+            customerName: b.name,
+            customerPhone: b.phone,
+            slotTime: b.slotTime,
+          },
+          this.clientConfig,
+          this.now(),
+        );
+      } catch (err) {
+        if (!(err instanceof BookingValidationError)) throw err;
+        b.slotTime = null;
+        return {
+          text: `Sorry, I couldn't book that (${err.reason}). What other day and time would work?`,
+          intent: 'book_continue',
+        };
+      }
+      const when = formatSlot(b.slotTime, tz);
       Object.assign(b, { active: false, name: null, phone: null, slotTime: null });
       return { text: `You're all set — see you ${when}. Anything else I can help with?`, intent: 'book_confirmed', booking };
     }

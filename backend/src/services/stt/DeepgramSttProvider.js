@@ -2,6 +2,7 @@ import WebSocket from 'ws';
 import { SttProvider } from './SttProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
+import { breakers } from '../../util/circuitBreaker.js';
 
 const DEEPGRAM_URL = 'wss://api.deepgram.com/v1/listen';
 const CONNECT_TIMEOUT_MS = 5000;
@@ -49,12 +50,14 @@ export class DeepgramSttProvider extends SttProvider {
     this.#connectTimer = setTimeout(() => {
       if (!this.#ready && !this.#closed) {
         this.#log.warn('deepgram connect timeout');
+        breakers.stt.onFailure();
         this.emit('error', new Error('connect timeout'));
       }
     }, CONNECT_TIMEOUT_MS);
 
     this.#ws.on('open', () => {
       clearTimeout(this.#connectTimer);
+      breakers.stt.onSuccess();
       this.#ready = true;
       for (const chunk of this.#queue.splice(0)) this.#ws.send(chunk);
     });
@@ -62,6 +65,7 @@ export class DeepgramSttProvider extends SttProvider {
     this.#ws.on('error', (err) => {
       clearTimeout(this.#connectTimer);
       this.#log.warn({ err: err.message }, 'deepgram ws error');
+      if (!this.#ready) breakers.stt.onFailure();
       this.emit('error', err);
     });
     this.#ws.on('close', () => {

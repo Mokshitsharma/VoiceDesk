@@ -68,6 +68,18 @@ export async function releaseCallSlot(ip, clientId) {
   else perClient.set(clientId, clientActive - 1);
 }
 
+/** Current global concurrent call count (metrics). */
+export function activeCalls() {
+  return globalActive;
+}
+
+/** Test helper: forget all counters. */
+export function resetCallLimiter() {
+  globalActive = 0;
+  perIp.clear();
+  perClient.clear();
+}
+
 /** Current concurrent call count for one client — exposed for tests. */
 export function activeCallsForClient(clientId) {
   return perClient.get(clientId) || 0;

@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { observe } from './metrics.js';
 
 /**
  * Tracks latency across one turn of the voice pipeline:
@@ -38,6 +39,7 @@ export class PipelineTimer {
 
   log() {
     const s = this.summary();
+    for (const k of ['stt_ms', 'llm_ms', 'tts_ms', 'total_ms']) observe(`voicedesk_turn_${k}`, s[k]);
     const slow = s.total_ms != null && s.total_ms > 1500; // spec §2 target
     this.logger[slow ? 'warn' : 'info'](s, 'pipeline turn complete');
     return s;

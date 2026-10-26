@@ -3,14 +3,14 @@ import { config } from '../config/index.js';
 import { childLogger } from '../util/logger.js';
 import { PipelineTimer } from '../util/pipelineTimer.js';
 import { rms, frameDurationMs } from './audio.js';
-import { createStt } from '../services/stt/index.js';
+import { createStt, sttAvailable } from '../services/stt/index.js';
 import { createTts } from '../services/tts/index.js';
 import { DialogueManager } from '../services/dialogue/DialogueManager.js';
 import { ConversationState, State } from '../services/dialogue/conversationState.js';
 import { BookingFlow } from '../services/booking/bookingFlow.js';
-import { mongoReady } from '../config/db.js';
 import { Client } from '../models/Client.js';
-import { CallSession } from '../models/CallSession.js';
+import { enqueuePersistCall } from '../services/calls/postCall.js';
+import { inc } from '../util/metrics.js';
 
 const DEFAULT_CONFIG = new Client().config.toObject();
 
@@ -29,8 +29,10 @@ export class CallHandler {
    *   by the caller (index.js's upgrade handler, via middleware/auth.js). This
    *   constructor does no lookup and trusts nothing from the connection itself —
    *   the identity of the call is whatever was authenticated before it got here.
+   * @param {object} [deps] test seams: { createStt, tts, llm, onTurn, persist, now }
    */
-  constructor(ws, client) {
+  constructor(ws, client, deps = {}) {
+    this.deps = deps;
     this.ws = ws;
     this.id = randomUUID();
     this.clientId = client._id;
@@ -39,10 +41,16 @@ export class CallHandler {
     this.clientConfig = client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG;
 
     this.stt = null;
-    this.tts = createTts();
+    this.tts = deps.tts || createTts();
     this.convo = new ConversationState(this.clientConfig);
-    this.dialogue = new DialogueManager(this.clientConfig);
-    this.bookingFlow = new BookingFlow(this.clientId, this.clientConfig);
+    this.dialogue = new DialogueManager(this.clientConfig, deps.llm !== undefined ? { llm: deps.llm } : {});
+    this.bookingFlow = new BookingFlow(this.clientId, this.clientConfig, deps.now ? { now: deps.now } : {});
+    this.timings = []; // per-turn { stt_ms, llm_ms, tts_ms, total_ms, intent }
+    this.frameWindowStart = Date.now();
+    this.framesInWindow = 0;
+    this.closed = false;
+    this.durationTimer = setTimeout(() => this.#endCall('max_duration'), config.callLimits.maxCallDurationMs);
+    this.durationTimer.unref?.();
     this.bookingConfirmed = false;
 
     this.agentAbort = null; // AbortController for the in-flight TTS stream
@@ -56,7 +64,13 @@ export class CallHandler {
     ws.on('close', () => this.#onClose());
     ws.on('error', (err) => this.log.warn({ err: err.message }, 'ws error'));
 
-    this.#send({ type: 'ready', callId: this.id, sampleRate: config.audio.sampleRate, mode: this.mode });
+    this.#send({
+      type: 'ready',
+      callId: this.id,
+      sampleRate: config.audio.sampleRate,
+      mode: this.mode,
+      disclosure: config.security.aiDisclosure,
+    });
     this.log.info({ mode: this.mode }, 'call connected');
   }
 
@@ -72,7 +86,27 @@ export class CallHandler {
   }
 
   #onMessageInner(data, isBinary) {
-    if (isBinary) return this.#onAudio(data);
+    if (isBinary) {
+      // Audio frames: Int16 PCM must be even-length and bounded; excess frame rate is dropped.
+      if (data.length === 0 || data.length % 2 !== 0 || data.length > config.security.wsMaxAudioFrameBytes) {
+        inc('voicedesk_ws_frames_dropped_total', { reason: 'bad_frame' });
+        return;
+      }
+      const now = Date.now();
+      if (now - this.frameWindowStart >= 1000) {
+        this.frameWindowStart = now;
+        this.framesInWindow = 0;
+      }
+      if (++this.framesInWindow > config.callLimits.maxAudioFramesPerSec) {
+        inc('voicedesk_ws_frames_dropped_total', { reason: 'rate' });
+        return;
+      }
+      return this.#onAudio(data);
+    }
+    if (data.length > config.security.wsMaxControlBytes) {
+      inc('voicedesk_ws_frames_dropped_total', { reason: 'control_too_large' });
+      return;
+    }
     let msg;
     try {
       msg = JSON.parse(data.toString());
@@ -82,7 +116,11 @@ export class CallHandler {
     switch (msg.type) {
       case 'start':
         this.convo?.transition(State.LISTENING);
-        if (this.mode === 'agent') this.#speak(this.clientConfig.greeting, 'greeting');
+        if (this.mode === 'agent') {
+          // AI + recording disclosure is always spoken first (cannot be disabled per client).
+          const intro = [config.security.aiDisclosure, this.clientConfig.greeting].filter(Boolean).join(' ');
+          this.#speak(intro, 'greeting');
+        }
         break;
       case 'stop':
         this.#endUtterance();
@@ -101,7 +139,14 @@ export class CallHandler {
   }
 
   #attachStt() {
-    this.stt = createStt();
+    if (!this.deps.createStt && !sttAvailable()) {
+      this.log.warn('stt circuit open — ending call politely');
+      this.stt = { pushAudio() {}, endUtterance() {}, close: async () => {}, on() {} };
+      this.#speak("Sorry, we're having technical trouble right now. Please call back in a few minutes.", 'unavailable')
+        .finally(() => this.#endCall('stt_unavailable'));
+      return;
+    }
+    this.stt = (this.deps.createStt || createStt)();
     this.stt.on('partial', ({ text }) => this.#send({ type: 'partial_transcript', text }));
     this.stt.on('final', ({ text }) => {
       this.#onCallerUtterance(text).catch((err) =>
@@ -168,6 +213,11 @@ export class CallHandler {
   }
 
   async #onCallerUtterance(text) {
+    if (this.closed) return;
+    if (this.convo.turns.length >= config.callLimits.maxTurnsPerCall) {
+      this.#endCall('turn_limit');
+      return;
+    }
     this.convo.addTurn('caller', text);
     this.convo.transition(State.THINKING);
     this.#send({ type: 'transcript', speaker: 'caller', text });
@@ -182,6 +232,7 @@ export class CallHandler {
         ? await this.bookingFlow.handle(text, this.convo)
         : await this.dialogue.respond(text, this.convo);
     this.turn?.mark('llm_done');
+    if (this.turn) this.turn.intent = intent;
 
     if (intent === 'book_start') {
       this.convo.booking.active = true;
@@ -211,6 +262,8 @@ export class CallHandler {
   // server only *announced* call_should_end and never actually closed the
   // connection, so an escalated or STT-broken call would just hang open.
   #endCall(reason) {
+    if (this.ending) return;
+    this.ending = true;
     this.#send({ type: 'call_should_end', reason });
     setTimeout(() => {
       if (this.ws.readyState === this.ws.OPEN) this.ws.close();
@@ -236,9 +289,23 @@ export class CallHandler {
       })) {
         if (this.agentAbort.signal.aborted || this.ws.readyState !== this.ws.OPEN) break;
         if (first) {
-          this.turn?.mark('tts_first_audio');
-          this.turn?.log();
+          if (this.turn) {
+            this.turn.mark('tts_first_audio');
+            const s = { ...this.turn.log(), intent: this.turn.intent || intent };
+            this.timings.push(s);
+            this.deps.onTurn?.(s);
+            this.turn = null;
+          }
           first = false;
+        }
+        // Backpressure: a slow client must not make us buffer unbounded audio.
+        if (this.ws.bufferedAmount > config.callLimits.maxOutboundBufferedBytes) {
+          await waitForDrain(this.ws, config.callLimits.maxOutboundBufferedBytes, 2000);
+          if (this.ws.bufferedAmount > config.callLimits.maxOutboundBufferedBytes) {
+            inc('voicedesk_backpressure_aborts_total');
+            this.#stopAgent('backpressure');
+            break;
+          }
         }
         this.ws.send(chunk, { binary: true });
       }
@@ -268,30 +335,44 @@ export class CallHandler {
   }
 
   async #onClose() {
+    this.closed = true;
+    clearTimeout(this.durationTimer);
     this.#stopAgent('call ended');
     await this.stt?.close();
     await this.tts?.close();
     this.log.info({ turns: this.convo?.turns.length ?? 0 }, 'call closed');
 
-    if (this.clientId && mongoReady() && this.convo?.turns.length) {
-      try {
-        await CallSession.create({
-          clientId: this.clientId,
-          startedAt: new Date(this.convo.startedAt),
-          endedAt: new Date(),
-          transcript: this.convo.turns,
-          outcome:
-            this.convo.state === State.ESCALATED
-              ? 'escalated'
-              : this.bookingConfirmed
-                ? 'booked'
-                : this.convo.state === State.ENDED
-                  ? 'faq_answered'
-                  : 'abandoned',
-        });
-      } catch (err) {
-        this.log.warn({ err: err.message }, 'failed to persist call session');
-      }
+    if (this.clientId && this.convo?.turns.length) {
+      const outcome =
+        this.convo.state === State.ESCALATED || this.timings.some((t) => t.intent === 'escalate')
+          ? 'escalated'
+          : this.bookingConfirmed
+            ? 'booked'
+            : this.convo.state === State.ENDED
+              ? 'faq_answered'
+              : 'abandoned';
+      const record = {
+        callId: this.id,
+        clientId: this.clientId,
+        startedAt: new Date(this.convo.startedAt),
+        endedAt: new Date(),
+        turns: this.convo.turns,
+        timings: this.timings,
+        outcome,
+      };
+      (this.deps.persist || enqueuePersistCall)(record);
     }
+  }
+
+  /** Server shutdown: tell the caller, then close. */
+  shutdown() {
+    this.#endCall('server_shutdown');
+  }
+}
+
+async function waitForDrain(ws, limit, timeoutMs) {
+  const start = Date.now();
+  while (ws.bufferedAmount > limit && Date.now() - start < timeoutMs && ws.readyState === ws.OPEN) {
+    await new Promise((r) => setTimeout(r, 10));
   }
 }

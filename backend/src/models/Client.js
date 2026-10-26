@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { randomBytes } from 'node:crypto';
+import { config as appConfig } from '../config/index.js';
 
 const { Schema } = mongoose;
 
@@ -27,6 +28,8 @@ const ClientSchema = new Schema(
       greeting: { type: String, default: 'Hi, thanks for calling. How can I help you today?' },
       voicePersona: { type: String, default: 'friendly, concise, professional' },
       language: { type: String, default: 'en' },
+      // IANA zone for business hours + spoken dates. Added 2026-10 (optional; default from BUSINESS_TZ).
+      timezone: { type: String, default: () => appConfig.defaultTimezone },
       businessHours: {
         open: { type: String, default: '09:00' }, // "HH:MM" 24h, business local time
         close: { type: String, default: '18:00' },
