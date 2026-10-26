@@ -1,6 +1,10 @@
 import mongoose from 'mongoose';
+import { randomBytes } from 'node:crypto';
 
 const { Schema } = mongoose;
+
+/** vd_ prefix makes a leaked key greppable/identifiable in logs, same idea as stripe's sk_/pk_. */
+export const generateApiKey = () => `vd_${randomBytes(24).toString('hex')}`;
 
 const FaqSchema = new Schema(
   { question: { type: String, required: true }, answer: { type: String, required: true } },
@@ -15,6 +19,10 @@ const ClientSchema = new Schema(
   {
     businessName: { type: String, required: true },
     industry: { type: String, default: 'general' },
+    // Identifies + authenticates this business on every /api/clients/* and
+    // /call/connect request — see middleware/auth.js. Generated server-side
+    // only; never accepted as client input (see api/clients.js create script).
+    apiKey: { type: String, required: true, unique: true, default: generateApiKey },
     config: {
       greeting: { type: String, default: 'Hi, thanks for calling. How can I help you today?' },
       voicePersona: { type: String, default: 'friendly, concise, professional' },

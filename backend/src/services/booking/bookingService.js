@@ -42,7 +42,10 @@ export async function checkSlot(clientId, slotTime, clientConfig) {
 }
 
 export async function createBooking({ clientId, callSessionId, customerName, customerPhone, slotTime }) {
-  if (!mongoReady()) {
+  // Booking.clientId is a required field — a call not linked to a business
+  // (no clientId) can never be persisted, so degrade the same way as the
+  // no-database case rather than let Mongoose's validation error crash the call.
+  if (!mongoReady() || !clientId) {
     return { _id: null, clientId, customerName, customerPhone, slotTime, status: 'confirmed', persisted: false };
   }
   const doc = await Booking.create({ clientId, callSessionId, customerName, customerPhone, slotTime });

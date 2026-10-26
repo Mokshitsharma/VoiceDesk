@@ -38,13 +38,12 @@
 
           <form class="control-stack" onsubmit="return false">
             <label class="field">
-              Business
-              <select id="clientSel">
-                <option value="">No business selected</option>
-              </select>
+              API key
+              <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_..." />
             </label>
             <p class="field-note">
-              Pick a business to save this call's transcript and any booking made during it.
+              Identifies which business this call belongs to — get one with
+              <code>npm run seed:client</code> in <code>backend/</code>.
             </p>
 
             <label class="field">
@@ -56,7 +55,7 @@
             </label>
 
             <div class="controls">
-              <button id="callBtn" type="button" class="primary">Call now</button>
+              <button id="callBtn" type="button" class="primary" disabled>Call now</button>
               <button id="hangBtn" type="button" class="danger" disabled>Hang up</button>
             </div>
           </form>

@@ -2,11 +2,13 @@ const TARGET_SR = 16000; // must match backend AUDIO_SAMPLE_RATE
 const FRAME_MS = 20;
 const BAR_COUNT = 28;
 
+const API_KEY_STORAGE = 'voicedesk_call_api_key';
+
 const els = {
   call: document.getElementById('callBtn'),
   hang: document.getElementById('hangBtn'),
   mode: document.getElementById('modeSel'),
-  client: document.getElementById('clientSel'),
+  apiKey: document.getElementById('apiKeyInput'),
   status: document.getElementById('status'),
   speaking: document.getElementById('speaking'),
   partial: document.getElementById('partial'),
@@ -47,24 +49,29 @@ function logLine(who, text) {
   els.logEmpty.hidden = true;
 }
 
-/* ---------- client list (optional — links a call to a business) ---------- */
+/* ---------- API key (identifies which business this call belongs to) ---------- */
 
-async function loadClients() {
-  try {
-    const res = await fetch('/api/clients');
-    if (!res.ok) return; // e.g. DB not connected — demo still works without a client
-    const clients = await res.json();
-    for (const c of clients) {
-      const opt = document.createElement('option');
-      opt.value = c._id;
-      opt.textContent = c.businessName;
-      els.client.appendChild(opt);
-    }
-  } catch {
-    // network hiccup — leave the "none" option in place
-  }
+els.apiKey.value = localStorage.getItem(API_KEY_STORAGE) || '';
+els.call.disabled = !els.apiKey.value.trim();
+els.apiKey.addEventListener('input', () => {
+  const key = els.apiKey.value.trim();
+  els.call.disabled = !key;
+  if (key) localStorage.setItem(API_KEY_STORAGE, key);
+  else localStorage.removeItem(API_KEY_STORAGE);
+});
+
+// On the public demo the server hands out the demo business's key, so visitors can press Call straight away.
+if (!els.apiKey.value.trim()) {
+  fetch('/demo-config')
+    .then((res) => (res.ok ? res.json() : null))
+    .then((demo) => {
+      if (demo?.apiKey && !els.apiKey.value.trim()) {
+        els.apiKey.value = demo.apiKey;
+        els.call.disabled = false;
+      }
+    })
+    .catch(() => {});
 }
-loadClients();
 
 /* ---------- live waveform: reflects real mic / playback amplitude ---------- */
 
@@ -154,7 +161,12 @@ function playPcm16(arrayBuf) {
 
 /* ---------- connection ---------- */
 
+let gotReady = false;
+
 async function startCall() {
+  const apiKey = els.apiKey.value.trim();
+  if (!apiKey) return;
+
   els.call.disabled = true;
   setStatus('requesting mic…');
   try {
@@ -171,11 +183,14 @@ async function startCall() {
   await audioCtx.audioWorklet.addModule('recorder-worklet.js');
   playCursor = 0;
   resampleRemainder = new Float32Array(0);
+  gotReady = false;
 
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const clientId = els.client.value;
-  const qs = clientId ? `?clientId=${encodeURIComponent(clientId)}` : '';
-  ws = new WebSocket(`${proto}://${location.host}/call/connect${qs}`);
+  // Query param, not a WS subprotocol header — a browser WebSocket client
+  // can't set arbitrary headers on the handshake at all, and a subprotocol
+  // needs the server to echo it back correctly or some browsers refuse the
+  // connection. A query param works identically here and in curl/node tests.
+  ws = new WebSocket(`${proto}://${location.host}/call/connect?apiKey=${encodeURIComponent(apiKey)}`);
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => {
@@ -195,7 +210,17 @@ async function startCall() {
     handleEvent(msg);
   };
 
-  ws.onclose = () => endCall(true);
+  ws.onclose = () => {
+    // The server rejects at the HTTP upgrade stage (bad key, rate limit) with
+    // a real status code, but browsers don't expose that to JS for a
+    // WebSocket — it just looks like an immediate close with no 'ready'.
+    if (!gotReady) {
+      logLine('info', 'connection rejected — check your API key, or try again shortly if you were rate limited');
+      endCall(false);
+      return;
+    }
+    endCall(true);
+  };
   ws.onerror = () => setStatus('connection error', 'err');
 }
 
@@ -229,6 +254,7 @@ function wireMic() {
 function handleEvent(msg) {
   switch (msg.type) {
     case 'ready':
+      gotReady = true;
       els.metaRate.textContent = `${msg.sampleRate} Hz`;
       els.metaId.textContent = `#${msg.callId.slice(0, 8)}`;
       els.callMeta.hidden = false;
@@ -254,6 +280,7 @@ function handleEvent(msg) {
       break;
     case 'call_should_end':
       logLine('info', `call ending: ${msg.reason}`);
+      endCall(false);
       break;
     case 'booking_confirmed':
       logLine('info', `booking confirmed for ${msg.booking?.customerName || 'caller'}`);
@@ -275,7 +302,7 @@ function endCall(fromServer = false) {
   micLevel = 0;
   playLevel = 0;
   els.callMeta.hidden = true;
-  els.call.disabled = false;
+  els.call.disabled = !els.apiKey.value.trim();
   els.hang.disabled = true;
   els.speaking.hidden = true;
   els.partial.textContent = '';

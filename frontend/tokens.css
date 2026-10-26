@@ -49,6 +49,15 @@ body {
 
 a { color: var(--wire); }
 
+code {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
 ::selection { background: var(--signal-dim); color: var(--paper); }
 
 button {

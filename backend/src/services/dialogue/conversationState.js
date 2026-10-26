@@ -43,11 +43,19 @@ export class ConversationState {
     return turn;
   }
 
-  /** True if the caller's text hits a configured escalation keyword. */
+  /**
+   * True if the caller's text hits a configured escalation keyword, matched
+   * on word boundaries — plain substring matching would false-positive on
+   * common words like "human" appearing inside "humanities" or "inhuman".
+   */
   isEscalation(text) {
     const kws = this.clientConfig?.escalationKeywords || [];
     const t = text.toLowerCase();
-    return kws.some((kw) => kw && t.includes(String(kw).toLowerCase()));
+    return kws.some((kw) => {
+      if (!kw) return false;
+      const escaped = String(kw).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\b${escaped}\\b`).test(t);
+    });
   }
 
   get isSpeaking() {

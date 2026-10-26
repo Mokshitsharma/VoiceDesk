@@ -59,7 +59,11 @@ export class GroqDialogueProvider {
           model: config.groq.model,
           messages,
           temperature: 0.4,
-          max_tokens: 150,
+          max_tokens: 200,
+          // ignored by non-reasoning models; keeps reasoning models (e.g. the
+          // gpt-oss default) from burning the token budget on hidden
+          // "thinking" output before ever reaching the spoken reply
+          reasoning_effort: 'low',
         }),
         signal: controller.signal,
       });

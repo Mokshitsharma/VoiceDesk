@@ -10,7 +10,7 @@ audio pipeline → STT → dialogue → TTS, with barge-in. See
 |---|---|---|
 | **1** | WebRTC/WebSocket audio streaming skeleton (echo, no AI) | ✅ done |
 | **2** | Integrate STT (live transcripts) | ✅ `DeepgramSttProvider` (streaming WS, interim + final transcripts); Whisper adapter still pending |
-| **3** | LLM dialogue manager + conversation state | ✅ `GroqDialogueProvider` (Llama 3.1 8B) behind escalation/FAQ/booking fast paths; conversation state machine already in place |
+| **3** | LLM dialogue manager + conversation state | ✅ `GroqDialogueProvider` (model set via `GROQ_MODEL`, default `openai/gpt-oss-20b` — cheap and fast) behind escalation/FAQ/booking fast paths; conversation state machine already in place |
 | **4** | TTS + full round-trip, latency tuning | ✅ `DeepgramTtsProvider` (Aura, streaming, 16kHz native — no resample); `PipelineTimer` breakdown in place; Piper adapter + latency tuning pass still pending |
 | **5** | Booking flow + FAQ knowledge base | ✅ `BookingFlow` — multi-turn name → phone → day/time slot-filling against `businessHours`/existing bookings, with confirm/cancel; FAQ lookup already in place since Phase 1 |
 | **6** | Admin panel + transcript viewer | ✅ `frontend/admin.html` — create/select a client, edit greeting/persona/hours/FAQs/escalation keywords, browse call transcripts and bookings |
@@ -20,39 +20,63 @@ playback — with zero AI in the loop (spec §10.1). The AI phases slot into the
 provider interfaces (`SttProvider`, `TtsProvider`, `DialogueManager`) without
 touching the call pipeline.
 
-## Run the Phase 1 demo
+## Run the demo
 
 ```bash
 cd backend
-cp .env.example .env      # defaults are fine for the echo demo
+cp .env.example .env      # then set MONGODB_URI — required now, see below
 npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>, pick **Phase 1 · echo**, click **Call now**,
-allow the mic (use headphones). You should hear your own voice streamed back
-through the server. Switch the dropdown to **Agent** to exercise the
-STT-stub → dialogue-stub → TTS-tone loop and watch the latency breakdown log in
-the backend console.
+**MongoDB is required**, not optional — every call and every `/api/clients/*`
+request authenticates via a per-client API key looked up in the `Client`
+collection (spec audit follow-up: no more shared admin token, no more
+anonymous calls). Redis is still fully optional/unused. Point `MONGODB_URI` at
+a local MongoDB or a free Atlas cluster, then provision a test business:
 
-MongoDB and Redis are **optional** for Phase 1 — the server logs a warning and
-runs without them. Set `MONGODB_URI` / `REDIS_URL` in `.env` to enable call-log
-persistence and the `/api/clients` routes (needed for the admin panel — see below).
+```bash
+npm run seed:client -- "Test Business"
+# prints an id and an apiKey (vd_...) — paste that key into the call demo
+# page's "API key" field, or the admin panel's login gate
+```
+
+Open <http://localhost:3000>, paste the key, pick **Echo test**, click **Call
+now**, allow the mic (use headphones). You should hear your own voice streamed
+back through the server. Switch to **Live agent** to exercise the full
+pipeline and watch the latency breakdown log in the backend console.
+
+## Auth & rate limiting
+
+Every business gets its own API key (`Client.apiKey`, generated server-side —
+see `scripts/create-client.mjs`), and every route/connection authenticates as
+exactly that business:
+
+- **REST** (`/api/clients/*`): `x-api-key` header, checked by
+  `middleware/auth.js#requireApiKey`, which attaches `req.client`. Every route
+  handler reads/writes `req.client` only — never a `:id` from the URL — so one
+  key can never touch another business's config, transcripts, or bookings.
+  There's no `GET /` (list) or `POST /` (create) anymore; creation is
+  `npm run seed:client`, an operator action, not a public endpoint.
+- **WebSocket** (`/call/connect`): `?apiKey=...` on the connect URL, resolved
+  and validated at the HTTP upgrade stage — before the socket is ever
+  accepted — in `index.js`'s `server.on('upgrade', ...)` handler. A bad or
+  missing key gets a real `401` and the connection is destroyed; `CallHandler`
+  never sees it.
+- **Rate limits**, all configurable via env (see `.env.example`): a per-client
+  REST limit (`CLIENT_RATE_LIMIT_MAX`, default 60/min), and three independent
+  caps on concurrent calls — global, per-IP (defense-in-depth), and per-client
+  (`MAX_CONCURRENT_CALLS_PER_CLIENT`, default 5, the primary one now that
+  every call is authenticated). Rejected calls get an HTTP `429` at the
+  upgrade stage, before any STT/TTS/LLM cost is incurred.
 
 ## Admin panel
 
-Open <http://localhost:3000/admin.html> (or the "Admin panel" link on the demo
-page) to create a business client, edit its greeting/persona/hours/FAQ
-knowledge base/escalation keywords, and browse its recent call transcripts and
-bookings. Requires MongoDB (`MONGODB_URI` in `.env`) — without it the panel
-shows a warning banner, since `Client`/`CallSession`/`Booking` are all Mongo
-collections.
-
-To actually see calls/bookings show up: pick the client in the **Client**
-dropdown on the call demo page before clicking **Call now** — that's what
-links the call to the business (`?clientId=` on the WebSocket connection) so
-its transcript and any confirmed booking get saved. Calls made with no client
-selected still work but aren't persisted (matches Phase 1 behavior).
+Open <http://localhost:3000/admin.html>, paste a business's API key. Each key
+manages exactly that one business — there's no picker, since a key can't see
+anyone else's data. Edit greeting/persona/hours/FAQ knowledge
+base/escalation keywords, and browse that business's own call transcripts and
+bookings.
 
 To exercise real transcription, set `STT_PROVIDER=deepgram` and `DEEPGRAM_API_KEY`
 in `.env` (free tier at deepgram.com), then use the **Agent** mode in the demo.
@@ -76,23 +100,26 @@ console for the per-turn `stt_ms / llm_ms / tts_ms / total_ms` breakdown from
 
 ```
 backend/
+  scripts/      create-client.mjs — provisions a business + prints its API key
   src/
-    ws/           WebSocket call handler + audio wire-format helpers
+    ws/           WebSocket call handler, call-slot rate limiter, audio wire-format helpers
+    middleware/   auth.js — resolveApiKey (shared by REST + WS) + requireApiKey Express middleware
     services/
       stt/        SttProvider interface; echo stub + DeepgramSttProvider  (swap: whisper)
       tts/        TtsProvider interface; tone stub + DeepgramTtsProvider  (swap: piper | coqui)
       dialogue/   DialogueManager (rule-based fast paths + GroqDialogueProvider) + conversation state machine
       booking/    availability/persistence (bookingService) + multi-turn slot-filling (BookingFlow)
-    models/       Client, CallSession, Booking (Mongoose)
-    api/          REST routes from spec §7
-    config/       env config + optional Mongo/Redis
+    models/       Client (incl. apiKey), CallSession, Booking (Mongoose)
+    api/          REST routes, scoped to req.client (spec audit §4 follow-up)
+    config/       env config + Mongo/Redis
     util/         logger, PipelineTimer (per-turn latency breakdown)
 frontend/         landing page + "Call now" demo (vanilla JS + AudioWorklet)
-                  admin.html/.js/.css — client config editor + transcript/booking viewer
+                  admin.html/.js/.css — one business's config editor + transcript/booking viewer
 ```
 
 ## WebSocket protocol — `/call/connect`
 
+- **Connect:** `wss://host/call/connect?apiKey=vd_...` — required; see Auth above.
 - **Binary frames** both directions: mono PCM, Int16 little-endian, 16 kHz.
 - **Client → server text:** `{type:"mode",value:"echo"|"agent"}`, `{type:"start"}`, `{type:"stop"}`.
 - **Server → client text:** `ready`, `partial_transcript`, `transcript`,

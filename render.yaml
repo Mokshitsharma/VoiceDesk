@@ -1,0 +1,16 @@
+# Render Blueprint: public demo of VoiceDesk on the free plan.
+# Render → New → Blueprint → pick this repo. Add the two keys when asked (both optional:
+# without them calls run in echo mode). Set a usage limit in the Deepgram console first.
+services:
+  - type: web
+    name: voicedesk
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/container/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

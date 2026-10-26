@@ -23,24 +23,32 @@ const DEFAULT_CONFIG = new Client().config.toObject();
  * mode "agent" — full STT -> dialogue -> TTS loop with barge-in.
  */
 export class CallHandler {
-  constructor(ws, { clientId } = {}) {
+  /**
+   * @param {import('ws').WebSocket} ws
+   * @param {import('mongoose').Document} client - already resolved + authenticated
+   *   by the caller (index.js's upgrade handler, via middleware/auth.js). This
+   *   constructor does no lookup and trusts nothing from the connection itself —
+   *   the identity of the call is whatever was authenticated before it got here.
+   */
+  constructor(ws, client) {
     this.ws = ws;
     this.id = randomUUID();
-    this.log = childLogger({ call: this.id.slice(0, 8) });
+    this.clientId = client._id;
+    this.log = childLogger({ call: this.id.slice(0, 8), client: this.clientId.toString().slice(0, 8) });
     this.mode = 'echo';
-    this.clientId = clientId || null;
-    this.clientConfig = DEFAULT_CONFIG;
+    this.clientConfig = client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG;
 
     this.stt = null;
     this.tts = createTts();
-    this.dialogue = null;
-    this.bookingFlow = null;
+    this.convo = new ConversationState(this.clientConfig);
+    this.dialogue = new DialogueManager(this.clientConfig);
+    this.bookingFlow = new BookingFlow(this.clientId, this.clientConfig);
     this.bookingConfirmed = false;
-    this.convo = null;
 
     this.agentAbort = null; // AbortController for the in-flight TTS stream
     this.agentSpeaking = false;
     this.silenceMs = 0;
+    this.bargeMs = 0;
     this.hadSpeech = false;
     this.turn = null; // current PipelineTimer
 
@@ -48,22 +56,22 @@ export class CallHandler {
     ws.on('close', () => this.#onClose());
     ws.on('error', (err) => this.log.warn({ err: err.message }, 'ws error'));
 
-    this.#init().catch((err) => this.log.error({ err: err.message }, 'call init failed'));
-  }
-
-  async #init() {
-    if (this.clientId && mongoReady()) {
-      const doc = await Client.findById(this.clientId).lean();
-      if (doc?.config) this.clientConfig = doc.config;
-    }
-    this.convo = new ConversationState(this.clientConfig);
-    this.dialogue = new DialogueManager(this.clientConfig);
-    this.bookingFlow = new BookingFlow(this.clientId, this.clientConfig);
     this.#send({ type: 'ready', callId: this.id, sampleRate: config.audio.sampleRate, mode: this.mode });
     this.log.info({ mode: this.mode }, 'call connected');
   }
 
   #onMessage(data, isBinary) {
+    // A single malformed frame (e.g. odd-length PCM16, breaking DataView reads
+    // in rms()/pcm16ToFloat32()) must never take the whole process down —
+    // this is the one choke point all inbound WS traffic passes through.
+    try {
+      this.#onMessageInner(data, isBinary);
+    } catch (err) {
+      this.log.warn({ err: err.message }, 'failed to process ws message — dropping frame');
+    }
+  }
+
+  #onMessageInner(data, isBinary) {
     if (isBinary) return this.#onAudio(data);
     let msg;
     try {
@@ -95,16 +103,37 @@ export class CallHandler {
   #attachStt() {
     this.stt = createStt();
     this.stt.on('partial', ({ text }) => this.#send({ type: 'partial_transcript', text }));
-    this.stt.on('final', ({ text }) => this.#onCallerUtterance(text));
+    this.stt.on('final', ({ text }) => {
+      this.#onCallerUtterance(text).catch((err) =>
+        this.log.error({ err: err.message }, 'caller utterance handling failed'),
+      );
+    });
+    // SttProvider extends EventEmitter and DeepgramSttProvider emits 'error' on
+    // websocket failures — Node treats an unlistened 'error' event as fatal
+    // (throws and crashes the process), so this listener isn't optional.
+    this.stt.on('error', (err) => {
+      this.log.warn({ err: err.message }, 'stt error — ending call');
+      this.#endCall('stt_error');
+    });
   }
 
   #onAudio(buf) {
     const energy = rms(buf);
     const voiced = energy >= config.audio.vadEnergyThreshold;
 
-    // Barge-in: caller speaks while the agent is talking -> cut the agent off.
-    if (voiced && this.agentSpeaking) {
-      this.#stopAgent('barge-in');
+    // Barge-in: caller speaks while the agent is talking -> cut the agent off,
+    // but require a short sustained run of voiced frames first so a single
+    // mic pop or speaker-bleed blip (no headphones) doesn't self-interrupt
+    // the agent the instant it starts talking.
+    if (this.agentSpeaking) {
+      if (voiced) {
+        this.bargeMs += frameDurationMs(buf, config.audio.sampleRate);
+        if (this.bargeMs >= config.audio.vadBargeInMs) this.#stopAgent('barge-in');
+      } else {
+        this.bargeMs = 0;
+      }
+    } else {
+      this.bargeMs = 0;
     }
 
     if (this.mode === 'echo') {
@@ -167,7 +196,25 @@ export class CallHandler {
 
     await this.#speak(reply, intent);
 
-    if (this.convo.state === State.ESCALATED) this.#send({ type: 'call_should_end', reason: 'escalated' });
+    // Check the local `intent`, not `this.convo.state` — #speak()'s own
+    // finally block unconditionally resets state back to LISTENING once it's
+    // done talking, so by the time we get here State.ESCALATED would already
+    // be gone. (Same class of bug booking.active was introduced to avoid;
+    // this path just never got the same fix. Caught by an end-to-end test
+    // with real synthesized speech through real STT — the escalation reply
+    // played correctly, but call_should_end silently never fired.)
+    if (intent === 'escalate') this.#endCall('escalated');
+  }
+
+  // Announces the end of the call, then closes the socket shortly after so
+  // the client's already-sent audio/text has time to arrive — previously the
+  // server only *announced* call_should_end and never actually closed the
+  // connection, so an escalated or STT-broken call would just hang open.
+  #endCall(reason) {
+    this.#send({ type: 'call_should_end', reason });
+    setTimeout(() => {
+      if (this.ws.readyState === this.ws.OPEN) this.ws.close();
+    }, 300);
   }
 
   async #speak(text, intent = 'reply') {

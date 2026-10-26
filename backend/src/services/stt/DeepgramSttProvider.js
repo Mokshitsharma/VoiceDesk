@@ -4,6 +4,7 @@ import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 
 const DEEPGRAM_URL = 'wss://api.deepgram.com/v1/listen';
+const CONNECT_TIMEOUT_MS = 5000;
 
 /**
  * Streaming STT via Deepgram's WebSocket API (spec §4, §10.2).
@@ -22,6 +23,7 @@ export class DeepgramSttProvider extends SttProvider {
   #buffer = '';
   #pendingFinalize = false;
   #closed = false;
+  #connectTimer;
   #log = logger.child({ svc: 'stt.deepgram' });
 
   constructor() {
@@ -41,16 +43,29 @@ export class DeepgramSttProvider extends SttProvider {
       headers: { Authorization: `Token ${config.deepgram.apiKey}` },
     });
 
+    // If 'open' never fires (a stalled connection, not a fast rejection),
+    // pushAudio() would otherwise queue every frame for the rest of the call
+    // with nothing to ever flush it — cap how long we wait.
+    this.#connectTimer = setTimeout(() => {
+      if (!this.#ready && !this.#closed) {
+        this.#log.warn('deepgram connect timeout');
+        this.emit('error', new Error('connect timeout'));
+      }
+    }, CONNECT_TIMEOUT_MS);
+
     this.#ws.on('open', () => {
+      clearTimeout(this.#connectTimer);
       this.#ready = true;
       for (const chunk of this.#queue.splice(0)) this.#ws.send(chunk);
     });
     this.#ws.on('message', (data) => this.#onMessage(data));
     this.#ws.on('error', (err) => {
+      clearTimeout(this.#connectTimer);
       this.#log.warn({ err: err.message }, 'deepgram ws error');
       this.emit('error', err);
     });
     this.#ws.on('close', () => {
+      clearTimeout(this.#connectTimer);
       this.#ready = false;
     });
   }
@@ -100,6 +115,7 @@ export class DeepgramSttProvider extends SttProvider {
 
   async close() {
     this.#closed = true;
+    clearTimeout(this.#connectTimer);
     if (this.#ws.readyState === WebSocket.OPEN) {
       try {
         this.#ws.send(JSON.stringify({ type: 'CloseStream' }));
