@@ -18,6 +18,10 @@ test('redactPii masks phones, cards and emails but keeps short numbers', () => {
   assert.equal(redactPii('mail a.b@example.com'), 'mail [EMAIL]');
   assert.equal(redactPii('at 3 pm on the 12th, room 42'), 'at 3 pm on the 12th, room 42');
   assert.deepEqual(redactDeep({ a: ['9876543210'], n: 5 }), { a: ['[PHONE]'], n: 5 });
+  // ids are not PII: hex ObjectIds / UUIDs with long digit runs stay intact (was a false positive)
+  assert.equal(redactPii('client 6ae08818912345678e4bf4b1'), 'client 6ae08818912345678e4bf4b1');
+  assert.equal(redactPii('id 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'), 'id 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed');
+  assert.equal(redactPii('ph:9876543210,ok'), 'ph:[PHONE],ok');
 });
 
 test('logger output never contains phone, card numbers or api keys', () => {

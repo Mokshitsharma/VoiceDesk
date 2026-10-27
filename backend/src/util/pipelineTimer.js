@@ -24,7 +24,7 @@ export class PipelineTimer {
   delta(to, from) {
     const a = this.marks.get(from ?? 'audio_received');
     const b = this.marks.get(to);
-    return a != null && b != null ? Math.round(b - a) : null;
+    return a != null && b != null ? Math.round((b - a) * 100) / 100 : null; // 0.01 ms resolution
   }
 
   summary() {
