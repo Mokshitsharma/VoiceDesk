@@ -1,0 +1,166 @@
+{
+  "intent_accuracy": {
+    "value": 0.59375,
+    "ci_low": 0.51875,
+    "ci_high": 0.66875,
+    "n": 160
+  },
+  "intent_faq_precision": {
+    "value": 0.717391304347826,
+    "ci_low": 0.5833333333333334,
+    "ci_high": 0.8444444444444444,
+    "n": 46
+  },
+  "intent_faq_recall": {
+    "value": 0.66,
+    "ci_low": 0.5249702380952381,
+    "ci_high": 0.7907218992248058,
+    "n": 50
+  },
+  "intent_booking_precision": {
+    "value": 0.9285714285714286,
+    "ci_low": 0.8181818181818182,
+    "ci_high": 1,
+    "n": 28
+  },
+  "intent_booking_recall": {
+    "value": 0.5777777777777777,
+    "ci_low": 0.42857142857142855,
+    "ci_high": 0.723404255319149,
+    "n": 45
+  },
+  "intent_escalation_precision": {
+    "value": 1,
+    "ci_low": 1,
+    "ci_high": 1,
+    "n": 13
+  },
+  "intent_escalation_recall": {
+    "value": 0.37142857142857144,
+    "ci_low": 0.2120813397129187,
+    "ci_high": 0.5384615384615384,
+    "n": 35
+  },
+  "intent_other_precision": {
+    "value": 0.3150684931506849,
+    "ci_low": 0.208955223880597,
+    "ci_high": 0.4246575342465753,
+    "n": 73
+  },
+  "intent_other_recall": {
+    "value": 0.7666666666666667,
+    "ci_low": 0.6060606060606061,
+    "ci_high": 0.9117647058823529,
+    "n": 30
+  },
+  "escalation_recall_exact": {
+    "value": 0.37142857142857144,
+    "ci_low": 0.21473211811438925,
+    "ci_high": 0.5507688358126774,
+    "n": 35,
+    "method": "clopper-pearson"
+  },
+  "fast_path_share_labelled": {
+    "value": 0.55625,
+    "ci_low": 0.475,
+    "ci_high": 0.63125,
+    "n": 160
+  },
+  "latency_stt_ms_p50": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 220
+  },
+  "latency_stt_ms_p95": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 220
+  },
+  "latency_stt_ms_p99": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 1.8100000000000023,
+    "n": 220
+  },
+  "latency_llm_ms_p50": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 220
+  },
+  "latency_llm_ms_p95": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 1,
+    "n": 220
+  },
+  "latency_llm_ms_p99": {
+    "value": 1,
+    "ci_low": 0,
+    "ci_high": 2.6200000000000045,
+    "n": 220
+  },
+  "latency_tts_ms_p50": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 220
+  },
+  "latency_tts_ms_p95": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 220
+  },
+  "latency_tts_ms_p99": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 2.430000000000007,
+    "n": 220
+  },
+  "latency_total_ms_p50": {
+    "value": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 220
+  },
+  "latency_total_ms_p95": {
+    "value": 1,
+    "ci_low": 0,
+    "ci_high": 1,
+    "n": 220
+  },
+  "latency_total_ms_p99": {
+    "value": 2,
+    "ci_low": 1,
+    "ci_high": 4,
+    "n": 220
+  },
+  "latency_within_budget_share": {
+    "value": 1,
+    "ci_low": 1,
+    "ci_high": 1,
+    "n": 220
+  },
+  "fast_path_share_turns": {
+    "value": 0.42272727272727273,
+    "ci_low": 0.34545454545454546,
+    "ci_high": 0.5045454545454545,
+    "n": 220
+  },
+  "booking_success_rate": {
+    "value": 0.75,
+    "ci_low": 0.625,
+    "ci_high": 0.875,
+    "n": 40,
+    "exact": {
+      "value": 0.75,
+      "ci_low": 0.5880380198485715,
+      "ci_high": 0.873085201067155,
+      "n": 40,
+      "method": "clopper-pearson"
+    }
+  }
+}

@@ -167,8 +167,8 @@ Twilio/real phone numbers, multi-language, calendar sync.
 ## Measured results
 
 <!-- RESULTS:START -->
-Run `20261026-161807-offline-eval` (`cd backend && npm run eval`). Synthetic data, mock providers; see
-[report](results/runs/20261026-161807-offline-eval/report.md) for confusion matrix, per-stage latency and limitations.
+Run `20261027-113607-offline-eval` (`cd backend && npm run eval`). Synthetic data, mock providers; see
+[report](results/runs/20261027-113607-offline-eval/report.md) for confusion matrix, per-stage latency and limitations.
 
 | Metric | n | Value [95% CI] |
 |---|---|---|
@@ -178,13 +178,28 @@ Run `20261026-161807-offline-eval` (`cd backend && npm run eval`). Synthetic dat
 | escalation precision / recall | 35 | 1.000 [1.000, 1.000] / 0.371 [0.212, 0.538] |
 | other precision / recall | 30 | 0.315 [0.209, 0.425] / 0.767 [0.606, 0.912] |
 | Escalation recall (exact CP) | 35 | 0.371 [0.215, 0.551] |
+| Escalation precision (exact CP) | 13 | 1.000 [0.753, 1.000] |
 | Booking success (valid requests) | 40 | 0.750 [0.625, 0.875] |
 | Zero-LLM fast-path share (labelled set) | 160 | 0.556 [0.475, 0.631] |
-| Pipeline overhead total p50 / p95 / p99 ms (mock providers) | 220 | 0.0 [0.0, 0.0] / 1.0 [0.0, 1.0] / 2.0 [1.0, 4.0] |
-| Turns within 1500 ms budget (mock providers) | 220 | 1.000 [1.000, 1.000] |
+| Pipeline overhead total p50 / p95 / p99 ms (mock providers) | 220 | 0.18 [0.18, 0.19] / 0.46 [0.37, 0.53] / 1.86 [0.53, 3.10] |
+| Turns within 1500 ms budget (mock providers, exact CP) | 220 | 1.000 [0.983, 1.000] |
+| Zero-LLM fast-path share (scripted turns) | 220 | 0.423 [0.345, 0.505] |
 <!-- RESULTS:END -->
 
 ## Load test
 
+Run-to-run spread: two saved runs (`20261026-161849-loadtest`, `20261027-113716-loadtest`) gave RTT p95 at
+20 calls of 82.5 ms and 107.0 ms; both admitted exactly 20 calls with 0 errors at every level. Calls in one
+level move almost in lockstep, so the bootstrap intervals understate run-to-run variation.
+
 <!-- LOADTEST:START -->
+Run `20261027-113716-loadtest` (`cd backend && npm run loadtest`). In-process server, loopback WebSockets, mock providers:
+this measures session overhead and the 20-call admission limit, not real provider latency.
+
+| Concurrent calls | Accepted | Rejected 4429 | Errors | Turns | RTT p50 ms [95% CI] | RTT p95 ms [95% CI] | Wall s |
+|---|---|---|---|---|---|---|---|
+| 10 | 10 | 0 | 0 | 50 | 90.6 [89.6, 91.6] | 153.4 [153.2, 153.4] | 1.1 |
+| 20 | 20 | 0 | 0 | 100 | 88.4 [88.0, 88.4] | 107.0 [106.5, 107.2] | 0.5 |
+| 25 | 20 | 5 | 0 | 100 | 60.8 [60.4, 60.9] | 134.3 [134.3, 136.1] | 0.5 |
+| 30 | 20 | 10 | 0 | 100 | 77.4 [77.3, 77.4] | 142.3 [142.2, 142.3] | 0.6 |
 <!-- LOADTEST:END -->

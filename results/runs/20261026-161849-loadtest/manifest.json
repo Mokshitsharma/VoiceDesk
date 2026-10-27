@@ -1,0 +1,27 @@
+{
+  "run_id": "20261026-161849-loadtest",
+  "project": "voicedesk",
+  "started_at": "2026-10-26T16:18:49.282Z",
+  "finished_at": "2026-10-26T16:19:06.762Z",
+  "git_sha": "91b5031dfd8d651a8702e3de30b1c2b2bfb0bbb6",
+  "git_dirty": true,
+  "config_hash": "4deb0fbe9454c41f",
+  "dataset_hash": "e3b0c44298fc1c14",
+  "seed": 20261026,
+  "bootstrap_resamples": 10000,
+  "versions": {
+    "node": "v24.19.0"
+  },
+  "command": "cd backend && npm run eval",
+  "config": {
+    "levels": [
+      10,
+      20,
+      25,
+      30
+    ],
+    "turns": 5,
+    "maxConcurrentCalls": 20,
+    "providers": "mock"
+  }
+}
