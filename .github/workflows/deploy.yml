@@ -1,0 +1,50 @@
+# Manual deploy to staging (AWS ECS Fargate). Not run in the hardening pass: needs an AWS account.
+# Auth is GitHub OIDC -> an IAM role (vars.AWS_DEPLOY_ROLE_ARN); no long-lived AWS keys in GitHub.
+# Prerequisite: an S3 remote state backend for infra/ (add infra/backend.tf); local state would be lost.
+# Rollback: re-run this workflow with the previous good git SHA as `image_tag` (images are immutable
+# and tagged by SHA); the ECS deployment circuit breaker also rolls back a deploy whose tasks fail
+# health checks.
+name: deploy-staging
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Git SHA to deploy (default: this commit)"
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      TAG: ${{ inputs.image_tag || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.image_tag || github.sha }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push (skipped if the tag already exists)
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/voicedesk-backend:$TAG
+          docker manifest inspect "$IMAGE" >/dev/null 2>&1 || { docker build -t "$IMAGE" . && docker push "$IMAGE"; }
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: Apply new image tag
+        working-directory: infra
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -auto-approve -var image_tag=$TAG
+      - name: Smoke test
+        run: |
+          URL=$(terraform -chdir=infra output -raw alb_dns_name)
+          for i in $(seq 1 30); do curl -fsS "http://$URL/readyz" && exit 0; sleep 10; done; exit 1
