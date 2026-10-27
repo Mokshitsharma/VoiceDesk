@@ -66,6 +66,10 @@ for (const stage of ['stt_ms', 'llm_ms', 'tts_ms', 'total_ms']) {
 }
 metrics.latency_within_budget_share = metric(latItems, (xs) => xs.filter((x) => x.total_ms <= BUDGET_MS).length / xs.length, byCall);
 metrics.fast_path_share_turns = metric(latItems, (xs) => xs.filter((x) => FAST_PATH_INTENTS.has(x.intent)).length / xs.length, byCall);
+// Exact (Clopper-Pearson) intervals for proportions that can sit at 0 or 1, where a bootstrap CI collapses.
+metrics.latency_within_budget_exact = clopperPearson(latItems.filter((x) => x.total_ms <= BUDGET_MS).length, latItems.length);
+const escPred = intentItems.filter((x) => x.pred === 'escalation');
+metrics.escalation_precision_exact = clopperPearson(escPred.filter((x) => x.label === 'escalation').length, escPred.length);
 
 // ---- 3. Booking success over scripted valid booking dialogues -------------------------
 const NAMES = ['Asha Rao', 'Vikram Singh', 'Meera Iyer', 'Rahul Verma', 'Fatima Khan'];
@@ -90,7 +94,7 @@ metrics.booking_success_rate = { ...metric(bookItems, (xs) => xs.filter((x) => x
 
 // ---- Save -----------------------------------------------------------------------------
 const f = (m, d = 3) => (m.value == null ? 'n/a' : `${m.value.toFixed(d)} [${m.ci_low?.toFixed(d)}, ${m.ci_high?.toFixed(d)}]`);
-const ms = (m) => `${m.value.toFixed(1)} [${m.ci_low.toFixed(1)}, ${m.ci_high.toFixed(1)}]`;
+const ms = (m) => `${m.value.toFixed(2)} [${m.ci_low.toFixed(2)}, ${m.ci_high.toFixed(2)}]`;
 const failedWhen = [...new Set(bookItems.filter((b) => !b.ok).map((b) => b.when))];
 const table = [
   '| Metric | n | Value [95% CI] |',
@@ -98,10 +102,12 @@ const table = [
   `| Intent accuracy (4-way) | ${metrics.intent_accuracy.n} | ${f(metrics.intent_accuracy)} |`,
   ...LABELS.map((L) => `| ${L} precision / recall | ${metrics[`intent_${L}_recall`].n} | ${f(metrics[`intent_${L}_precision`])} / ${f(metrics[`intent_${L}_recall`])} |`),
   `| Escalation recall (exact CP) | ${esc.length} | ${f(metrics.escalation_recall_exact)} |`,
+  `| Escalation precision (exact CP) | ${escPred.length} | ${f(metrics.escalation_precision_exact)} |`,
   `| Booking success (valid requests) | ${bookItems.length} | ${f(metrics.booking_success_rate)} |`,
   `| Zero-LLM fast-path share (labelled set) | ${intentItems.length} | ${f(metrics.fast_path_share_labelled)} |`,
   `| Pipeline overhead total p50 / p95 / p99 ms (mock providers) | ${latItems.length} | ${ms(metrics.latency_total_ms_p50)} / ${ms(metrics.latency_total_ms_p95)} / ${ms(metrics.latency_total_ms_p99)} |`,
-  `| Turns within ${BUDGET_MS} ms budget (mock providers) | ${latItems.length} | ${f(metrics.latency_within_budget_share)} |`,
+  `| Turns within ${BUDGET_MS} ms budget (mock providers, exact CP) | ${latItems.length} | ${f(metrics.latency_within_budget_exact)} |`,
+  `| Zero-LLM fast-path share (scripted turns) | ${latItems.length} | ${f(metrics.fast_path_share_turns)} |`,
 ].join('\n');
 const conf = ['| label \\ predicted | ' + LABELS.join(' | ') + ' |', '|---' + '|---'.repeat(LABELS.length) + '|',
   ...LABELS.map((l) => `| ${l} | ${LABELS.map((p) => confusion[l][p]).join(' | ')} |`)].join('\n');

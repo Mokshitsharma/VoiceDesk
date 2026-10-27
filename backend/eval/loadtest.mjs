@@ -6,7 +6,7 @@ import { createServer } from '../src/app.js';
 import { config } from '../src/config/index.js';
 import { resetCallLimiter } from '../src/ws/callLimiter.js';
 import { ScriptedStt, MockTts, MockLlm, makeClient, pcmFrame, waitFor } from '../test/helpers/mocks.js';
-import { metric, quantile, saveRun, SEED } from './lib.mjs';
+import { metric, quantile, saveRun, writeReadmeBlock, SEED } from './lib.mjs';
 
 const LEVELS = [10, 20, 25, 30];
 const TURNS = 5;
@@ -110,6 +110,12 @@ const { runId } = await saveRun({
   items,
   report,
 });
+writeReadmeBlock(`Run \`${runId}\` (\`cd backend && npm run loadtest\`). In-process server, loopback WebSockets, mock providers:
+this measures session overhead and the 20-call admission limit, not real provider latency.
+
+| Concurrent calls | Accepted | Rejected 4429 | Errors | Turns | RTT p50 ms [95% CI] | RTT p95 ms [95% CI] | Wall s |
+|---|---|---|---|---|---|---|---|
+${rows.join('\n')}`, 'LOADTEST', 'Load test');
 console.log(report);
 console.log(`saved results/runs/${runId}`);
 process.exit(0);

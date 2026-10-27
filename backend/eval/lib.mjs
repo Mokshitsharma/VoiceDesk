@@ -124,14 +124,13 @@ export async function saveRun({ name, startedAt, config, datasetPaths, metrics, 
   return { runId, dir };
 }
 
-/** Replaces the README block between the RESULTS markers. */
-export function writeReadmeBlock(md) {
+/** Replaces the README block between the <!-- TAG:START --> / <!-- TAG:END --> markers. */
+export function writeReadmeBlock(md, tag = 'RESULTS', heading = 'Measured results') {
   const p = join(ROOT, 'README.md');
   if (!existsSync(p)) return;
   const src = readFileSync(p, 'utf8');
-  const block = `<!-- RESULTS:START -->\n${md}\n<!-- RESULTS:END -->`;
-  const out = /<!-- RESULTS:START -->[\s\S]*<!-- RESULTS:END -->/.test(src)
-    ? src.replace(/<!-- RESULTS:START -->[\s\S]*<!-- RESULTS:END -->/, block)
-    : `${src.trimEnd()}\n\n## Measured results\n\n${block}\n`;
+  const re = new RegExp(`<!-- ${tag}:START -->[\\s\\S]*<!-- ${tag}:END -->`);
+  const block = `<!-- ${tag}:START -->\n${md}\n<!-- ${tag}:END -->`;
+  const out = re.test(src) ? src.replace(re, () => block) : `${src.trimEnd()}\n\n## ${heading}\n\n${block}\n`;
   writeFileSync(p, out);
 }
