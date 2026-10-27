@@ -32,7 +32,8 @@ npm run dev
 **MongoDB is required**, not optional — every call and every `/api/clients/*`
 request authenticates via a per-client API key looked up in the `Client`
 collection (spec audit follow-up: no more shared admin token, no more
-anonymous calls). Redis is still fully optional/unused. Point `MONGODB_URI` at
+anonymous calls). Redis is optional: when `REDIS_URL` is set it carries
+cross-instance cache invalidation for business config. Point `MONGODB_URI` at
 a local MongoDB or a free Atlas cluster, then provision a test business:
 
 ```bash
@@ -58,17 +59,18 @@ exactly that business:
   key can never touch another business's config, transcripts, or bookings.
   There's no `GET /` (list) or `POST /` (create) anymore; creation is
   `npm run seed:client`, an operator action, not a public endpoint.
-- **WebSocket** (`/call/connect`): `?apiKey=...` on the connect URL, resolved
-  and validated at the HTTP upgrade stage — before the socket is ever
-  accepted — in `index.js`'s `server.on('upgrade', ...)` handler. A bad or
-  missing key gets a real `401` and the connection is destroyed; `CallHandler`
-  never sees it.
+- **WebSocket** (`/call/connect`): the key goes in the **first message**,
+  `{"type":"auth","apiKey":"vd_..."}`, never in the URL (URLs end up in proxy
+  logs). The browser `Origin` must be same-origin or listed in
+  `ALLOWED_ORIGINS`, else the upgrade gets `403`. A wrong key, any other first
+  message, or no auth within `WS_AUTH_TIMEOUT_MS` closes the socket with
+  `4401`; `CallHandler` never sees it. See `docs/adr/0006-first-message-websocket-auth.md`.
 - **Rate limits**, all configurable via env (see `.env.example`): a per-client
   REST limit (`CLIENT_RATE_LIMIT_MAX`, default 60/min), and three independent
   caps on concurrent calls — global, per-IP (defense-in-depth), and per-client
   (`MAX_CONCURRENT_CALLS_PER_CLIENT`, default 5, the primary one now that
-  every call is authenticated). Rejected calls get an HTTP `429` at the
-  upgrade stage, before any STT/TTS/LLM cost is incurred.
+  every call is authenticated). Rejected calls are closed with code `4429`
+  right after auth, before any STT/TTS/LLM cost is incurred.
 
 ## Admin panel
 
@@ -119,11 +121,13 @@ frontend/         landing page + "Call now" demo (vanilla JS + AudioWorklet)
 
 ## WebSocket protocol — `/call/connect`
 
-- **Connect:** `wss://host/call/connect?apiKey=vd_...` — required; see Auth above.
+- **Connect:** `wss://host/call/connect`, then send `{type:"auth",apiKey:"vd_..."}` first; see Auth above.
 - **Binary frames** both directions: mono PCM, Int16 little-endian, 16 kHz.
 - **Client → server text:** `{type:"mode",value:"echo"|"agent"}`, `{type:"start"}`, `{type:"stop"}`.
-- **Server → client text:** `ready`, `partial_transcript`, `transcript`,
-  `agent_text`, `agent_speaking`, `interrupted`, `call_should_end`, `booking_confirmed`.
+- **Server → client text:** `ready` (includes the AI/recording `disclosure`), `partial_transcript`, `transcript`,
+  `agent_text`, `agent_speaking`, `interrupted`, `call_should_end`, `booking_confirmed`, `error`.
+- **Close codes:** `4401` auth failed, `4429` over capacity, `4503` auth lookup unavailable, `1009` frame too large.
+- **Limits:** 64 KB per message, 32 KB per audio frame, 100 audio frames/s, 200 turns, 15 minutes per call.
 
 ## Next steps
 
@@ -148,3 +152,39 @@ All 6 spec phases now have a working implementation. What's left is the
 "optional/pending" items called out above (Whisper + Piper adapters, a real
 latency-tuning pass) plus the explicitly out-of-scope items from the spec —
 Twilio/real phone numbers, multi-language, calendar sync.
+
+## Hardening (2026-10)
+
+- Tests run offline with mock STT/TTS/LLM and an in-memory MongoDB, no API keys:
+  `cd backend && npm test` (or `npm run coverage`). CI: `.github/workflows/ci.yml`.
+- Security model and the test covering each risk: [`SECURITY.md`](SECURITY.md).
+- Architecture, latency budget, failure modes, cost estimate: [`docs/architecture.md`](docs/architecture.md);
+  decisions in [`docs/adr/`](docs/adr/). AWS Terraform in [`infra/`](infra/) (validated, never applied).
+- `make eval` and `make loadtest` regenerate the two blocks below from saved runs in `results/`.
+  All latencies below come from **mock providers**: they measure pipeline overhead only, not real
+  Deepgram/Groq latency, so they say nothing about meeting the 1.5 s budget on real calls.
+
+## Measured results
+
+<!-- RESULTS:START -->
+Run `20261026-161807-offline-eval` (`cd backend && npm run eval`). Synthetic data, mock providers; see
+[report](results/runs/20261026-161807-offline-eval/report.md) for confusion matrix, per-stage latency and limitations.
+
+| Metric | n | Value [95% CI] |
+|---|---|---|
+| Intent accuracy (4-way) | 160 | 0.594 [0.519, 0.669] |
+| faq precision / recall | 50 | 0.717 [0.583, 0.844] / 0.660 [0.525, 0.791] |
+| booking precision / recall | 45 | 0.929 [0.818, 1.000] / 0.578 [0.429, 0.723] |
+| escalation precision / recall | 35 | 1.000 [1.000, 1.000] / 0.371 [0.212, 0.538] |
+| other precision / recall | 30 | 0.315 [0.209, 0.425] / 0.767 [0.606, 0.912] |
+| Escalation recall (exact CP) | 35 | 0.371 [0.215, 0.551] |
+| Booking success (valid requests) | 40 | 0.750 [0.625, 0.875] |
+| Zero-LLM fast-path share (labelled set) | 160 | 0.556 [0.475, 0.631] |
+| Pipeline overhead total p50 / p95 / p99 ms (mock providers) | 220 | 0.0 [0.0, 0.0] / 1.0 [0.0, 1.0] / 2.0 [1.0, 4.0] |
+| Turns within 1500 ms budget (mock providers) | 220 | 1.000 [1.000, 1.000] |
+<!-- RESULTS:END -->
+
+## Load test
+
+<!-- LOADTEST:START -->
+<!-- LOADTEST:END -->
