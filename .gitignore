@@ -9,3 +9,9 @@ coverage/
 data/
 results/runs/*/items.jsonl
 !backend/eval/data/
+
+# terraform
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
