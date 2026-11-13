@@ -7,3 +7,37 @@ npm-debug.log*
 dist/
 coverage/
 data/
+results/runs/*/items.jsonl
+!backend/eval/data/
+# terraform
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+# Security hardening
+.env*
+!.env.example
+*.pem
+*.key
+serviceAccountKey.json
+google-services.json
+GoogleService-Info.plist
+firebase-applet-config.json
+__pycache__/
+*.pyc
+.venv/
+venv/
+build/
+*.db
+*.sqlite
+*.pt
+*.pkl
+*.joblib
+*.h5
+*.onnx
+*.zip
+.idea/
+.vscode/
+
+# private working notes
+brain/
