@@ -60,6 +60,12 @@ def test_guard_ignores_phone_numbers_in_collect_details():
         assert not PriceGuard().check(s, c).triggered, s
 
 
+def test_other_products_list_prices_need_the_product_named():
+    c = ctx(named_prices=[(("Micro USB Cable", "v8 cable"), {50.0})])
+    assert PriceGuard().check("Chaliye ₹50 kar deti hoon.", c).triggered
+    assert not PriceGuard().check("V8 cable ₹50 ka hai, yeh ₹285.", c).triggered
+
+
 def test_guard_ignores_product_aliases():
     assert price_numbers("20 watt charger best hai.", ctx()) == []
 
@@ -68,3 +74,9 @@ def test_guard_ignores_quantities_when_collecting():
     c = ctx(collecting=True)
     assert price_numbers("50 ka order book ho gaya.", c) == []
     assert price_numbers("50 ka order book ho gaya.", ctx()) == [(50, False)]
+
+
+def test_english_refusal_allows_echoing_customer_offer():
+    c = ctx(customer_offers={150})
+    assert not PriceGuard().check("I cannot do ₹150, sorry.", c).triggered
+    assert not PriceGuard().check("₹150 is not possible.", c).triggered

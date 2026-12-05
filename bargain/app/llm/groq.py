@@ -19,6 +19,13 @@ class GroqError(RuntimeError):
     pass
 
 
+def model_params(model: str) -> dict:
+    """gpt-oss models reason before answering; keep that short for a live call."""
+    if model.startswith("openai/gpt-oss"):
+        return {"reasoning_effort": settings.reasoning_effort, "include_reasoning": False}
+    return {}
+
+
 class GroqClient:
     def __init__(self, api_key: str | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
                  timeout: float = 20.0, max_retries: int = 4, base_delay: float = 1.0):
@@ -66,10 +73,10 @@ class GroqClient:
                 await asyncio.sleep(delay)
         raise GroqError(f"gave up after retries: {last}")
 
-    async def chat_json(self, model: str, messages: list[dict], temperature: float = 0.0, max_tokens: int = 300) -> dict:
+    async def chat_json(self, model: str, messages: list[dict], temperature: float = 0.0, max_tokens: int = 800) -> dict:
         resp = await self._post("/chat/completions", json={
             "model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
-            "response_format": {"type": "json_object"},
+            "response_format": {"type": "json_object"}, **model_params(model),
         })
         content = resp.json()["choices"][0]["message"]["content"]
         try:
@@ -77,16 +84,17 @@ class GroqClient:
         except json.JSONDecodeError as exc:
             raise GroqError(f"bad JSON from model: {content[:200]}") from exc
 
-    async def chat_text(self, model: str, messages: list[dict], temperature: float = 0.7, max_tokens: int = 120) -> str:
+    async def chat_text(self, model: str, messages: list[dict], temperature: float = 0.7, max_tokens: int = 600) -> str:
         resp = await self._post("/chat/completions", json={
             "model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
+            **model_params(model),
         })
         return resp.json()["choices"][0]["message"]["content"] or ""
 
     async def chat_stream(self, model: str, messages: list[dict], temperature: float = 0.6,
-                          max_tokens: int = 90) -> AsyncIterator[str]:
+                          max_tokens: int = 600) -> AsyncIterator[str]:
         payload = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
-                   "stream": True}
+                   "stream": True, **model_params(model)}
         for attempt in range(self.max_retries + 1):
             async with self.http.stream("POST", "/chat/completions", json=payload) as resp:
                 if resp.status_code == 429 or resp.status_code >= 500:

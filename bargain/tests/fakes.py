@@ -28,6 +28,9 @@ class FakeGroq:
                 await asyncio.sleep(self.stream_delay)
             yield text[i:i + 7]
 
+    async def aclose(self):
+        return None
+
     async def transcribe(self, wav, model=None):
         return self.transcripts.pop(0) if self.transcripts else ("", None)
 

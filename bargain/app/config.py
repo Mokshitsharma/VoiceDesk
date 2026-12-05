@@ -36,8 +36,11 @@ class Settings:
     admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
     session_secret: str = field(default_factory=lambda: os.getenv("SESSION_SECRET", ""))
     stt_model: str = field(default_factory=lambda: os.getenv("STT_MODEL", "whisper-large-v3-turbo"))
-    extract_model: str = field(default_factory=lambda: os.getenv("EXTRACT_MODEL", "llama-3.1-8b-instant"))
-    reply_model: str = field(default_factory=lambda: os.getenv("REPLY_MODEL", "llama-3.3-70b-versatile"))
+    # The spec named llama-3.1-8b-instant / llama-3.3-70b-versatile; Groq no longer serves them (404
+    # model_not_found, checked 2026-12-05), so the defaults are the gpt-oss models it does serve.
+    extract_model: str = field(default_factory=lambda: os.getenv("EXTRACT_MODEL", "openai/gpt-oss-20b"))
+    reply_model: str = field(default_factory=lambda: os.getenv("REPLY_MODEL", "openai/gpt-oss-120b"))
+    reasoning_effort: str = field(default_factory=lambda: os.getenv("REASONING_EFFORT", "low"))
     tts_provider: str = field(default_factory=lambda: os.getenv("TTS_PROVIDER", "edge"))  # edge | piper | silent
     voice_hi: str = field(default_factory=lambda: os.getenv("VOICE_HI", "hi-IN-SwaraNeural"))
     voice_en: str = field(default_factory=lambda: os.getenv("VOICE_EN", "en-IN-NeerjaNeural"))

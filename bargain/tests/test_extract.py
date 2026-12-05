@@ -61,6 +61,12 @@ def test_rule_extract_competitor_quote_is_not_an_offer(catalog):
     assert e.offer_amount == 380
 
 
+def test_rule_extract_ignores_spec_numbers(catalog):
+    e = rule_extract("bhai 20 watt charger 50 piece ka kya rate hai?", catalog)
+    assert e.offer_amount is None and e.intent == "question"
+    assert e.products == [{"name_spoken": "20W PD Type-C Charger", "qty": 50}]
+
+
 def test_rule_extract_total_and_qty_only(catalog):
     e = rule_extract("sab milake 5000 final", catalog)
     assert e.offer_is_total and e.offer_amount == 5000

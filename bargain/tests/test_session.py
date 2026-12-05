@@ -46,7 +46,7 @@ async def test_offline_full_deal_with_capture_and_consent(seeded):
     r = await s.handle_text("100 mein do")
     assert r.decision.action.value == "COUNTER" and "₹115" in r.text
     r = await s.handle_text("ok done")
-    assert r.decision.action.value == "ACCEPT" and "name" in r.text  # "ok done" reads as English
+    assert r.decision.action.value == "ACCEPT" and "नाम" in r.text  # short "ok done" keeps the Hinglish of the call
     assert (await s.handle_text("Ravi")).decision.action.value == "COLLECT_DETAILS"
     await s.handle_text("Ravi Mobile Store")
     r = await s.handle_text("9826055555")
@@ -65,6 +65,15 @@ async def test_offline_full_deal_with_capture_and_consent(seeded):
         cust = db.get(Customer, call.customer_id)
         assert cust.name == "Ravi" and cust.phone == "+919826055555" and cust.consent_saved and cust.total_calls == 1
     assert rec.of("state")[-1]["snapshot"]["deal_total"] == 575
+
+
+async def test_acknowledgement_is_not_taken_as_a_name(seeded):
+    s, _ = make(groq=None)
+    await s.open()
+    await s.handle_text("type c cable 5 piece")
+    await s.handle_text("ok done")
+    assert (await s.handle_text("theek hai")).decision.action.value == "COLLECT_DETAILS"
+    assert "name" not in s.flow.data
 
 
 async def test_no_consent_keeps_deal_anonymous(seeded):
@@ -219,6 +228,15 @@ async def test_vendor_view_toggle_and_abandoned(seeded):
     assert rec.of("state")[-1]["snapshot"]["items"][0]["floor"] == 90
     await s.close()
     assert call_row(s.id)[0].outcome == "abandoned"
+
+
+async def test_reply_capped_at_two_sentences(seeded):
+    fake = FakeGroq(extractions=[ext("question", [{"name_spoken": "type c cable", "qty": 5}])],
+                    replies=["Namaste.", "₹120 per piece hai. GST bill milega. We have responded. We are done."])
+    s, _ = make(groq=fake)
+    await s.open()
+    r = await s.handle_text("type c 5")
+    assert r.text == "₹120 per piece hai. GST bill milega."
 
 
 async def test_close_before_open_is_safe():

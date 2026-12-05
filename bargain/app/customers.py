@@ -185,8 +185,8 @@ def _free_text_value(text: str) -> str:
     for _ in range(4):
         value = _FILLER.sub("", value).strip()
         value = _TRAILING.sub("", value).strip()
-    if not value or yes_no(value) is not None and len(value.split()) == 1:
-        return ""
+    if not value or yes_no(value) is not None:
+        return ""  # "theek hai", "haan", "ok done" are acknowledgements, not a name or a shop
     return value[:120]
 
 

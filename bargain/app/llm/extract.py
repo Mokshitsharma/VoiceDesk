@@ -47,6 +47,7 @@ _ACCEPT = re.compile(r"\b(done|deal|ok|okay|theek hai|thik hai|ठीक है|
 _REJECT = re.compile(r"\b(nahi chahiye|नहीं चाहिए|not interested|no thanks|rehne do|रहने दो|chhodo|छोड़ो)\b", re.I)
 _BYE = re.compile(r"\b(bye|goodbye|baad mein|बाद में|rakhta hoon|रखता हूँ|phone rakh|alvida|thank you bye)\b", re.I)
 _QUESTION = re.compile(r"(\?|\b(kitna|kitne|kitni|कितना|कितने|kya rate|rate kya|price|rate|daam|दाम|how much|what is)\b)", re.I)
+_SPEC_AFTER = re.compile(r"^\s*(w\b|watt|mah\b|gb\b|mm\b|m\b|h\b|hours?\b|%|v\b|volt)", re.I)
 _QTY_AFTER = re.compile(r"^\s*(pcs?\b|pieces?\b|peace\b|पीस|nag\b|नग|units?\b|qty\b|box\b|dabba)", re.I)
 _PRICE_HINT = re.compile(r"(₹|\brs\.?\s*$|rupaye|rupees|रुपये|mein|में|me\b|ka\b|का|pe\b|पे|per|tak|तक|final|laga)", re.I)
 _COMPETITOR = re.compile(r"\b(amazon|flipkart|meesho|market|bazaar|bazar|baazar|dusre|दूसरे|other shop|online|udaan|indiamart|wala de raha|de raha hai)\b", re.I)
@@ -159,8 +160,14 @@ def rule_extract(text: str, catalog: Catalog | None = None) -> Extraction:
         intent = "other"
     qty = offer = None
     competitor = bool(_COMPETITOR.search(text))
-    for hit in find_numbers(text):
-        after, before = text[hit.end:], text[: hit.start]
+    masked = text
+    if catalog:
+        for label in sorted(catalog.choices, key=len, reverse=True):
+            masked = re.sub(re.escape(label), lambda m: " " * len(m.group(0)), masked, flags=re.I)
+    for hit in find_numbers(masked):
+        after, before = masked[hit.end:], masked[: hit.start]
+        if _SPEC_AFTER.match(after):
+            continue  # "20 watt", "10000mAh": part of a product spec, not a price or qty
         if _QTY_AFTER.match(after) and qty is None:
             qty = int(hit.value)
         elif offer is None and (_PRICE_HINT.search(after[:12]) or _PRICE_HINT.search(before[-6:]) or hit.value >= 10):

@@ -71,5 +71,16 @@ def test_chunker_only_first_chunk_uses_comma():
     assert out[0].endswith("here,") and out[-1] == "Second sentence, with a comma that stays together here."
 
 
+def test_chunker_splits_glued_sentences_but_not_decimals():
+    text = "Price ₹270 hi rahega.भाई GST bill milega.We are done. ₹1.5 lakh ok."
+    assert _run(SentenceChunker(), text) == ["Price ₹270 hi rahega.", "भाई GST bill milega.", "We are done.", "₹1.5 lakh ok."]
+
+
+def test_chunker_counts_sentences():
+    c = SentenceChunker()
+    _run(c, "Haan ji, bilkul theek hai sir aapke liye, ₹120. Done.")
+    assert c.sentences == 2
+
+
 def test_chunker_empty():
     assert SentenceChunker().flush() == []

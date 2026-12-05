@@ -4,7 +4,9 @@ from __future__ import annotations
 import re
 
 FIRST_CLAUSE_MIN = 28
-_SENT_END = re.compile(r"[.!?।]+(?=\s|$)")
+# Sentence end: punctuation followed by space/end, or glued straight onto the next sentence
+# ("रहेगा.भाई", "done.We") -- but never inside a decimal like ₹1.5.
+_SENT_END = re.compile(r"[.!?।]+(?=\s|$|[A-Zऀ-ॿ])")
 _ABBREV = re.compile(r"(?:\b(?:rs|mr|mrs|dr|no|sr|st|approx|pcs|qty)\.)$", re.I)
 
 
@@ -19,6 +21,7 @@ class SentenceChunker:
         self.buf = ""
         self.first_clause_min = first_clause_min
         self.emitted = 0
+        self.sentences = 0
 
     def feed(self, delta: str) -> list[str]:
         self.buf += delta or ""
@@ -31,6 +34,8 @@ class SentenceChunker:
             if chunk:
                 out.append(chunk)
                 self.emitted += 1
+                if re.search(r"[.!?।]$", chunk):
+                    self.sentences += 1
         return out
 
     def _find_cut(self) -> int | None:
@@ -50,5 +55,7 @@ class SentenceChunker:
         rest, self.buf = self.buf.strip(), ""
         if rest:
             self.emitted += 1
+            if re.search(r"[.!?।]$", rest):
+                self.sentences += 1
             return [rest]
         return []

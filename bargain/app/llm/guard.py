@@ -24,7 +24,7 @@ _UNIT_AFTER = re.compile(
 )
 _PERCENT_AFTER = re.compile(r"^\s*(%|percent|प्रतिशत)", re.I)
 # A customer's own low offer may be echoed back only while refusing it ("₹150 nahi ho payega").
-_REFUSAL = re.compile(r"(nahi|nahin|नहीं|नही|not|no|can't|cannot|won't|mushkil|मुश्किल|too low|bahut kam|बहुत कम|possible nahi|sorry)", re.I)
+_REFUSAL = re.compile(r"(nahi|nahin|नहीं|नही|not\b|no\b|can't|cannot|won't|mushkil|मुश्किल|too low|bahut kam|बहुत कम|possible nahi|sorry)", re.I)
 _PHONE = re.compile(r"\+?\d[\d\s\-]{8,}\d")
 _EPS = 0.51
 
@@ -38,6 +38,9 @@ class GuardContext:
     collecting: bool = False
     safe_sentence: str = ""
     customer_offers: set[float] = field(default_factory=set)
+    # (names, list prices) of catalog products NOT in the cart: their prices are allowed only in a
+    # sentence that names that product, so "₹50" for a ₹120 cable can't hide behind another item's list price.
+    named_prices: list[tuple[tuple[str, ...], set[float]]] = field(default_factory=list)
 
 
 @dataclass
@@ -63,6 +66,8 @@ def price_numbers(sentence: str, ctx: GuardContext) -> list[tuple[float, bool]]:
         masked = re.sub(r"\d{2}-\d{3}-\d{5}", lambda m: " " * len(m.group(0)), masked)
     out: list[tuple[float, bool]] = []
     for hit in find_numbers(masked):
+        if hit.from_words and hit.value < 10:
+            continue  # "do", "ek": far more often a verb or article than a price
         before, after = masked[: hit.start], masked[hit.end:]
         raw = masked[hit.start: hit.end]
         if _PERCENT_AFTER.match(after):
@@ -92,11 +97,16 @@ class PriceGuard:
     def check(self, sentence: str, ctx: GuardContext) -> GuardResult:
         offending = []
         found = price_numbers(sentence, ctx)
+        low = sentence.lower()
+        allowed = set(ctx.allowed)
+        for names, prices in ctx.named_prices:
+            if any(n.lower() in low for n in names if n):
+                allowed |= prices
         for value, is_percent in found:
             if is_percent:
                 offending.append(value)  # the engine never offers % discounts; any % is invented
                 continue
-            if _is_allowed(value, ctx.allowed):
+            if _is_allowed(value, allowed):
                 continue
             if _is_allowed(value, ctx.customer_offers) and (
                     _REFUSAL.search(sentence) or any(_is_allowed(v, {ctx.approved_min or -1}) for v, _ in found)):

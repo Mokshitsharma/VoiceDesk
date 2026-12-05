@@ -32,7 +32,9 @@ from ..negotiation.engine import Action, Decision, Negotiator, TurnInput
 from ..voice.tts import FillerBank, TtsChain
 
 log = logging.getLogger("bargain.session")
-MAX_REPLY_CHUNKS = 3
+MAX_REPLY_CHUNKS = 3      # first clause + up to two sentences
+MAX_REPLY_SENTENCES = 2   # spec: 1-2 sentences, ~30 words
+MAX_REPLY_WORDS = 40
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _MARKDOWN = re.compile(r"[*_#`~>|]+")
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002700-\U000027BF\U0001F000-\U0001F2FF]")
@@ -94,6 +96,11 @@ class CallSession:
 
     # ------------------------------------------------------------ lifecycle --
     async def open(self) -> TurnResult:
+        await self.prepare()
+        return await self.greet()
+
+    async def prepare(self) -> None:
+        """Load catalog, vendor and (by typed phone) the customer; create the call row."""
         with get_session() as db:
             catalog = load_catalog(db)
             vendor = get_vendor(db)
@@ -115,6 +122,8 @@ class CallSession:
         self.system = system_prompt(self.vendor, catalog_lines(self.negotiator))
         await self.emit({"type": "ready", "call_id": self.id, "agent_name": self.vendor["agent_name"],
                          "store_name": self.vendor["store_name"], "customer": self.customer})
+
+    async def greet(self) -> TurnResult:
         decision = self.negotiator.start()
         extra = []
         if self.customer:
@@ -164,6 +173,8 @@ class CallSession:
         text = clean_text(text, settings.max_text_chars)
         self.turn_no += 1
         lang = detect_language(text, whisper_lang)
+        if lang == "en" and len(text.split()) <= 3 and self.turn_no > 1:
+            lang = self.lang  # "Imran", "98260 12345", "ok done": too short to switch language
         self.lang = lang
         self.lang_counts[lang] = self.lang_counts.get(lang, 0) + 1
         history = list(self.transcript)
@@ -248,13 +259,15 @@ class CallSession:
     def _guard_context(self, decision: Decision, lang: str, capture: dict | None) -> GuardContext:
         allowed = self.negotiator.allowed_prices(include_offers=False)
         names: list[str] = []
+        named_prices: list[tuple[tuple[str, ...], set[float]]] = []
         for spec in self.negotiator.catalog.values():
-            allowed.update(t.opening_price for t in spec.all_tiers())
-            allowed.add(spec.selling_price)
-            if spec.mrp:
-                allowed.add(spec.mrp)
             names.append(spec.name)
             names.extend(spec.aliases)
+            if spec.id not in self.negotiator.items:
+                prices = {t.opening_price for t in spec.all_tiers()} | {spec.selling_price}
+                if spec.mrp:
+                    prices.add(spec.mrp)
+                named_prices.append(((spec.name, *spec.aliases), prices))
         if decision.deal_total:
             allowed.add(decision.deal_total)
         allowed.update(p * it.qty for p, it in ((it.ask, it) for it in self.negotiator.items.values()))
@@ -268,7 +281,7 @@ class CallSession:
             safe = field_question(capture["ask"], lang, capture.get("readback"), capture.get("error"))
         return GuardContext(approved_min=decision.min_approved, allowed=allowed, quantities=quantities,
                             product_names=names, collecting=collecting, safe_sentence=safe,
-                            customer_offers=set(self.negotiator.customer_offers))
+                            customer_offers=set(self.negotiator.customer_offers), named_prices=named_prices)
 
     def _template(self, decision: Decision, lang: str, capture: dict | None) -> str:
         names = {pid: it.product.name for pid, it in self.negotiator.items.items()}
@@ -316,14 +329,20 @@ class CallSession:
             chunker = SentenceChunker()
             try:
                 try:
+                    def full() -> bool:
+                        words = sum(len(x.split()) for x in spoken)
+                        sentences = sum(1 for x in spoken if re.search(r"[.!?।]$", x))
+                        return (len(spoken) >= MAX_REPLY_CHUNKS or sentences >= MAX_REPLY_SENTENCES
+                                or words >= MAX_REPLY_WORDS)
+
                     async for delta in stream_source():
                         marks.setdefault("llm_first_token", self.clock())
                         for chunk in chunker.feed(delta):
-                            if len(spoken) < MAX_REPLY_CHUNKS:
+                            if not full() or not spoken:
                                 await handle_chunk(chunk)
-                        if len(spoken) >= MAX_REPLY_CHUNKS:
+                        if full():
                             break
-                    if len(spoken) < MAX_REPLY_CHUNKS:
+                    if not full():
                         for chunk in chunker.flush():
                             await handle_chunk(chunk)
                 except (GroqError, httpx.HTTPError) as exc:
