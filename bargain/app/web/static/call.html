@@ -3,113 +3,155 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VoiceDesk Bargain: call the wholesaler</title>
+    <title>Call Riya · Malwa Mobile Accessories wholesale</title>
+    <script>try { const p = localStorage.getItem('bargain-palette'); if (p) document.documentElement.dataset.palette = p; } catch (e) {}</script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/tokens.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/admin.css" />
     <link rel="stylesheet" href="/static/call.css" />
   </head>
-  <body>
-    <div class="stage">
-      <header class="masthead">
-        <a class="mark" href="/">
-          <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
-            <path d="M4 13c0-4.4 3.1-8 7-8s7 3.6 7 8" stroke="#d98e3f" stroke-width="1.6" stroke-linecap="round" />
-            <path d="M2 13c0-5.5 4-10 9-10s9 4.5 9 10" stroke="#4fb8ae" stroke-width="1.6" stroke-linecap="round" opacity="0.6" />
-            <rect x="3" y="13" width="3.4" height="5" rx="1.4" fill="#4fb8ae" />
-            <rect x="15.6" y="13" width="3.4" height="5" rx="1.4" fill="#d98e3f" />
-          </svg>
-          VoiceDesk <em>Bargain</em>
-        </a>
-        <nav><a class="masthead-link" href="/admin">Admin</a></nav>
-      </header>
+  <body class="call-page">
+    <header class="call-top">
+      <a class="brand" href="/">
+        <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/></svg></span>
+        <span><b>VoiceDesk Bargain</b><small>Malwa Mobile Accessories, Indore</small></span>
+      </a>
+      <div class="top-right">
+        <div class="swatches" role="group" aria-label="Colour palette">
+          <button class="swatch" data-palette="navy" style="--a:#2a4fb0;--b:#e09112" title="Navy and saffron" aria-label="Navy and saffron"></button>
+          <button class="swatch" data-palette="teal" style="--a:#00897b;--b:#7c5cd6" title="Teal and violet" aria-label="Teal and violet"></button>
+          <button class="swatch" data-palette="plum" style="--a:#7a3fc4;--b:#1d97c9" title="Plum and sky" aria-label="Plum and sky"></button>
+          <button class="swatch" data-palette="indigo" style="--a:#4f46e5;--b:#12a38a" title="Indigo and mint" aria-label="Indigo and mint"></button>
+        </div>
+        <a class="btn" href="/admin">Shop dashboard</a>
+      </div>
+    </header>
 
-      <main class="console">
-        <section class="desk">
-          <h1>Haggle with<br />the wholesaler.</h1>
-          <p class="desk-copy">
-            Riya sells mobile accessories wholesale from Indore. Ask for a rate, quote Amazon, push for
-            "thoda kam". She bargains in English, Hindi or Hinglish. A pricing engine sets every number she
-            says, never the language model.
-          </p>
+    <main class="call-grid">
+      <!-- the handset: who you are calling, the call state and the buttons -->
+      <section class="handset" aria-label="Call">
+        <div class="who-ring" id="ring" data-state="idle">
+          <span class="ring" aria-hidden="true"></span>
+          <span class="face" aria-hidden="true">R</span>
+        </div>
+        <h1>Riya</h1>
+        <p class="role">Sales desk, wholesale mobile accessories</p>
+        <div class="line-state">
+          <span id="status" class="status-pill idle">Ready to call</span>
+          <span id="timer" class="timer" hidden>00:00</span>
+        </div>
+        <div class="live-flags">
+          <span id="speaking" class="flag speak" hidden>Riya is talking</span>
+          <span id="listening" class="flag listen" hidden>Listening to you</span>
+        </div>
 
-          <form class="control-stack" id="startForm" onsubmit="return false">
-            <label class="field">
-              Your phone number <span class="opt">(optional)</span>
-              <input id="phone" inputmode="tel" autocomplete="tel" placeholder="98260 12345" maxlength="16" />
-            </label>
-            <p class="field-note">A returning buyer is greeted by name and gets their last price. Try <code>98260 12345</code>.</p>
-            <label class="toggle"><input type="checkbox" id="useMic" checked /> Use microphone (Silero VAD)</label>
-            <div class="controls">
-              <button id="callBtn" type="button" class="primary">Call now</button>
-              <button id="hangBtn" type="button" class="danger" disabled>Hang up</button>
-            </div>
-          </form>
-
-          <div class="line">
-            <div class="line-head">
-              <span id="status" class="status-pill idle">idle</span>
-              <span id="speaking" class="pill signal" hidden>Riya speaking</span>
-              <span id="listening" class="pill wire" hidden>listening</span>
-            </div>
-            <p class="log-empty" id="logEmpty">Nothing on the line yet. Start a call: the transcript shows up here.</p>
-            <div class="log" id="log" aria-live="polite"></div>
-            <form class="say" id="sayForm">
-              <input id="sayInput" placeholder="Type instead of talking: 20W charger 50 piece ka rate?" maxlength="400" disabled />
-              <button type="submit" id="sayBtn" disabled>Send</button>
-            </form>
-            <p class="hint">Use headphones. Speaking while Riya talks interrupts her (barge-in).</p>
+        <form class="start" id="startForm" onsubmit="return false">
+          <label><span>Your phone number <span class="opt">(optional)</span></span>
+            <input id="phone" inputmode="tel" autocomplete="tel" placeholder="98260 12345" maxlength="16" />
+          </label>
+          <p class="note">Regular buyers are greeted by name and get their last price. Try 98260 12345.</p>
+          <label class="check"><input type="checkbox" id="useMic" checked /> Talk with my microphone</label>
+          <div class="call-buttons">
+            <button id="callBtn" type="button" class="call-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h3.5l1.8 4.5-2.3 1.4a11 11 0 0 0 6.1 6.1l1.4-2.3L20 15.5V19a1.5 1.5 0 0 1-1.6 1.5C10.6 20 4 13.4 3.5 5.6A1.5 1.5 0 0 1 5 4z"/></svg>
+              Call Riya
+            </button>
+            <button id="hangBtn" type="button" class="hang-btn" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 14.5c4.7-4 12.3-4 17 0l-2 2.5-3.3-1.2v-2.4a10 10 0 0 0-5.4 0v2.4L6.5 17z"/></svg>
+              Hang up
+            </button>
           </div>
-        </section>
+        </form>
+        <p class="tip">Wear headphones. If you speak while Riya talks, she stops and listens.</p>
+      </section>
 
-        <aside class="panel" aria-label="Negotiation state">
-          <div class="panel-head">
-            <h2>Deal desk</h2>
-            <label class="toggle small"><input type="checkbox" id="vendorView" /> Vendor view (show floors)</label>
+      <!-- the conversation -->
+      <section class="convo" aria-label="Conversation">
+        <div class="convo-head">
+          <h2>Conversation</h2>
+          <span class="muted">English, Hindi or Hinglish</span>
+        </div>
+        <div class="log-wrap" id="logWrap">
+          <div class="log-empty" id="logEmpty">
+            <p><b>Bargain like you would at the counter.</b></p>
+            <p>Ask for a rate, quote an online price, say "thoda kam karo". During a call, tap a line to type it:</p>
+            <ul class="try">
+              <li><button type="button">भाई 20 watt charger 50 piece का rate?</button></li>
+              <li><button type="button">Amazon pe 250 hai, thoda kam karo</button></li>
+              <li><button type="button">TWS earbuds 30 piece, 400 final</button></li>
+            </ul>
           </div>
+          <div class="log" id="log" aria-live="polite"></div>
+        </div>
+        <form class="say" id="sayForm">
+          <input id="sayInput" placeholder="Type a message, e.g. 20W charger 50 piece ka rate?" maxlength="400" disabled aria-label="Message to Riya" />
+          <button type="submit" id="sayBtn" class="primary" disabled>Send</button>
+        </form>
+      </section>
 
-          <div class="card" id="customerCard" hidden>
-            <h3>Customer</h3>
-            <p id="customerText"></p>
-          </div>
+      <!-- the deal desk: what the pricing engine is doing -->
+      <aside class="desk" aria-label="Deal so far">
+        <div class="desk-head">
+          <h2>Deal so far</h2>
+          <label class="switch"><input type="checkbox" id="vendorView" /><span class="track" aria-hidden="true"></span>Show floors</label>
+        </div>
 
-          <div class="card">
-            <h3>Cart <span class="phase" id="phase"></span></h3>
-            <table class="cart">
-              <thead><tr><th>Product</th><th>Qty</th><th>Tier</th><th>Ask</th><th class="vendor">Floor</th></tr></thead>
-              <tbody id="cartBody"><tr><td colspan="5" class="muted">Empty</td></tr></tbody>
-            </table>
-            <p class="total">Cart total <strong id="cartTotal">₹0</strong> <span id="dealTotal"></span></p>
-          </div>
+        <div class="block" id="customerCard" hidden>
+          <h3>Buyer</h3>
+          <p id="customerText"></p>
+        </div>
 
-          <div class="card vendor">
-            <h3>Concession ladder</h3>
-            <div id="ladders" class="muted">Turn on vendor view during a call.</div>
-          </div>
+        <div class="block">
+          <h3>Cart <span class="phase" id="phase"></span></h3>
+          <table class="cart">
+            <thead><tr><th>Product</th><th class="num">Qty</th><th>Tier</th><th class="num">Price</th><th class="num vendor">Floor</th></tr></thead>
+            <tbody id="cartBody"><tr><td colspan="5" class="muted">Nothing in the cart yet.</td></tr></tbody>
+          </table>
+          <p class="total"><span>Order total</span><strong id="cartTotal">₹0</strong></p>
+          <p class="deal-line" id="dealTotal"></p>
+        </div>
 
-          <div class="card">
-            <h3>Last decision</h3>
-            <p id="decision" class="mono muted">none yet</p>
-          </div>
+        <div class="block vendor">
+          <h3>Price steps</h3>
+          <p class="muted small">Riya can only move down these steps, one at a time. The red step is the floor.</p>
+          <div id="ladders" class="muted small">Steps appear when a product is in the cart.</div>
+        </div>
 
-          <div class="card">
-            <h3>Latency <span class="muted small">(this turn, ms)</span></h3>
-            <dl class="lat">
-              <div><dt>STT</dt><dd id="latStt">-</dd></div>
-              <div><dt>Decide</dt><dd id="latDecide">-</dd></div>
-              <div><dt>LLM 1st token</dt><dd id="latLlm">-</dd></div>
-              <div><dt>First audio</dt><dd id="latAudio">-</dd></div>
-            </dl>
-            <p class="muted small">Price-guard triggers this call: <strong id="guardCount">0</strong></p>
-          </div>
-        </aside>
-      </main>
-      <audio id="player" hidden></audio>
-    </div>
+        <div class="block">
+          <h3>Riya's last move</h3>
+          <p id="decision" class="decision muted">Nothing yet.</p>
+        </div>
+
+        <div class="block">
+          <h3>Response time <span class="muted small">this turn</span></h3>
+          <dl class="lat">
+            <div><dt>Heard you</dt><dd id="latStt">-</dd></div>
+            <div><dt>Decided price</dt><dd id="latDecide">-</dd></div>
+            <div><dt>First word</dt><dd id="latLlm">-</dd></div>
+            <div><dt>Started talking</dt><dd id="latAudio">-</dd></div>
+          </dl>
+          <p class="muted small">Sentences blocked by the price guard: <strong id="guardCount">0</strong></p>
+        </div>
+      </aside>
+    </main>
+    <audio id="player" hidden></audio>
 
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
     <script src="/static/call.js"></script>
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const sync = () => document.querySelectorAll('.swatch').forEach((b) =>
+          b.setAttribute('aria-pressed', String((root.dataset.palette || 'navy') === b.dataset.palette)));
+        document.querySelectorAll('.swatch').forEach((b) => b.addEventListener('click', () => {
+          root.dataset.palette = b.dataset.palette;
+          try { localStorage.setItem('bargain-palette', b.dataset.palette); } catch (e) {}
+          sync();
+        }));
+        sync();
+      })();
+    </script>
   </body>
 </html>

@@ -13,7 +13,35 @@
     cartTotal: $('cartTotal'), dealTotal: $('dealTotal'), phase: $('phase'), ladders: $('ladders'),
     decision: $('decision'), latStt: $('latStt'), latDecide: $('latDecide'), latLlm: $('latLlm'),
     latAudio: $('latAudio'), guardCount: $('guardCount'), player: $('player'),
+    ring: $('ring'), timer: $('timer'), logWrap: $('logWrap'),
   };
+  const LANG = { hinglish: 'Hinglish', hi: 'Hindi', en: 'English' };
+  const STATUS = { live: 'On call', idle: 'Ready to call', connecting: 'Connecting', error: 'Connection lost' };
+  const MOVES = {
+    GREET: 'Picked up the call', ANSWER: 'Answered and quoted', HOLD: 'Held the price and sold the value',
+    COUNTER: 'Came down one step', FINAL: 'Gave her last price', WALK_AWAY: 'Refused to go lower',
+    ACCEPT: 'Agreed the deal', UPSELL_TIER: 'Offered a bulk price', COLLECT_DETAILS: 'Taking order details',
+    END: 'Closed the call',
+  };
+  // The ring shows who is talking: brand while Riya speaks, accent while she listens.
+  const syncRing = () => {
+    els.ring.dataset.state = !els.speaking.hidden ? 'speaking' : !els.listening.hidden ? 'listening'
+      : (ws ? 'live' : 'idle');
+  };
+  new MutationObserver(syncRing).observe(els.speaking, { attributes: true, attributeFilter: ['hidden'] });
+  new MutationObserver(syncRing).observe(els.listening, { attributes: true, attributeFilter: ['hidden'] });
+  let timerId = null;
+  let startedAt = 0;
+  const startTimer = () => {
+    startedAt = Date.now();
+    els.timer.hidden = false;
+    clearInterval(timerId);
+    timerId = setInterval(() => {
+      const s = Math.floor((Date.now() - startedAt) / 1000);
+      els.timer.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    }, 1000);
+  };
+  const stopTimer = () => { clearInterval(timerId); timerId = null; };
 
   let ws = null;
   let vad = null;
@@ -24,8 +52,12 @@
   let lastAgentBubble = null;
   let lastAgentTurn = null;
 
-  const rupees = (v) => (v === null || v === undefined ? '-' : '₹' + (Number.isInteger(v) ? v : v.toFixed(2)));
-  const setStatus = (text, cls = '') => { els.status.textContent = text; els.status.className = 'status-pill ' + cls; };
+  const rupees = (v) => (v === null || v === undefined ? '-' : '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
+  const setStatus = (text, cls = '') => {
+    els.status.textContent = STATUS[text] || text;
+    els.status.className = 'status-pill ' + cls;
+    syncRing();
+  };
 
   function addMsg(role, text, extra = {}) {
     els.logEmpty.hidden = true;
@@ -33,13 +65,13 @@
     div.className = `msg ${role}` + (extra.guarded ? ' guarded' : '');
     const tag = document.createElement('span');
     tag.className = 'tag';
-    tag.textContent = role === 'user' ? `you${extra.lang ? ' · ' + extra.lang : ''}` : role === 'agent' ? 'Riya' : '';
+    tag.textContent = role === 'user' ? `You${extra.lang ? ', ' + (LANG[extra.lang] || extra.lang) : ''}` : role === 'agent' ? 'Riya' : '';
     const body = document.createElement('span');
     body.textContent = text;
     if (role !== 'system') div.appendChild(tag);
     div.appendChild(body);
     els.log.appendChild(div);
-    els.log.scrollTop = els.log.scrollHeight;
+    els.logWrap.scrollTop = els.logWrap.scrollHeight;
     return div;
   }
 
@@ -82,11 +114,11 @@
   function renderState(msg) {
     const snap = msg.snapshot || {};
     const vendor = els.vendorView.checked;
-    els.phase.textContent = snap.phase === 'collecting' ? 'collecting details' : snap.phase === 'done' ? 'closed' : '';
+    els.phase.textContent = snap.phase === 'collecting' ? 'Taking details' : snap.phase === 'done' ? 'Closed' : '';
     const items = snap.items || [];
     els.cartBody.innerHTML = '';
     if (!items.length) {
-      els.cartBody.innerHTML = '<tr><td colspan="5" class="muted">Empty</td></tr>';
+      els.cartBody.innerHTML = '<tr><td colspan="5" class="muted">Nothing in the cart yet.</td></tr>';
     }
     items.forEach((it) => {
       const tr = document.createElement('tr');
@@ -95,13 +127,13 @@
         const td = document.createElement('td');
         td.textContent = c;
         if (i === 1 || i === 3) td.className = 'num';
-        if (i === 4) td.className = 'vendor floor';
+        if (i === 4) td.className = 'num vendor floor';
         tr.appendChild(td);
       });
       els.cartBody.appendChild(tr);
     });
     els.cartTotal.textContent = rupees(snap.cart_total || 0);
-    els.dealTotal.textContent = snap.deal_total ? `· deal ${rupees(snap.deal_total)}` : '';
+    els.dealTotal.textContent = snap.deal_total ? `Deal agreed at ${rupees(snap.deal_total)}` : '';
 
     els.ladders.innerHTML = '';
     items.filter((it) => it.ladder).forEach((it) => {
@@ -109,7 +141,7 @@
       wrap.className = 'ladder';
       const name = document.createElement('span');
       name.className = 'name';
-      name.textContent = `${it.name} · ${it.tier}`;
+      name.textContent = `${it.name}, ${it.tier} pcs`;
       wrap.appendChild(name);
       it.ladder.forEach((step) => {
         const chip = document.createElement('span');
@@ -119,27 +151,32 @@
       });
       els.ladders.appendChild(wrap);
     });
-    if (!els.ladders.children.length) els.ladders.textContent = vendor ? 'No items yet.' : 'Turn on vendor view.';
+    if (!els.ladders.children.length) els.ladders.textContent = 'Steps appear when a product is in the cart.';
 
     const d = snap.last_decision;
     if (d) {
       const approved = Object.values(d.approved || {}).map(rupees).join(', ') || 'none';
-      els.decision.textContent = `${d.action} · approved ${approved}${d.upsell ? ` · upsell ${d.upsell.qty} pcs @ ${rupees(d.upsell.price)}` : ''} · ${d.reason}`;
+      els.decision.innerHTML = '';
+      const b = document.createElement('b');
+      b.textContent = MOVES[d.action] || d.action;
+      els.decision.append(b, document.createTextNode(
+        `. Price: ${approved}${d.upsell ? `. Bulk offer: ${d.upsell.qty} pcs at ${rupees(d.upsell.price)}` : ''}.`));
       els.decision.classList.remove('muted');
     }
     const lat = msg.latency;
     if (lat) {
-      els.latStt.textContent = lat.stt_ms ?? '-';
-      els.latDecide.textContent = lat.decide_ms ?? '-';
-      els.latLlm.textContent = lat.llm_first_token_ms ?? '-';
-      els.latAudio.textContent = lat.first_audio_ms ?? '-';
+      const ms = (el, v) => { el.innerHTML = ''; el.append(String(v ?? '-')); if (v != null) { const u = document.createElement('small'); u.textContent = ' ms'; el.append(u); } };
+      ms(els.latStt, lat.stt_ms);
+      ms(els.latDecide, lat.decide_ms);
+      ms(els.latLlm, lat.llm_first_token_ms);
+      ms(els.latAudio, lat.first_audio_ms);
     }
     els.guardCount.textContent = msg.guard_triggers ?? 0;
     if (msg.customer) {
       const c = msg.customer;
       els.customerCard.hidden = false;
-      els.customerText.textContent = [c.name, c.shop_name, c.city, c.phone].filter(Boolean).join(' · ') +
-        (c.total_calls ? ` · ${c.total_calls} past calls` : '');
+      els.customerText.textContent = [c.name, c.shop_name, c.city, c.phone].filter(Boolean).join(', ') +
+        (c.total_calls ? `. ${c.total_calls} earlier calls.` : '');
     }
   }
 
@@ -158,6 +195,7 @@
     switch (msg.type) {
       case 'ready':
         setStatus('live', 'live');
+        startTimer();
         if (msg.customer) renderState({ customer: msg.customer, snapshot: {} });
         break;
       case 'audio':
@@ -188,7 +226,7 @@
         addMsg('system', msg.message);
         break;
       case 'end':
-        addMsg('system', `Call ended: ${msg.outcome.replace('_', ' ')}.`);
+        addMsg('system', ({ deal: 'Call ended with an order.', no_deal: 'Call ended without an order.' })[msg.outcome] || 'Call ended.');
         setTimeout(hangUp, 6000); // let the goodbye finish playing
         break;
       default:
@@ -252,9 +290,15 @@
     els.hang.disabled = true;
     els.sayInput.disabled = true;
     els.sayBtn.disabled = true;
+    stopTimer();
     setStatus('idle', 'idle');
   }
 
+  document.querySelectorAll('.try button').forEach((b) => b.addEventListener('click', () => {
+    if (els.sayInput.disabled) { els.phone.focus(); return; }
+    els.sayInput.value = b.textContent;
+    els.sayInput.focus();
+  }));
   els.call.addEventListener('click', startCall);
   els.hang.addEventListener('click', hangUp);
   els.sayForm.addEventListener('submit', (e) => {
