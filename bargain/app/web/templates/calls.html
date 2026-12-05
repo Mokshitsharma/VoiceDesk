@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Calls{% endblock %}
+{% block body %}
+<div class="head"><h1>Calls</h1>
+  <form method="get"><select name="source" onchange="this.form.submit()">{% for src in sources %}<option value="{{ src }}" {{ 'selected' if src == source }}>{{ src }}</option>{% endfor %}</select></form>
+</div>
+<table class="grid">
+  <thead><tr><th>Started</th><th>Source</th><th>Customer</th><th>Outcome</th><th class="num">Turns</th><th class="num">Deal</th><th class="num">Guard</th><th>Languages</th><th></th></tr></thead>
+  <tbody>
+  {% for row in calls %}{% set c = row.c %}
+    <tr><td>{{ c.started_at.strftime('%d %b %H:%M') }}</td><td>{{ c.source }}</td><td>{{ row.customer or 'anonymous' }}</td>
+      <td><span class="tag {{ c.outcome }}">{{ c.outcome.replace('_', ' ') }}</span></td><td class="num">{{ row.turns }}</td>
+      <td class="num">{{ row.deal_total|rupees if row.deal_total else '-' }}</td><td class="num">{{ c.guard_triggers }}</td>
+      <td>{{ (c.language_mix or {}).keys()|join(', ') }}</td><td><a href="/admin/calls/{{ c.id }}">Open</a></td></tr>
+  {% else %}<tr><td colspan="9" class="muted">No calls yet. Make one from the call page.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

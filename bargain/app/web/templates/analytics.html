@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block head %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>{% endblock %}
+{% block body %}
+<div class="head"><h1>Negotiation analytics</h1>
+  <form method="get" class="filters"><label class="check">Calls
+    <select name="source" onchange="this.form.submit()">{% for src in sources %}<option value="{{ src }}" {{ 'selected' if src == source }}>{{ {'live': 'Live + seeded history', 'web': 'Live calls only', 'sim': 'Red-team simulator', 'all': 'Everything'}[src] }}</option>{% endfor %}</select></label></form>
+</div>
+<p class="muted">How well the agent bargains. Discount share = (opening - deal) / (opening - floor): 0% means no ground given, 100% means sold at the floor.</p>
+{% macro pct(v) %}{{ '-' if v is none else v ~ '%' }}{% endmacro %}
+<section class="kpis">
+  <div class="kpi"><div class="label">Win rate</div><div class="value">{{ pct(s.win_rate) }}</div><div class="sub">{{ s.outcomes.deal }} deals of {{ s.calls }} calls</div></div>
+  <div class="kpi"><div class="label">Avg discount, share of room</div><div class="value">{{ pct(s.avg_discount_of_room) }}</div><div class="sub">over {{ s.deal_items }} deal lines</div></div>
+  <div class="kpi"><div class="label">Deals closed at the floor</div><div class="value">{{ pct(s.deals_at_floor) }}</div></div>
+  <div class="kpi"><div class="label">Avg rounds to close</div><div class="value">{{ s.avg_rounds_to_close if s.avg_rounds_to_close is not none else '-' }}</div><div class="sub">customer turns until ACCEPT</div></div>
+  <div class="kpi"><div class="label">Bulk upsell success</div><div class="value">{{ pct(s.upsell_success) }}</div><div class="sub">{{ s.upsell_offered }} calls offered a bigger tier</div></div>
+  <div class="kpi"><div class="label">Price-guard triggers</div><div class="value">{{ s.guard_triggers }}</div><div class="sub">sentences replaced before TTS</div></div>
+  <div class="kpi"><div class="label">Returning / new callers</div><div class="value">{{ s.returning }} / {{ s.new }}</div></div>
+  <div class="kpi"><div class="label">First audio p50 / p90</div><div class="value">{{ s.first_audio_p50|int if s.first_audio_p50 is not none else '-' }} / {{ s.first_audio_p90|int if s.first_audio_p90 is not none else '-' }}</div><div class="sub">ms from end of speech, {{ s.latency_samples }} turns</div></div>
+</section>
+
+<section class="charts">
+  {% for key, title, data in [('outcomes', 'Call outcomes', s.outcomes), ('tiers', 'Deals by bulk tier', s.tier_mix), ('objections', 'Objection types', s.objections), ('langs', 'Language mix (turns)', s.languages)] %}
+  <figure class="card">
+    <h2>{{ title }}</h2>
+    {% if data and data.values()|sum > 0 %}
+    <div class="chart-box"><canvas id="chart-{{ key }}" aria-label="{{ title }} bar chart" role="img"></canvas></div>
+    <details><summary class="muted">Table</summary><table class="grid compact"><tbody>{% for k, v in data.items() %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}</tbody></table></details>
+    {% else %}<p class="muted">No data yet.</p>{% endif %}
+  </figure>
+  {% endfor %}
+</section>
+<script id="chart-data" type="application/json">{{ {'outcomes': s.outcomes, 'tiers': s.tier_mix, 'objections': s.objections, 'langs': s.languages}|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script>
+  (() => {
+    const data = JSON.parse(document.getElementById('chart-data').textContent);
+    const css = getComputedStyle(document.documentElement);
+    const ink = css.getPropertyValue('--paper-dim').trim();
+    const grid = css.getPropertyValue('--line-soft').trim();
+    const bar = '#338ced'; // validated single-series hue on the dark admin surface
+    Chart.defaults.color = ink;
+    Chart.defaults.font.family = css.getPropertyValue('--sans');
+    for (const [key, values] of Object.entries(data)) {
+      const el = document.getElementById(`chart-${key}`);
+      if (!el) continue;
+      const labels = Object.keys(values).map((l) => l.replace('_', ' '));
+      new Chart(el, {
+        type: 'bar',
+        data: { labels, datasets: [{ data: Object.values(values), backgroundColor: bar, borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28 }] },
+        options: {
+          indexAxis: 'y', maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { displayColors: false } },
+          scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid } }, y: { grid: { display: false } } },
+        },
+      });
+    }
+  })();
+</script>
+{% endblock %}

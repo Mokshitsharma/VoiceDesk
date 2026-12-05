@@ -317,3 +317,45 @@ async def vendor_save(request: Request):
         db.add(v)
         db.commit()
     return RedirectResponse("/admin/vendor?saved=1", status_code=303)
+
+
+# ------------------------------------------------------------ analytics ----
+SOURCES = {"live": ("web", "seed"), "web": ("web",), "sim": ("sim",), "all": ("web", "seed", "sim")}
+
+
+@router.get("/analytics", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def analytics_page(request: Request, source: str = "live"):
+    from ..analytics import compute
+    source = source if source in SOURCES else "live"
+    with get_session() as db:
+        stats = compute(db, SOURCES[source])
+    return render(request, "analytics.html", s=stats, source=source, sources=list(SOURCES))
+
+
+@router.get("/calls", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def calls_page(request: Request, source: str = "all"):
+    source = source if source in SOURCES else "all"
+    with get_session() as db:
+        rows = db.execute(
+            select(Call, Customer.name).outerjoin(Customer, Customer.id == Call.customer_id)
+            .where(Call.source.in_(SOURCES[source])).order_by(Call.started_at.desc()).limit(300)
+        ).all()
+        totals: dict[str, float] = {}
+        for item in db.scalars(select(DealItem)):
+            totals[item.call_id] = totals.get(item.call_id, 0) + item.line_total
+    calls = [{"c": c, "customer": name, "deal_total": totals.get(c.id),
+              "turns": sum(1 for t in (c.transcript or []) if t.get("role") == "user")} for c, name in rows]
+    return render(request, "calls.html", calls=calls, source=source, sources=list(SOURCES))
+
+
+@router.get("/calls/{call_id}", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def call_detail(request: Request, call_id: str):
+    with get_session() as db:
+        call = db.get(Call, call_id[:36])
+        if call is None:
+            raise HTTPException(404)
+        customer = db.get(Customer, call.customer_id) if call.customer_id else None
+        items = db.execute(select(DealItem, Product.name).join(Product, Product.id == DealItem.product_id)
+                           .where(DealItem.call_id == call.id)).all()
+        names = {p.id: p.name for p in db.scalars(select(Product))}
+    return render(request, "call_detail.html", call=call, customer=customer, items=items, names=names)
