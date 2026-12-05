@@ -1,0 +1,123 @@
+"""Minimal async Groq client (OpenAI-compatible API) with 429/5xx backoff for the free tier."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import AsyncIterator
+
+import httpx
+
+from ..config import settings
+
+log = logging.getLogger("bargain.groq")
+BASE_URL = "https://api.groq.com/openai/v1"
+WHISPER_PROMPT = "Wholesale mobile accessories call in Hindi, English or Hinglish. भाई 50 piece का rate क्या है? Type-C cable, charger, earbuds, power bank."
+
+
+class GroqError(RuntimeError):
+    pass
+
+
+class GroqClient:
+    def __init__(self, api_key: str | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
+                 timeout: float = 20.0, max_retries: int = 4, base_delay: float = 1.0):
+        self.api_key = api_key if api_key is not None else settings.groq_api_key
+        self.max_retries = max_retries
+        self.base_delay = base_delay
+        self.http = httpx.AsyncClient(base_url=BASE_URL, timeout=timeout, transport=transport,
+                                      headers={"Authorization": f"Bearer {self.api_key}"})
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.api_key)
+
+    async def aclose(self) -> None:
+        await self.http.aclose()
+
+    def _delay(self, resp: httpx.Response | None, attempt: int) -> float:
+        if resp is not None:
+            ra = resp.headers.get("retry-after")
+            try:
+                if ra:
+                    return min(float(ra), 30.0)
+            except ValueError:
+                pass
+        return self.base_delay * (2 ** attempt)
+
+    async def _post(self, path: str, **kwargs) -> httpx.Response:
+        last: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            resp = None
+            try:
+                resp = await self.http.post(path, **kwargs)
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    last = GroqError(f"{resp.status_code}: {resp.text[:200]}")
+                else:
+                    resp.raise_for_status()
+                    return resp
+            except httpx.HTTPStatusError as exc:
+                raise GroqError(f"{exc.response.status_code}: {exc.response.text[:200]}") from exc
+            except httpx.TransportError as exc:
+                last = exc
+            if attempt < self.max_retries:
+                delay = self._delay(resp, attempt)
+                log.warning("groq %s retry %d in %.1fs (%s)", path, attempt + 1, delay, last)
+                await asyncio.sleep(delay)
+        raise GroqError(f"gave up after retries: {last}")
+
+    async def chat_json(self, model: str, messages: list[dict], temperature: float = 0.0, max_tokens: int = 300) -> dict:
+        resp = await self._post("/chat/completions", json={
+            "model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        })
+        content = resp.json()["choices"][0]["message"]["content"]
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise GroqError(f"bad JSON from model: {content[:200]}") from exc
+
+    async def chat_text(self, model: str, messages: list[dict], temperature: float = 0.7, max_tokens: int = 120) -> str:
+        resp = await self._post("/chat/completions", json={
+            "model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
+        })
+        return resp.json()["choices"][0]["message"]["content"] or ""
+
+    async def chat_stream(self, model: str, messages: list[dict], temperature: float = 0.6,
+                          max_tokens: int = 90) -> AsyncIterator[str]:
+        payload = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
+                   "stream": True}
+        for attempt in range(self.max_retries + 1):
+            async with self.http.stream("POST", "/chat/completions", json=payload) as resp:
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    await resp.aread()
+                    if attempt < self.max_retries:
+                        await asyncio.sleep(self._delay(resp, attempt))
+                        continue
+                    raise GroqError(f"stream {resp.status_code}")
+                if resp.status_code >= 400:
+                    await resp.aread()
+                    raise GroqError(f"stream {resp.status_code}: {resp.text[:200]}")
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        return
+                    try:
+                        delta = json.loads(data)["choices"][0]["delta"].get("content")
+                    except (json.JSONDecodeError, KeyError, IndexError):
+                        continue
+                    if delta:
+                        yield delta
+                return
+
+    async def transcribe(self, wav: bytes, model: str | None = None) -> tuple[str, str | None]:
+        resp = await self._post(
+            "/audio/transcriptions",
+            files={"file": ("speech.wav", wav, "audio/wav")},
+            data={"model": model or settings.stt_model, "response_format": "verbose_json", "temperature": "0",
+                  "prompt": WHISPER_PROMPT},
+        )
+        body = resp.json()
+        return (body.get("text") or "").strip(), body.get("language")

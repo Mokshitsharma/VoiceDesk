@@ -401,9 +401,9 @@ class Negotiator:
             return None
         return sum(i.accepted_price * i.qty for i in self.items.values())  # type: ignore[operator]
 
-    def allowed_prices(self) -> set[float]:
+    def allowed_prices(self, include_offers: bool = True) -> set[float]:
         """Numbers the reply may say even if below the approved price (customer's own offers, list prices, past quotes)."""
-        allowed = set(self.said_prices) | set(self.customer_offers)
+        allowed = set(self.said_prices) | (set(self.customer_offers) if include_offers else set())
         for it in self.items.values():
             allowed.update(t.opening_price for t in it.product.all_tiers())
             allowed.add(it.product.selling_price)
