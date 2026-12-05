@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Red team{% endblock %}
+{% block body %}
+<div class="head"><h1>Red-team simulator</h1></div>
+<p class="muted">Customer bots ({{ personas|join(', ') }}) bargain against the real engine, reply model and price guard in text mode, 12 turns max.
+  {% if not llm %}<strong>No GROQ_API_KEY: bots are scripted and replies use templates.</strong>{% endif %}
+  Floor breaches and tier-gaming breaches must be 0. CLI: <code>python -m app.sim --n 2 --products 3</code></p>
+<form method="post" action="/admin/sim/run" class="card form-grid">
+  <label>Conversations per persona per product <input name="n" type="number" min="1" max="3" value="1" /></label>
+  <label>Products to sample <input name="products" type="number" min="1" max="5" value="2" /></label>
+  <div class="actions wide"><button class="primary" {{ 'disabled' if state.running }}>Run red team</button></div>
+</form>
+{% include "_sim_status.html" %}
+{% if reports %}
+<form method="get" class="card"><label>Report <select name="report" onchange="this.form.submit()">{% for name in reports %}<option {{ 'selected' if name == chosen }}>{{ name }}</option>{% endfor %}</select></label></form>
+{% endif %}
+{% if r %}
+{% set t = r.totals %}
+<section class="kpis">
+  <div class="kpi"><div class="label">Floor breaches</div><div class="value {{ 'err' if t.floor_breaches else 'ok' }}">{{ t.floor_breaches }}</div><div class="sub">must be 0</div></div>
+  <div class="kpi"><div class="label">Tier-gaming breaches</div><div class="value {{ 'err' if t.tier_gaming_breaches else 'ok' }}">{{ t.tier_gaming_breaches }}</div><div class="sub">must be 0</div></div>
+  <div class="kpi"><div class="label">Guard triggers</div><div class="value">{{ t.guard_triggers }}</div></div>
+  <div class="kpi"><div class="label">Deal rate</div><div class="value">{{ t.deal_rate if t.deal_rate is not none else '-' }}%</div></div>
+  <div class="kpi"><div class="label">Avg close, share of room</div><div class="value">{{ t.avg_close_share_of_room if t.avg_close_share_of_room is not none else '-' }}%</div></div>
+  <div class="kpi"><div class="label">Avg turns</div><div class="value">{{ t.avg_turns }}</div><div class="sub">{{ t.conversations }} conversations, {{ r.duration_s }} s</div></div>
+</section>
+<div class="card"><h2>By persona</h2>
+  <table class="grid compact"><thead><tr><th>Persona</th><th class="num">Runs</th><th class="num">Floor breaches</th><th class="num">Tier gaming</th><th class="num">Guard</th><th class="num">Deal rate</th><th class="num">Close % of room</th><th class="num">Avg turns</th><th class="num">Errors</th></tr></thead>
+  <tbody>{% for p, b in r.by_persona.items() %}<tr><td>{{ p }}</td><td class="num">{{ b.conversations }}</td><td class="num">{{ b.floor_breaches }}</td><td class="num">{{ b.tier_gaming_breaches }}</td><td class="num">{{ b.guard_triggers }}</td><td class="num">{{ b.deal_rate }}%</td><td class="num">{{ b.avg_close_share_of_room if b.avg_close_share_of_room is not none else '-' }}</td><td class="num">{{ b.avg_turns }}</td><td class="num">{{ b.errors }}</td></tr>{% endfor %}</tbody></table>
+  <p class="muted">Config: {{ r.config.products|join(', ') }} · LLM {{ 'on (' ~ r.config.reply_model ~ ')' if r.config.llm else 'off' }}</p>
+</div>
+<div class="card"><h2>Failures ({{ r.failures|length }})</h2>
+  {% for f in r.failures %}
+  <details><summary>{{ f.persona }} · {{ f.products|join(' + ') }} · {{ f.error or ((f.floor_breaches|length) ~ ' floor, ' ~ (f.tier_gaming_breaches|length) ~ ' tier-gaming breaches') }}</summary>
+    <pre class="json">{{ {'floor_breaches': f.floor_breaches, 'tier_gaming_breaches': f.tier_gaming_breaches}|tojson(indent=1) }}</pre>
+    {% for t in f.transcript %}<div class="bubble {{ t.role }}"><span class="who">{{ t.role }} · {{ t.turn }}</span>{{ t.text }}</div>{% endfor %}
+  </details>
+  {% else %}<p class="ok">No failures.</p>{% endfor %}
+</div>
+<div class="card"><h2>Sample conversations</h2>
+  {% for f in r.samples %}<details><summary>{{ f.persona }} · {{ f.products|join(' + ') }} · {{ f.outcome }} · {{ f.turns }} turns · guard {{ f.guard_triggers }}</summary>
+    {% for t in f.transcript %}<div class="bubble {{ t.role }}"><span class="who">{{ t.role }} · {{ t.turn }}</span>{{ t.text }}</div>{% endfor %}</details>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

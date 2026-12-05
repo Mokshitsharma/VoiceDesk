@@ -1,0 +1,5 @@
+<div id="simStatus" {% if state.running %}hx-get="/admin/sim/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if state.running %}<p class="muted">Running… {{ state.done }}/{{ state.total or '?' }} conversations. Refresh when done.</p>
+  {% elif state.error %}<p class="err">Last run failed: {{ state.error }}</p>
+  {% elif state.last %}<p class="ok">Finished: <a href="/admin/sim?report={{ state.last }}">{{ state.last }}</a></p>{% endif %}
+</div>

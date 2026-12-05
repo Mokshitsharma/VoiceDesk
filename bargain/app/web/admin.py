@@ -359,3 +359,65 @@ async def call_detail(request: Request, call_id: str):
                            .where(DealItem.call_id == call.id)).all()
         names = {p.id: p.name for p in db.scalars(select(Product))}
     return render(request, "call_detail.html", call=call, customer=customer, items=items, names=names)
+
+
+# ------------------------------------------------------------- red team ----
+def _sim_state(request: Request) -> dict:
+    if not hasattr(request.app.state, "sim"):
+        request.app.state.sim = {"running": False, "done": 0, "total": 0, "error": None, "last": None}
+    return request.app.state.sim
+
+
+def _load_report(name: str) -> dict | None:
+    import json
+
+    from ..sim.runner import REPORT_DIR
+    path = REPORT_DIR / Path(name).name
+    if not path.name.startswith("sim-") or not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@router.get("/sim", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def sim_page(request: Request, report: str = ""):
+    from ..sim.personas import PERSONAS
+    from ..sim.runner import list_reports
+    reports = [p.name for p in list_reports()]
+    chosen = report or (reports[0] if reports else "")
+    return render(request, "sim.html", reports=reports, chosen=chosen, r=_load_report(chosen) if chosen else None,
+                  state=_sim_state(request), personas=list(PERSONAS), llm=bool(request.app.state.groq))
+
+
+@router.get("/sim/status", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def sim_status(request: Request):
+    return render(request, "_sim_status.html", state=_sim_state(request))
+
+
+@router.post("/sim/run", dependencies=[Depends(require_admin)])
+async def sim_run(request: Request):
+    import asyncio
+
+    from ..sim.runner import run_suite, save_report
+    state = _sim_state(request)
+    if state["running"]:
+        return RedirectResponse("/admin/sim", status_code=303)
+    form = await request.form()
+    n = max(1, min(int(form.get("n") or 1), 3))
+    products = max(1, min(int(form.get("products") or 2), 5))
+    state.update(running=True, done=0, total=0, error=None)
+
+    def progress(done: int, total: int) -> None:
+        state.update(done=done, total=total)
+
+    async def job() -> None:
+        try:
+            report = await run_suite(n=n, product_sample=products, max_turns=12, delay=1.0 if request.app.state.groq else 0.0,
+                                     groq=request.app.state.groq, progress=progress)
+            state["last"] = save_report(report).name
+        except Exception as exc:  # noqa: BLE001 - surface any failure on the page
+            state["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            state["running"] = False
+
+    state["task"] = asyncio.create_task(job())
+    return RedirectResponse("/admin/sim", status_code=303)
