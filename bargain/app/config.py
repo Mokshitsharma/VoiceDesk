@@ -1,0 +1,54 @@
+"""Runtime settings, read once from the environment (and an optional .env file)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass
+class Settings:
+    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'data' / 'bargain.db').as_posix()}"))
+    groq_api_key: str = field(default_factory=lambda: os.getenv("GROQ_API_KEY", ""))
+    admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
+    session_secret: str = field(default_factory=lambda: os.getenv("SESSION_SECRET", ""))
+    stt_model: str = field(default_factory=lambda: os.getenv("STT_MODEL", "whisper-large-v3-turbo"))
+    extract_model: str = field(default_factory=lambda: os.getenv("EXTRACT_MODEL", "llama-3.1-8b-instant"))
+    reply_model: str = field(default_factory=lambda: os.getenv("REPLY_MODEL", "llama-3.3-70b-versatile"))
+    tts_provider: str = field(default_factory=lambda: os.getenv("TTS_PROVIDER", "edge"))  # edge | piper | silent
+    voice_hi: str = field(default_factory=lambda: os.getenv("VOICE_HI", "hi-IN-SwaraNeural"))
+    voice_en: str = field(default_factory=lambda: os.getenv("VOICE_EN", "en-IN-NeerjaNeural"))
+    piper_bin: str = field(default_factory=lambda: os.getenv("PIPER_BIN", ""))
+    piper_voice: str = field(default_factory=lambda: os.getenv("PIPER_VOICE", ""))
+    seed_on_boot: bool = field(default_factory=lambda: _bool("SEED_ON_BOOT", True))
+    max_turns_per_call: int = field(default_factory=lambda: int(os.getenv("MAX_TURNS_PER_CALL", "60")))
+    max_audio_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_AUDIO_BYTES", str(2 * 1024 * 1024))))
+    max_text_chars: int = field(default_factory=lambda: int(os.getenv("MAX_TEXT_CHARS", "400")))
+    # Telephony: VoiceDesk had none. The flag exists so a future SIP/PSTN bridge stays opt-in.
+    telephony_enabled: bool = field(default_factory=lambda: _bool("TELEPHONY_ENABLED", False))
+
+
+settings = Settings()
