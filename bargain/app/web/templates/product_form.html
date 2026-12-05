@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name or 'New product' }}{% endblock %}
+{% block body %}
+<div class="head"><h1>{{ product.name or 'New product' }}</h1><a href="/admin/products">All products</a></div>
+{% if saved %}<p class="ok">Saved.</p>{% endif %}
+{% if errors %}<ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+<form method="post" action="/admin/products/save" id="productForm" class="form-grid"
+      hx-post="/admin/products/preview" hx-trigger="input changed delay:400ms from:#productForm, tierchange from:body" hx-target="#preview" hx-swap="innerHTML">
+  <input type="hidden" name="pid" value="{{ pid or '' }}" />
+  <fieldset class="card">
+    <legend>Product</legend>
+    <label>Name <input name="name" value="{{ product.name }}" required maxlength="120" /></label>
+    <label class="wide">Spoken aliases <span class="muted">(comma separated: how buyers say it)</span>
+      <input name="aliases" value="{{ product.aliases }}" placeholder="type c cable, c to c cable" /></label>
+    <label>Category <input name="category" value="{{ product.category }}" /></label>
+    <label>Unit <input name="unit" value="{{ product.unit }}" /></label>
+    <label>MRP ₹ <input name="mrp" type="number" step="0.01" min="0" value="{{ product.mrp }}" required /></label>
+    <label>Selling price ₹ <span class="muted">(1-piece opening)</span> <input name="selling_price" type="number" step="0.01" min="0" value="{{ product.selling_price }}" required /></label>
+    <label>Cost price ₹ <input name="cost_price" type="number" step="0.01" min="0" value="{{ product.cost_price }}" required /></label>
+    <label>Min margin % <input name="min_margin_pct" type="number" step="0.1" min="0" value="{{ product.min_margin_pct }}" required /></label>
+    <label>Manual floor ₹ <span class="muted">(optional)</span> <input name="manual_floor" type="number" step="0.01" min="0" value="{{ product.manual_floor if product.manual_floor is not none else '' }}" /></label>
+    <label>Strategy
+      <select name="strategy">{% for s, n in strategies.items() %}<option value="{{ s }}" {{ 'selected' if product.strategy == s }}>{{ s }} ({{ n }} steps)</option>{% endfor %}</select></label>
+    <label class="check"><input type="checkbox" name="active" {{ 'checked' if product.active }} /> Active</label>
+  </fieldset>
+
+  <fieldset class="card">
+    <legend>Bulk tiers</legend>
+    <p class="muted">Tiers must start at 1, not overlap, leave no gaps, and the last tier has no max. Bigger tiers may not be pricier. Leave a floor blank to derive it from cost + margin.</p>
+    <table class="grid compact" id="tiers">
+      <thead><tr><th>Min qty</th><th>Max qty</th><th>Opening ₹</th><th>Floor ₹</th><th></th></tr></thead>
+      <tbody>
+      {% for t in tiers %}
+        <tr>
+          <td><input name="tier_min" type="number" min="1" value="{{ t.min_qty }}" /></td>
+          <td><input name="tier_max" type="number" min="1" value="{{ t.max_qty if t.max_qty is not none else '' }}" placeholder="no limit" /></td>
+          <td><input name="tier_open" type="number" step="0.01" min="0" value="{{ t.opening_price or '' }}" /></td>
+          <td><input name="tier_floor" type="number" step="0.01" min="0" value="{{ t.floor_price if t.floor_price is not none else '' }}" placeholder="derived" /></td>
+          <td><button type="button" class="link remove-tier" aria-label="Remove tier">Remove</button></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="button" id="addTier">Add tier</button>
+  </fieldset>
+
+  <fieldset class="card wide">
+    <legend>Effective floor per tier and simulated ladder</legend>
+    <div id="preview">{% include "_preview.html" %}</div>
+    <button type="button" hx-post="/admin/products/preview" hx-include="#productForm" hx-target="#preview">Simulate ladder</button>
+  </fieldset>
+
+  <div class="actions"><button class="primary" type="submit">Save product</button></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  (() => {
+    const body = document.querySelector('#tiers tbody');
+    const changed = () => document.body.dispatchEvent(new Event('tierchange'));
+    document.getElementById('addTier').addEventListener('click', () => {
+      const row = body.rows[body.rows.length - 1].cloneNode(true);
+      row.querySelectorAll('input').forEach((i) => { i.value = ''; });
+      body.appendChild(row);
+    });
+    body.addEventListener('click', (e) => {
+      if (!e.target.classList.contains('remove-tier') || body.rows.length === 1) return;
+      e.target.closest('tr').remove();
+      changed();
+    });
+  })();
+</script>
+{% endblock %}

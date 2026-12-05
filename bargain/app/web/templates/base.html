@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Admin{% endblock %} · VoiceDesk Bargain</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/tokens.css" />
+  <link rel="stylesheet" href="/static/admin.css" />
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">VoiceDesk <em>Bargain</em></a>
+    {% if not hide_nav %}
+    <nav>
+      {% set section = request.url.path.split('/')[2] if request.url.path.count('/') > 1 else '' %}
+      <a href="/admin/products" class="{{ 'on' if section == 'products' }}">Products</a>
+      <a href="/admin/customers" class="{{ 'on' if section.startswith('customers') }}">Customers</a>
+      <a href="/admin/analytics" class="{{ 'on' if section == 'analytics' }}">Analytics</a>
+      <a href="/admin/calls" class="{{ 'on' if section == 'calls' }}">Calls</a>
+      <a href="/admin/sim" class="{{ 'on' if section == 'sim' }}">Red team</a>
+      <a href="/admin/vendor" class="{{ 'on' if section == 'vendor' }}">Vendor</a>
+      <form method="post" action="/admin/logout"><button class="link">Log out</button></form>
+    </nav>
+    {% endif %}
+  </header>
+  <main class="wrap">{% block body %}{% endblock %}</main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

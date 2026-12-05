@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Vendor{% endblock %}
+{% block body %}
+<div class="head"><h1>Vendor settings</h1></div>
+{% if saved %}<p class="ok">Saved. New calls use these settings.</p>{% endif %}
+{% set langs = (v.languages if v else 'en,hi,hinglish').split(',') %}
+<form method="post" action="/admin/vendor" class="card form-grid">
+  <label>Owner name <input name="name" value="{{ v.name if v else '' }}" /></label>
+  <label>Store name <input name="store_name" value="{{ v.store_name if v else '' }}" required /></label>
+  <label>City <input name="city" value="{{ v.city if v else '' }}" /></label>
+  <label>Agent name <input name="agent_name" value="{{ v.agent_name if v else 'Riya' }}" maxlength="40" /></label>
+  <label class="wide">Perks the agent may mention <textarea name="perks" rows="3">{{ v.perks if v else '' }}</textarea></label>
+  <fieldset class="wide langs"><legend>Languages</legend>
+    {% for code, label in [('en', 'English'), ('hi', 'Hindi'), ('hinglish', 'Hinglish')] %}
+    <label class="check"><input type="checkbox" name="lang_{{ code }}" {{ 'checked' if code in langs }} /> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <div class="actions wide"><button class="primary">Save</button></div>
+</form>
+{% endblock %}

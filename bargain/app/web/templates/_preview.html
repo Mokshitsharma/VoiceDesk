@@ -1,0 +1,12 @@
+{% if errors %}<ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if preview %}
+<table class="grid compact">
+  <thead><tr><th>Tier</th><th class="num">Opening</th><th class="num">Effective floor</th><th>Concession ladder</th></tr></thead>
+  <tbody>
+  {% for t in preview %}
+    <tr><td>{{ t.label }} pcs</td><td class="num">{{ t.opening|rupees }}</td><td class="num floor">{{ t.floor|rupees }}</td>
+      <td>{% for step in t.ladder %}<span class="chip {{ 'floor' if loop.last }}">{{ step|rupees }}</span>{% endfor %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% elif not errors %}<p class="muted">Fill in prices to preview floors.</p>{% endif %}

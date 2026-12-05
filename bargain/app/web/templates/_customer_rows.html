@@ -1,0 +1,10 @@
+{% for c in rows %}
+<tr>
+  <td><a href="/admin/customers/{{ c.id }}">{{ c.name or '(no name)' }}</a></td>
+  <td class="mono">{{ c.phone }}</td><td>{{ c.shop_name or '' }}</td><td>{{ c.city or '' }}</td>
+  <td>{{ c.preferred_language or '' }}</td><td class="num">{{ c.total_calls }}</td>
+  <td>{{ c.last_seen.strftime('%d %b %Y') }}</td>
+</tr>
+{% else %}
+<tr><td colspan="7" class="muted">No customers match.</td></tr>
+{% endfor %}

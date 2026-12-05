@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block body %}
+<div class="head"><h1>Customers</h1><a class="btn" href="/admin/customers.csv">Export CSV</a></div>
+<p class="muted">Only buyers who said yes to saving their details are stored. Deleting a customer removes their personal data and keeps their deals anonymously.</p>
+<input class="search" type="search" name="q" value="{{ q }}" placeholder="Search name, phone or shop"
+       hx-get="/admin/customers" hx-trigger="input changed delay:300ms, search" hx-target="#rows" />
+<table class="grid">
+  <thead><tr><th>Name</th><th>Phone</th><th>Shop</th><th>Area</th><th>Lang</th><th class="num">Calls</th><th>Last seen</th></tr></thead>
+  <tbody id="rows">{% include "_customer_rows.html" %}</tbody>
+</table>
+{% endblock %}

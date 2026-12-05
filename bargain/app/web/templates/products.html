@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Products{% endblock %}
+{% block body %}
+<div class="head"><h1>Products</h1><a class="btn primary" href="/admin/products/new">Add product</a></div>
+<p class="muted">Floors are what the engine will never go below for that bulk tier: max(tier floor or manual floor, cost + min margin), rounded up.</p>
+<table class="grid">
+  <thead><tr><th>Product</th><th>Category</th><th>Strategy</th><th class="num">MRP</th><th class="num">Cost</th><th>Bulk tiers: opening / floor</th><th></th></tr></thead>
+  <tbody>
+  {% for row in items %}{% set p = row.p %}
+    <tr class="{{ 'inactive' if not p.active }}">
+      <td><a href="/admin/products/{{ p.id }}">{{ p.name }}</a>{% if not p.active %} <span class="tag">inactive</span>{% endif %}</td>
+      <td>{{ p.category }}</td>
+      <td><span class="tag {{ p.strategy }}">{{ p.strategy }}</span></td>
+      <td class="num">{{ p.mrp|rupees }}</td>
+      <td class="num">{{ p.cost_price|rupees }}</td>
+      <td class="tiers">{% for t in row.tiers %}<span class="tier"><b>{{ t.label }}</b> {{ t.opening|rupees }} / <span class="floor">{{ t.floor|rupees }}</span></span>{% endfor %}</td>
+      <td><a href="/admin/products/{{ p.id }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name or c.phone }}{% endblock %}
+{% block body %}
+<div class="head"><h1>{{ c.name or c.phone }}</h1><a href="/admin/customers">All customers</a></div>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="two">
+  <form method="post" action="/admin/customers/{{ c.id }}" class="card form-grid">
+    <h2 class="wide">Profile</h2>
+    <label>Name <input name="name" value="{{ c.name or '' }}" /></label>
+    <label>Phone <input name="phone" value="{{ c.phone or '' }}" required /></label>
+    <label>Shop <input name="shop_name" value="{{ c.shop_name or '' }}" /></label>
+    <label>City / area <input name="city" value="{{ c.city or '' }}" /></label>
+    <label>GSTIN <input name="gstin" value="{{ c.gstin or '' }}" maxlength="15" /></label>
+    <label>Language
+      <select name="preferred_language">{% for l in ['', 'en', 'hi', 'hinglish'] %}<option value="{{ l }}" {{ 'selected' if (c.preferred_language or '') == l }}>{{ l or '-' }}</option>{% endfor %}</select></label>
+    <label class="wide">Notes <textarea name="notes" rows="3">{{ c.notes or '' }}</textarea></label>
+    <label class="check"><input type="checkbox" name="consent_saved" {{ 'checked' if c.consent_saved }} /> Consented to saving details</label>
+    <p class="muted wide">First seen {{ c.first_seen.strftime('%d %b %Y') }} · last seen {{ c.last_seen.strftime('%d %b %Y') }} · {{ c.total_calls }} calls</p>
+    <div class="actions wide"><button class="primary">Save</button></div>
+  </form>
+  <div class="card">
+    <h2>Last price per product and tier</h2>
+    <table class="grid compact">
+      <thead><tr><th>Product</th><th>Tier</th><th class="num">Unit price</th><th>Date</th></tr></thead>
+      <tbody>{% for key, v in last.items() %}<tr><td>{{ key[0] }}</td><td>{{ key[1] }}</td><td class="num">{{ v.price|rupees }}</td><td>{{ v.date.strftime('%d %b') }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No deals yet.</td></tr>{% endfor %}</tbody>
+    </table>
+    <form method="post" action="/admin/customers/{{ c.id }}/delete" onsubmit="return confirm('Delete this customer\'s personal data? Their deals stay, anonymised.');">
+      <button class="danger">Delete customer (keep anonymised deals)</button>
+    </form>
+  </div>
+</div>
+<div class="card">
+  <h2>Deal history</h2>
+  <table class="grid compact">
+    <thead><tr><th>Date</th><th>Product</th><th class="num">Qty</th><th>Tier</th><th class="num">Opening</th><th class="num">Unit price</th><th class="num">Line</th></tr></thead>
+    <tbody>{% for d in deals %}<tr><td>{{ d.item.created_at.strftime('%d %b %Y') }}</td><td>{{ d.name }}</td><td class="num">{{ d.item.qty }}</td><td>{{ d.tier }}</td><td class="num">{{ d.item.opening_price|rupees }}</td><td class="num">{{ d.item.unit_price|rupees }}</td><td class="num">{{ d.item.line_total|rupees }}</td></tr>{% else %}<tr><td colspan="7" class="muted">No deals.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+<div class="card">
+  <h2>Calls</h2>
+  <table class="grid compact">
+    <thead><tr><th>Started</th><th>Outcome</th><th>Languages</th><th></th></tr></thead>
+    <tbody>{% for call in calls %}<tr><td>{{ call.started_at.strftime('%d %b %Y %H:%M') }}</td><td><span class="tag {{ call.outcome }}">{{ call.outcome }}</span></td><td>{{ call.language_mix|join(', ') }}</td><td><a href="/admin/calls/{{ call.id }}">Open</a></td></tr>{% else %}<tr><td colspan="4" class="muted">No calls.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endblock %}
