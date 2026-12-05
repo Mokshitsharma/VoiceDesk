@@ -17,7 +17,9 @@ def t(intent="other", pid=None, qty=None, offer=None, total=False, **kw):
 def at_floor_cable(n, qty=5):
     """Walk the cable down to its tier floor with vague pushes."""
     n.handle(t("question", 1, qty))
-    for _ in range(6):
+    for _ in range(12):
+        if n.items[1].at_floor:
+            break
         n.handle(t("haggle"))
     assert n.items[1].at_floor
     return n
@@ -62,18 +64,54 @@ def test_offer_at_or_above_next_step_accepts_offer():
     assert d.action is Action.ACCEPT and d.approved == {1: 116}
 
 
-def test_offer_in_room_counters_next_step():
+def test_offer_in_room_meets_part_way_above_the_offer():
+    n = neg()
+    n.handle(t("question", 1, 5))  # ask 120, floor 90
+    d = n.handle(t("haggle", offer=95))
+    assert d.action is Action.COUNTER and d.approved == {1: 110}  # half the gap, rounded up to ₹5
+
+
+def test_buyer_holding_their_price_gets_it_after_two_counters():
     n = neg()
     n.handle(t("question", 1, 5))
+    assert n.handle(t("haggle", offer=95)).approved == {1: 110}
     d = n.handle(t("haggle", offer=95))
-    assert d.action is Action.COUNTER and d.approved == {1: 115}
+    assert d.action is Action.COUNTER and d.approved == {1: 105}
+    d = n.handle(t("haggle", offer=95))
+    assert d.action is Action.ACCEPT and d.approved == {1: 95}
 
 
-def test_offer_below_floor_concedes_one_step():
+def test_buyer_moving_up_resets_insistence():
+    n = neg()
+    n.handle(t("question", 1, 5))
+    n.handle(t("haggle", offer=95))  # 110
+    d = n.handle(t("haggle", offer=100))
+    assert d.action is Action.COUNTER and d.approved == {1: 105} and n.items[1].insist == 0
+
+
+def test_no_room_above_offer_accepts_it():
+    n = neg()
+    n.handle(t("question", 1, 5))
+    n.handle(t("haggle", offer=95))  # 110
+    n.handle(t("haggle", offer=100))  # 105
+    d = n.handle(t("haggle", offer=101))
+    assert d.action is Action.ACCEPT and d.approved == {1: 101}
+
+
+def test_cheap_items_move_in_single_rupees():
+    from app.negotiation.pricing import Tier
+    n = Negotiator({1: cable(selling_price=85, cost_price=50, tiers=(Tier(1, None, 85, 60),))})
+    n.handle(t("question", 1, 20))
+    assert n.handle(t("haggle", offer=65)).approved == {1: 75}
+    assert n.handle(t("haggle", offer=65)).approved == {1: 70}
+    assert n.handle(t("haggle", offer=65)).approved == {1: 65}
+
+
+def test_offer_below_floor_comes_down_part_way():
     n = neg()
     n.handle(t("question", 1, 5))
     d = n.handle(t("haggle", offer=60))
-    assert d.action is Action.COUNTER and d.approved == {1: 115} and n.below_floor_pushes == 1
+    assert d.action is Action.COUNTER and d.approved == {1: 105} and n.below_floor_pushes == 1
 
 
 def test_three_pushes_below_floor_walk_away():
@@ -96,7 +134,7 @@ def test_first_vague_push_holds_then_concedes():
     n.handle(t("question", 1, 5))
     assert n.handle(t("haggle")).action is Action.HOLD
     d = n.handle(t("haggle"))
-    assert d.action is Action.COUNTER and d.approved == {1: 115}
+    assert d.action is Action.COUNTER and d.approved == {1: 110}
 
 
 def test_reject_without_number_is_a_vague_push():
@@ -107,9 +145,9 @@ def test_reject_without_number_is_a_vague_push():
 
 def test_vague_push_at_floor_upsells_next_tier():
     n = at_floor_cable(neg())
-    assert n.last_decision.action is Action.UPSELL_TIER
-    assert n.last_decision.upsell["qty"] == 10
-    assert n.last_decision.upsell["price"] >= effective_floor(cable(), 10)
+    d = n.handle(t("haggle"))
+    assert d.action is Action.UPSELL_TIER and d.upsell["qty"] == 10
+    assert d.upsell["price"] >= effective_floor(cable(), 10)
 
 
 def test_vague_push_at_floor_top_tier_is_final():
@@ -118,11 +156,8 @@ def test_vague_push_at_floor_top_tier_is_final():
 
 
 def test_upsell_tier_on_low_offer_then_accept():
-    n = neg()
-    n.handle(t("question", 1, 5))
-    for _ in range(5):
-        n.handle(t("haggle"))
-    assert n.items[1].at_floor and n.items[1].ask == 90
+    n = at_floor_cable(neg())
+    assert n.items[1].ask == 90
     d = n.handle(t("haggle", offer=85))
     assert d.action is Action.UPSELL_TIER
     assert d.upsell == {"product_id": 1, "qty": 10, "price": 85, "tier": "10-49"}
@@ -131,19 +166,13 @@ def test_upsell_tier_on_low_offer_then_accept():
 
 
 def test_upsell_offered_only_once():
-    n = neg()
-    n.handle(t("question", 1, 5))
-    for _ in range(5):
-        n.handle(t("haggle"))
+    n = at_floor_cable(neg())
     assert n.handle(t("haggle", offer=85)).action is Action.UPSELL_TIER
     assert n.handle(t("haggle", offer=85)).action is Action.FINAL
 
 
 def test_customer_takes_upsell_by_stating_qty():
-    n = neg()
-    n.handle(t("question", 1, 5))
-    for _ in range(5):
-        n.handle(t("haggle"))
+    n = at_floor_cable(neg())
     n.handle(t("haggle", offer=85))
     d = n.handle(t("other", 1, 10))
     assert n.items[1].ask == 85 and d.action is Action.ANSWER
@@ -172,10 +201,10 @@ def test_qty_change_reprices_from_new_tier():
 def test_qty_change_never_raises_quoted_price_for_same_tier():
     n = neg()
     n.handle(t("question", 1, 5))
-    n.handle(t("haggle", offer=95))  # counter 115
+    n.handle(t("haggle", offer=95))  # counter 110
     n.handle(t("other", 1, 20))
     d = n.handle(t("other", 1, 5))
-    assert d.approved == {1: 115}
+    assert d.approved == {1: 110}
 
 
 def test_tier_gaming_small_qty_gets_small_qty_price():
@@ -297,10 +326,7 @@ def test_allowed_prices_cover_offers_openings_and_quotes():
 
 
 def test_decision_min_approved_includes_upsell():
-    n = neg()
-    n.handle(t("question", 1, 5))
-    for _ in range(5):
-        n.handle(t("haggle"))
+    n = at_floor_cable(neg())
     d = n.handle(t("haggle", offer=85))
     assert d.min_approved == 85 and d.to_dict()["action"] == "UPSELL_TIER"
 
@@ -321,7 +347,7 @@ def test_no_upsell_when_bigger_tier_is_not_cheaper_vague():
     from app.negotiation.pricing import Tier
     n = Negotiator({1: cable(tiers=(Tier(1, 9, 100, 80), Tier(10, None, 95, None)))})
     n.handle(t("question", 1, 5))
-    for _ in range(6):
+    for _ in range(10):
         d = n.handle(t("haggle"))
     assert d.action is Action.FINAL
 
@@ -329,10 +355,9 @@ def test_no_upsell_when_bigger_tier_is_not_cheaper_vague():
 def test_no_upsell_when_bigger_tier_price_is_not_lower_than_ask():
     n = Negotiator({1: _flat_tiers()})
     n.handle(t("question", 1, 5))
-    for _ in range(4):
-        n.handle(t("haggle"))
-    assert n.items[1].ask == 85
-    assert n.handle(t("haggle", offer=82)).action is Action.FINAL
+    item = n.items[1]
+    item.ask, item.upsell_offered = 82, False  # at the 1-9 floor; the 10+ tier's nearest step (85) is not cheaper
+    assert n.handle(t("haggle", offer=81)).action is Action.FINAL
 
 
 def test_allowed_prices_include_mrp():

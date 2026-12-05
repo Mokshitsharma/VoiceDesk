@@ -28,7 +28,7 @@ async def test_compute_metrics(seeded):
     s = compute(seeded, ("web",))
     assert s["calls"] == 3 and s["outcomes"] == {"deal": 1, "no_deal": 1, "abandoned": 1}
     assert s["win_rate"] == 33.3 and s["avg_rounds_to_close"] == 3
-    assert s["avg_discount_of_room"] == round(100 * (120 - 115) / (120 - 90), 1)
+    assert s["avg_discount_of_room"] == round(100 * (120 - 110) / (120 - 90), 1)
     assert s["deals_at_floor"] == 0 and s["languages"] and s["objections"].get("price_high")
     assert s["returning"] == 0 and s["new"] == 3  # first web call for Imran within this source filter
     assert s["first_audio_p50"] is not None and s["latency_samples"] > 0
@@ -36,7 +36,7 @@ async def test_compute_metrics(seeded):
 
 
 async def test_upsell_success_counted(seeded):
-    turns = ["type c cable 5 piece"] + ["thoda kam karo"] * 5 + ["85 mein do", "ok done"]
+    turns = ["type c cable 5 piece"] + ["thoda kam karo"] * 6 + ["85 mein do", "ok done"]
     await _run_call(turns)
     s = compute(seeded, ("web",))
     assert s["upsell_offered"] == 1 and s["upsell_success"] == 100.0

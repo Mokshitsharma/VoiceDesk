@@ -37,7 +37,15 @@ async def lifespan(app: FastAPI):
     app.state.groq = GroqClient() if settings.groq_api_key else None
     app.state.tts = build_tts()
     app.state.fillers = FillerBank(app.state.tts)
-    warm = asyncio.create_task(app.state.fillers.warm())
+    from .llm.human import OPENERS
+
+    async def warm_all() -> None:
+        await app.state.tts.warm(OPENERS["hi"], "hinglish")  # Riya's line openers play from memory
+        await app.state.tts.warm(OPENERS["en"], "en")
+        if settings.fillers_enabled:
+            await app.state.fillers.warm()
+
+    warm = asyncio.create_task(warm_all())
     yield
     warm.cancel()
     with contextlib.suppress(BaseException):

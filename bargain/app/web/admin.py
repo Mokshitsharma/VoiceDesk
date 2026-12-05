@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -370,7 +371,33 @@ async def call_detail(request: Request, call_id: str):
         items = db.execute(select(DealItem, Product.name).join(Product, Product.id == DealItem.product_id)
                            .where(DealItem.call_id == call.id)).all()
         names = {p.id: p.name for p in db.scalars(select(Product))}
-    return render(request, "call_detail.html", call=call, customer=customer, items=items, names=names)
+    return render(request, "call_detail.html", call=call, customer=customer, items=items, names=names,
+                  recordings=recordings_for(call.id))
+
+
+_REC_NAME = re.compile(r"^\d{4}-t\d{3}-(caller|agent)\.(wav|mp3)$")
+
+
+def recordings_for(call_id: str) -> list[dict]:
+    folder = settings.recordings_dir / Path(call_id).name
+    if not folder.is_dir():
+        return []
+    out = []
+    for f in sorted(folder.iterdir()):
+        if _REC_NAME.match(f.name):
+            out.append({"name": f.name, "turn": int(f.name[6:9]), "role": f.name.split("-")[2].split(".")[0]})
+    return out
+
+
+@router.get("/calls/{call_id}/rec/{name}", dependencies=[Depends(require_admin)])
+async def call_recording(call_id: str, name: str):
+    from fastapi.responses import FileResponse
+    if not _REC_NAME.match(name):
+        raise HTTPException(404)
+    path = settings.recordings_dir / Path(call_id[:36]).name / name
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="audio/wav" if name.endswith(".wav") else "audio/mpeg")
 
 
 # ------------------------------------------------------------- red team ----

@@ -14,6 +14,7 @@ from .pricing import (
     ProductSpec,
     Tier,
     effective_floor,
+    friendly_step,
     ladder_for,
     round_up_friendly,
     tier_for,
@@ -70,6 +71,9 @@ class CartItem:
     pending_upsell: tuple[int, float] | None = None  # (qty, unit price)
     returning_price: float | None = None
     accepted_price: float | None = None
+    last_offer: float | None = None  # buyer's latest per-piece offer
+    insist: int = 0  # times the buyer repeated (or lowered) that offer after we countered
+    path: list[float] = field(default_factory=list)  # every ask said for this item, for the UI
 
     def next_step(self) -> float | None:
         lower = [v for v in self.ladder if v < self.ask - _EPS]
@@ -123,6 +127,22 @@ def _ceil_rupee(x: float) -> float:
     return float(math.ceil(x - _EPS))
 
 
+# Profit-first bargaining, the way a counter seller does it: never jump to the buyer's number.
+# Each counter keeps this share of the gap between our ask and their offer...
+KEEP_SHARE = {"firm": 0.6, "balanced": 0.5, "flexible": 0.4}
+# ...and only after the buyer holds the same price through this many counters do we take it.
+INSIST_TO_ACCEPT = 2
+
+
+def price_unit(price: float) -> int:
+    """Smallest move a seller says out loud: ₹1 under ₹100, ₹5 under ₹1000, else ₹10."""
+    return 1 if price < 100 else 5 if price < 1000 else 10
+
+
+def _round_up(x: float, unit: int) -> float:
+    return float(math.ceil(x / unit - _EPS) * unit)
+
+
 class Negotiator:
     """Holds one call's cart and negotiation state."""
 
@@ -170,6 +190,19 @@ class Negotiator:
     def _remember(self, item: CartItem) -> None:
         item.quoted[item.tier.min_qty] = min(item.quoted.get(item.tier.min_qty, item.ask), item.ask)
         self.said_prices.add(item.ask)
+        if not item.path or abs(item.path[-1] - item.ask) > _EPS:
+            item.path.append(item.ask)
+
+    def _counter_price(self, item: CartItem, toward: float) -> float | None:
+        """Our next ask between the current ask and `toward` (an offer or the floor), keeping our share of
+        the gap, rounded up to a price a seller would say. None when there is no room left to move."""
+        unit = price_unit(item.ask)
+        keep = KEEP_SHARE.get(item.product.strategy, 0.5)
+        target = max(toward, item.floor)
+        price = _round_up(target + (item.ask - target) * keep, unit)
+        price = min(price, item.ask - unit)  # always a real step down
+        price = max(price, target, item.floor)
+        return price if price < item.ask - _EPS else None
 
     def set_item(self, product_id: int, qty: int | None) -> tuple[CartItem, bool]:
         """Add or re-quantify an item. Returns (item, is_new)."""
@@ -260,29 +293,45 @@ class Negotiator:
         per_unit = amount / item.qty if turn.offer_is_total else amount
         self.customer_offers.add(round(per_unit, 2))
         pid = item.product.id
-        nxt = item.next_step()
 
         if per_unit >= item.ask - _EPS:
             return self._accept_current(reason="offer meets the current ask", per_unit=per_unit)
-        if nxt is not None and per_unit >= nxt - _EPS:
-            item.ask = min(_ceil_rupee(per_unit), item.ask)
-            self._remember(item)
-            return self._accept_current(reason="offer is at or above the next step", per_unit=per_unit)
+
+        # Did they hold the same price after our last counter? A lower offer is a new lowball, not insistence.
+        if item.last_offer is not None and abs(per_unit - item.last_offer) <= 0.5:
+            item.insist += 1
+        else:
+            item.insist = 0
+        item.last_offer = per_unit
+
         if per_unit >= item.floor - _EPS:
-            item.ask = nxt  # type: ignore[assignment]  (nxt exists: per_unit < ask and >= floor)
+            close_enough = item.ask - per_unit <= price_unit(item.ask) + _EPS
+            if close_enough or item.insist >= INSIST_TO_ACCEPT:
+                item.ask = max(_ceil_rupee(per_unit), item.floor)
+                self._remember(item)
+                return self._accept_current(
+                    reason="buyer held their price, we give in" if item.insist >= INSIST_TO_ACCEPT
+                    else "offer is one step from our ask", per_unit=per_unit)
+            price = self._counter_price(item, per_unit)
+            if price is None or price <= per_unit + _EPS:
+                item.ask = max(_ceil_rupee(per_unit), item.floor)
+                self._remember(item)
+                return self._accept_current(reason="no room left above their offer", per_unit=per_unit)
+            item.ask = price
             self._remember(item)
             return Decision(Action.COUNTER, approved=self._asks(), focus=pid, offer_per_unit=per_unit,
-                            reason="offer inside the room, counter at the next step")
+                            reason="meet them part way, above their offer")
 
         self.below_floor_pushes += 1
         if self.below_floor_pushes >= WALK_AWAY_PUSHES:
             return Decision(Action.WALK_AWAY, approved=self._asks(), focus=pid, offer_per_unit=per_unit,
                             reason=f"{self.below_floor_pushes} offers below floor")
-        if not item.at_floor:
-            item.ask = nxt  # type: ignore[assignment]
+        price = self._counter_price(item, item.floor)
+        if price is not None:
+            item.ask = price
             self._remember(item)
             return Decision(Action.COUNTER, approved=self._asks(), focus=pid, offer_per_unit=per_unit,
-                            reason="offer below floor, concede one step")
+                            reason="offer below floor, come down part way")
         upsell = self._upsell(item, per_unit)
         if upsell:
             return Decision(Action.UPSELL_TIER, approved=self._asks(), focus=pid, offer_per_unit=per_unit,
@@ -323,11 +372,15 @@ class Negotiator:
         pid = item.product.id
         if self.vague_count == 1:
             return Decision(Action.HOLD, approved=self._asks(), focus=pid, reason="first vague push, hold and sell value")
-        nxt = item.next_step()
-        if nxt is not None:
-            item.ask = nxt
+        # "थोड़ा और कम" with no number: a small move, a third of the way to the floor.
+        unit = price_unit(item.ask)
+        if item.ask > item.floor + _EPS:
+            step = max(friendly_step(item.ask), (item.ask - item.floor) / 3)
+            price = _round_up(item.ask - step, unit)
+            price = max(min(price, item.ask - unit), item.floor)
+            item.ask = price
             self._remember(item)
-            return Decision(Action.COUNTER, approved=self._asks(), focus=pid, reason="vague push, concede one step")
+            return Decision(Action.COUNTER, approved=self._asks(), focus=pid, reason="vague push, small concession")
         upsell = self._upsell(item, None)
         if upsell:
             return Decision(Action.UPSELL_TIER, approved=self._asks(), focus=pid, upsell=upsell,
@@ -443,7 +496,7 @@ class Negotiator:
             }
             if vendor_view:
                 row["floor"] = it.floor
-                row["ladder"] = it.ladder
+                row["ladder"] = sorted({*it.path, it.ask, it.floor}, reverse=True)
             items.append(row)
         return {
             "phase": self.phase,

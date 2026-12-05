@@ -51,7 +51,7 @@ def test_directive_and_messages_never_carry_floors():
     d = n.handle(TurnInput("haggle", offer_amount=95, competitor_mentioned=True))
     text = directive(d, n, "hinglish", capture={"ask": "phone_confirm", "readback": "98-260-12345"},
                      competitor=True, end_after=True)
-    assert "ACTION: COUNTER" in text and "₹115" in text and "Devanagari" in text
+    assert "ACTION: COUNTER" in text and "₹110" in text and "Devanagari" in text
     assert "₹90" not in text and "floor" not in text.lower()
     assert "98-260-12345" in text and "close the call" in text and "too low" in text
     none = directive(Decision(Action.ANSWER), n, "en")

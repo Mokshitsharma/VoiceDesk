@@ -7,6 +7,7 @@ import random
 import shutil
 import subprocess
 import time
+from collections import OrderedDict
 
 from ..config import settings
 from ..llm.lang import voice_for
@@ -59,12 +60,32 @@ class PiperTTS:
 class TtsChain:
     """Try providers in order; a provider that fails 3 times in a row is skipped for 60 s."""
 
+    CACHE_SIZE = 400
+
     def __init__(self, providers: list):
         self.providers = providers
         self.failures: dict[str, int] = {}
         self.open_until: dict[str, float] = {}
+        # Same text in the same voice sounds the same: keep recent clips so stock phrases play instantly.
+        self.cache: OrderedDict[tuple[str, str], tuple[bytes, str]] = OrderedDict()
+
+    async def warm(self, texts: list[str], lang: str) -> None:
+        for text in texts:
+            await self.synth(text, lang)
 
     async def synth(self, text: str, lang: str) -> tuple[bytes, str]:
+        key = (voice_for(lang), text)
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            return self.cache[key]
+        out = await self._synth(text, lang)
+        if out[0]:
+            self.cache[key] = out
+            while len(self.cache) > self.CACHE_SIZE:
+                self.cache.popitem(last=False)
+        return out
+
+    async def _synth(self, text: str, lang: str) -> tuple[bytes, str]:
         for p in self.providers:
             if self.open_until.get(p.name, 0) > time.monotonic():
                 continue

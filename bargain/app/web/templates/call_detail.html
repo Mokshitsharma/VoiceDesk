@@ -1,10 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Call {{ call.id[:8] }}{% endblock %}
+{% block scripts %}
+<script>
+  (() => {
+    const btn = document.getElementById('playAll');
+    if (!btn) return;
+    const clips = [...document.querySelectorAll('.recs audio')];
+    btn.addEventListener('click', () => {
+      clips.forEach((a) => { a.pause(); a.currentTime = 0; });
+      let i = 0;
+      const next = () => { if (i < clips.length) { const a = clips[i++]; a.onended = next; a.play(); } };
+      next();
+    });
+  })();
+</script>
+{% endblock %}
 {% block body %}
 <div class="head"><h1>Call {{ call.id[:8] }}</h1><a href="/admin/calls">All calls</a></div>
 <p class="muted">{{ call.started_at.strftime('%d %b %Y %H:%M') }} · {{ call.source }} · <span class="tag {{ call.outcome }}">{{ call.outcome.replace('_', ' ') }}</span>
   · {% if customer %}<a href="/admin/customers/{{ customer.id }}">{{ customer.name or customer.phone }}</a>{% else %}anonymous{% endif %}
   · guard triggers {{ call.guard_triggers }}</p>
+<div class="card"><div class="card-head"><h2>Call recording</h2>{% if recordings %}<button type="button" class="btn primary" id="playAll">Play whole call</button>{% endif %}</div>
+  {% if recordings %}
+  <div class="recs">{% for r in recordings %}
+    <div class="rec {{ r.role }}"><span class="who">{{ 'Caller' if r.role == 'caller' else 'Riya' }}, turn {{ r.turn }}</span>
+      <audio controls preload="none" src="/admin/calls/{{ call.id }}/rec/{{ r.name }}"></audio></div>{% endfor %}</div>
+  {% else %}<p class="muted">No audio for this call. Typed calls, demo history and calls made before recording was switched on have only the transcript.</p>{% endif %}
+</div>
 {% if items %}
 <div class="card"><h2>Deal</h2><table class="grid compact">
   <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Opening</th><th class="num">Floor then</th><th class="num">Unit price</th><th class="num">Line</th></tr></thead>

@@ -4,6 +4,9 @@ os.environ.setdefault("ADMIN_PASSWORD", "test-admin")
 os.environ.setdefault("GROQ_API_KEY", "")
 os.environ.setdefault("TTS_PROVIDER", "silent")
 os.environ.setdefault("SEED_ON_BOOT", "false")
+os.environ.setdefault("REPLY_MODE", "llm")  # most tests script the reply LLM; fast-mode tests switch it on
+import tempfile  # noqa: E402
+os.environ.setdefault("RECORDINGS_DIR", tempfile.mkdtemp(prefix="bargain-rec-"))
 
 import pytest  # noqa: E402
 

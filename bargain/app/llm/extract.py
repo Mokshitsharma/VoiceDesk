@@ -117,6 +117,18 @@ class Catalog:
             for label in (spec.name, *spec.aliases):
                 self.choices[label.lower()] = pid
 
+    _GENERIC = {"piece", "pieces", "pcs", "with", "for", "and", "the", "pack", "set", "mobile", "phone", "wala",
+                "bada", "chhota", "normal", "free", "back", "fast", "class", "premium", "basic"}
+
+    def name_words(self) -> set[str]:
+        """Words that only appear in product names and aliases ('charger', 'cable', 'earbuds')."""
+        if not hasattr(self, "_name_words"):
+            words = set()
+            for label in self.choices:
+                words |= set(re.findall(r"[a-zऀ-ॿ]{3,}", label.lower()))
+            self._name_words = words - self._GENERIC
+        return self._name_words
+
     def ranked(self, spoken: str) -> list[tuple[int, float]]:
         spoken = re.sub(r"[^\w\u0900-\u097F]+", " ", (spoken or "").lower()).strip()
         if not spoken or not self.choices:
@@ -202,20 +214,49 @@ def rule_extract(text: str, catalog: Catalog | None = None) -> Extraction:
                       "competitor" if competitor else ("price_high" if intent == "haggle" else "none"))
 
 
-async def extract(text: str, history: list[dict], groq: GroqClient | None, catalog: Catalog) -> Extraction:
+_QUICK_INTENTS = {"haggle", "accept", "reject", "bye"}
+
+
+def quick_extract(text: str, catalog: Catalog, has_focus: bool) -> Extraction | None:
+    """Rules first: a short bargaining line about the product already under discussion ("65 में दे दो",
+    "ok done", "थोड़ा कम करो") is read without the LLM, saving about a second per turn. Anything that
+    names a product or asks something new still goes to the model."""
+    if not has_focus or len(text.split()) > 14 or _TRUST.search(text):
+        return None
+    quick = rule_extract(text, catalog)
+    if quick.intent not in _QUICK_INTENTS or any(p.get("name_spoken") for p in quick.products):
+        return None
+    words = set(re.findall(r"[a-zऀ-ॿ]{3,}", text.lower()))
+    if words & catalog.name_words():
+        return None  # "20W charger 250 mein do": a product is named, the model must resolve which
+    if quick.intent == "haggle" and quick.competitor_mentioned:
+        return None  # "Amazon pe 380 hai": let the model tell a quoted price from an offer
+    quick.source = "rules-fast"
+    return quick
+
+
+async def extract(text: str, history: list[dict], groq: GroqClient | None, catalog: Catalog,
+                  has_focus: bool = False) -> Extraction:
     if groq is None or not groq.enabled:
         return rule_extract(text, catalog)
+    quick = quick_extract(text, catalog, has_focus)
+    if quick is not None:
+        return quick
     context = "\n".join(f"{h['role']}: {h['text']}" for h in history[-4:])
     messages = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": f"Recent conversation (context only):\n{context}\n\nBuyer utterance to extract:\n\"\"\"{text}\"\"\""},
     ]
-    try:
-        raw = await groq.chat_json(settings.extract_model, messages)
-        return _clean(raw, "llm")
-    except (GroqError, KeyError, ValueError, TypeError) as exc:
-        log.warning("extraction fell back to rules: %s", exc)
-        return rule_extract(text, catalog)
+    for model in dict.fromkeys([settings.extract_model, settings.extract_fallback_model]):
+        if not model:
+            continue
+        try:
+            raw = await groq.chat_json(model, messages)
+            return _clean(raw, "llm")
+        except (GroqError, KeyError, ValueError, TypeError) as exc:
+            log.warning("extraction with %s failed: %s", model, exc)
+    log.warning("extraction fell back to rules")
+    return rule_extract(text, catalog)
 
 
 def _is_reference(name: str) -> bool:

@@ -21,9 +21,11 @@ from ..config import settings
 from ..customers import (CaptureFlow, find_by_phone, last_deals_for, record_visit, save_deal, upsert_customer)
 from ..db import get_session
 from ..llm.chunker import SentenceChunker, normalize_text
+from ..llm.human import human_reply, split_opener
+from ..llm.lang import latinize_english
 from ..llm.extract import _TRUST, Catalog, Extraction, extract, fix_qty_as_offer, to_turn_input
 from ..llm.groq import GroqClient, GroqError
-from ..llm.guard import GuardContext, PriceGuard
+from ..llm.guard import GuardContext, GuardResult, PriceGuard
 from ..llm.lang import detect_language
 from ..llm.reply import build_messages, catalog_lines, directive, system_prompt
 from ..llm.templates import field_question, safe_sentence, template_reply
@@ -69,6 +71,7 @@ class CallSession:
                  emit: JsonEmit = _noop_json, emit_audio: AudioEmit = _noop_audio, typed_phone: str | None = None,
                  source: str = "web", speak: bool = True, vendor_view: bool = False, clock=time.perf_counter):
         self.id = str(uuid.uuid4())
+        self.rec_seq = 0
         self.groq = groq
         self.tts = tts
         self.fillers = fillers
@@ -166,7 +169,21 @@ class CallSession:
         stt_ms = (self.clock() - t0) * 1000
         if not text.strip():
             return None
+        self._record_audio(self.turn_no + 1, "caller", wav, "audio/wav")
         return await self.handle_text(text, whisper_lang=whisper_lang, t0=t0, stt_ms=stt_ms)
+
+    def _record_audio(self, turn: int, role: str, audio: bytes, mime: str) -> None:
+        """Keep every spoken clip of the call (caller WAV, Riya MP3) for playback in the admin."""
+        if not settings.record_calls or self.source == "sim" or not audio:
+            return
+        try:
+            folder = settings.recordings_dir / self.id
+            folder.mkdir(parents=True, exist_ok=True)
+            self.rec_seq += 1
+            ext = "wav" if "wav" in mime else "mp3"
+            (folder / f"{self.rec_seq:04d}-t{turn:03d}-{role}.{ext}").write_bytes(audio)
+        except OSError as exc:  # a full disk must not break a live call
+            log.warning("could not save recording: %s", exc)
 
     async def handle_text(self, text: str, whisper_lang: str | None = None, t0: float | None = None,
                           stt_ms: float = 0.0) -> TurnResult:
@@ -207,7 +224,7 @@ class CallSession:
                     decision = self.negotiator.handle(TurnInput(intent=ext.intent))
                     capture = {"ask": step.ask, "readback": step.readback, "error": step.error}
         else:
-            ext = self._ext if self.negotiator.phase == "collecting" else await extract(text, history, self.groq, self.catalog)
+            ext = self._ext if self.negotiator.phase == "collecting" else await extract(text, history, self.groq, self.catalog, has_focus=self.negotiator.focus is not None)
             self.negotiator.reopen()
             if _TRUST.search(text):
                 ext.objection_type = "trust"
@@ -258,7 +275,7 @@ class CallSession:
 
     async def _wants_to_bargain(self, text: str, history: list[dict]) -> bool:
         """During the details step: is the buyer back to products or price (not giving a detail)?"""
-        self._ext = ext = await extract(text, history, self.groq, self.catalog)
+        self._ext = ext = await extract(text, history, self.groq, self.catalog, has_focus=self.negotiator.focus is not None)
         if self.flow.pending in ("phone", "phone_confirm") and sum(c.isdigit() for c in text) >= 6:
             return False  # a phone number, not a price
         if _TRUST.search(text):
@@ -327,8 +344,16 @@ class CallSession:
         marks: dict[str, float] = {}
         spoken: list[str] = []
         triggered = 0
-        queue: asyncio.Queue[str | None] = asyncio.Queue()
+        queue: asyncio.Queue = asyncio.Queue()
         turn = self.turn_no
+        fast_text = None
+        if settings.reply_mode == "fast" and not extra and self.groq and self.groq.enabled:
+            item = self.negotiator.items.get(decision.focus) if decision.focus is not None else None
+            fast_text = human_reply(
+                decision, lang, names={pid: it.product.name for pid, it in self.negotiator.items.items()},
+                qtys={pid: it.qty for pid, it in self.negotiator.items.items()}, insist=item.insist if item else 0,
+                competitor=bool(ext and (ext.competitor_mentioned or ext.objection_type == "competitor")),
+                capture=capture, agent=self.vendor["agent_name"], store=self.vendor["store_name"])
 
         async def stream_source():
             if self.groq and self.groq.enabled:
@@ -343,19 +368,46 @@ class CallSession:
             else:
                 yield self._template(decision, lang, capture)
 
-        async def handle_chunk(chunk: str) -> None:
+        pending: list[asyncio.Task] = []
+
+        async def handle_chunk(chunk: str, checked: bool = False) -> None:
             nonlocal triggered
-            chunk = normalize_text(_EMOJI.sub("", _MARKDOWN.sub("", chunk))).strip()
+            chunk = latinize_english(normalize_text(_EMOJI.sub("", _MARKDOWN.sub("", chunk)))).strip()
             if not chunk:
                 return
-            res = self.guard.check(chunk, ctx)
+            # A fast line is guarded whole before it is split, so a clause quoting the buyer's offer is not
+            # judged without the counter price that follows it.
+            res = GuardResult(chunk, False, [], chunk) if checked else self.guard.check(chunk, ctx)
             if res.triggered:
                 triggered += 1
             spoken.append(res.text)
             await self.emit({"type": "agent_text", "text": res.text, "guarded": res.triggered, "turn": turn})
-            await queue.put(res.text)
+            # Start speech synthesis now, in parallel with the next sentence; the consumer plays them in order.
+            task = asyncio.create_task(self.tts.synth(res.text, lang)) if self.speak and self.tts else None
+            if task is not None:
+                pending.append(task)
+            await queue.put((res.text, task))
 
         async def producer() -> None:
+            if fast_text:
+                # The engine already chose the price, so there is no LLM to wait for. The opener ("अरे sir,") is a
+                # cached clip that plays at once; the clauses after it are synthesised in parallel meanwhile.
+                try:
+                    marks.setdefault("llm_first_token", self.clock())
+                    whole = self.guard.check(latinize_english(normalize_text(fast_text)), ctx)
+                    if whole.triggered:
+                        await handle_chunk(fast_text)  # re-checked per chunk: logs the trigger, speaks the safe line
+                    else:
+                        opener, rest = split_opener(fast_text, lang)
+                        if opener:
+                            await handle_chunk(opener, checked=True)
+                        chunker = SentenceChunker(first_clause_min=12)
+                        for chunk in chunker.feed(rest) + chunker.flush():
+                            await handle_chunk(chunk, checked=True)
+                finally:
+                    await queue.put(None)
+                return
+            # A short first clause gets to the speaker sooner.
             chunker = SentenceChunker()
             try:
                 try:
@@ -387,12 +439,14 @@ class CallSession:
                 await queue.put(None)
 
         async def consumer() -> None:
-            while (sentence := await queue.get()) is not None:
-                if self.speak and self.tts:
-                    audio, mime = await self.tts.synth(sentence, lang)
+            while (entry := await queue.get()) is not None:
+                sentence, task = entry
+                if task is not None:
+                    audio, mime = await task
                     if audio:
                         marks.setdefault("first_audio", self.clock())
                         await self.emit_audio(audio, mime, turn)
+                        self._record_audio(turn, "agent", audio, mime)
                 else:
                     marks.setdefault("first_audio", self.clock())
 
@@ -403,6 +457,8 @@ class CallSession:
             interrupted = True  # barge-in: the customer started talking over the agent
             raise
         finally:
+            for task in pending:
+                task.cancel()
             text = " ".join(spoken)
             if text:
                 self.transcript.append({"role": "agent", "text": text, "lang": lang, "turn": turn,

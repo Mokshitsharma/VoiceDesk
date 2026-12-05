@@ -39,6 +39,8 @@ class Settings:
     # The spec named llama-3.1-8b-instant / llama-3.3-70b-versatile; Groq no longer serves them (404
     # model_not_found, checked 2026-12-05), so the defaults are the gpt-oss models it does serve.
     extract_model: str = field(default_factory=lambda: os.getenv("EXTRACT_MODEL", "openai/gpt-oss-20b"))
+    # Used when the main extraction model is rate-limited or out of daily quota (separate free-tier quota).
+    extract_fallback_model: str = field(default_factory=lambda: os.getenv("EXTRACT_FALLBACK_MODEL", "qwen/qwen3.8-27b"))
     reply_model: str = field(default_factory=lambda: os.getenv("REPLY_MODEL", "openai/gpt-oss-120b"))
     reasoning_effort: str = field(default_factory=lambda: os.getenv("REASONING_EFFORT", "low"))
     tts_provider: str = field(default_factory=lambda: os.getenv("TTS_PROVIDER", "edge"))  # edge | piper | silent
@@ -48,6 +50,12 @@ class Settings:
     piper_voice: str = field(default_factory=lambda: os.getenv("PIPER_VOICE", ""))
     # Short "हम्म," / "Okay," clips while STT + LLM work. Off by default: they sound canned.
     fillers_enabled: bool = field(default_factory=lambda: _bool("FILLERS_ENABLED", False))
+    # fast: price moves use instant hand-written Hinglish lines; the reply LLM only answers open questions.
+    # llm: every reply goes through the reply model (slower, about 1-1.5 s more per turn).
+    reply_mode: str = field(default_factory=lambda: os.getenv("REPLY_MODE", "fast").lower())
+    # Save the caller's audio and Riya's audio for every turn, playable in the admin call page.
+    record_calls: bool = field(default_factory=lambda: _bool("RECORD_CALLS", True))
+    recordings_dir: Path = field(default_factory=lambda: Path(os.getenv("RECORDINGS_DIR", str(BASE_DIR / "data" / "recordings"))))
     seed_on_boot: bool = field(default_factory=lambda: _bool("SEED_ON_BOOT", True))
     max_turns_per_call: int = field(default_factory=lambda: int(os.getenv("MAX_TURNS_PER_CALL", "60")))
     max_audio_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_AUDIO_BYTES", str(2 * 1024 * 1024))))

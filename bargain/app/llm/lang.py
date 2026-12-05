@@ -42,8 +42,32 @@ def voice_for(lang: str) -> str:
 
 LANGUAGE_RULES = {
     "en": "Reply in simple Indian English.",
-    "hi": "Reply in Hindi. Write Hindi words in Devanagari and any English words (product names, 'GST', 'piece') in Latin letters.",
+    # A Hindi caller gets the same everyday Hindi-English mix a shopkeeper speaks, not textbook Hindi.
+    "hi": ("Reply in everyday spoken Hinglish, the Hindi-English mix an Indore shopkeeper uses, NOT pure or formal Hindi. "
+           "Write Hindi words in Devanagari and English words (sir, rate, piece, order, final, confirm, pack, bill, GST, "
+           "product names) in Latin letters. Example: 'देखिए sir, best rate ₹285 per piece है, order confirm करूँ?'"),
     "hinglish": ("Reply in natural spoken Hinglish the way an Indore shopkeeper talks on the phone. Write Hindi words in Devanagari "
                  "and English words (sir, rate, piece, charger, cable, order, GST, final, ok) in Latin letters, never English words in "
                  "Devanagari. Example: 'अरे sir, 20W charger ₹285 per piece में दे दूँगी, बोलिए कितने piece भेजूँ?'"),
 }
+
+
+# English words the model sometimes writes in Devanagari. Put back in Latin so the text reads as Hinglish
+# and the Hindi voice still says them the English way.
+_LATIN_FOR = {
+    "ऑर्डर": "order", "आर्डर": "order", "कन्फर्म": "confirm", "कन्फ़र्म": "confirm", "प्रोडक्ट": "product",
+    "रेट": "rate", "पीस": "piece", "फाइनल": "final", "फ़ाइनल": "final", "बिल": "bill", "स्टॉक": "stock",
+    "ओरिजिनल": "original", "डिस्पैच": "dispatch", "डिलीवरी": "delivery", "क्वालिटी": "quality",
+    "मार्जिन": "margin", "रिप्लेसमेंट": "replacement", "जीएसटी": "GST", "ऑनलाइन": "online",
+    "अमेज़न": "Amazon", "अमेजन": "Amazon", "फ्लिपकार्ट": "Flipkart", "पैक": "pack", "बुक": "book",
+    "ओके": "ok", "सर": "sir", "टोटल": "total", "डिस्काउंट": "discount", "कस्टमर": "customer",
+    "चार्जर": "charger", "केबल": "cable", "नंबर": "number", "व्हाट्सऐप": "WhatsApp", "व्हाट्सएप": "WhatsApp",
+    "बिज़नेस": "business", "बिजनेस": "business", "मार्केट": "market", "बल्क": "bulk", "डील": "deal",
+    "पेमेंट": "payment", "कैश": "cash", "शॉप": "shop", "ब्रांड": "brand", "वारंटी": "warranty",
+}
+_LATIN_RE = re.compile(r"(?<![ऀ-ॿ])(" + "|".join(sorted(map(re.escape, _LATIN_FOR), key=len, reverse=True))
+                       + r")(?![ऀ-ॿ])")
+
+
+def latinize_english(text: str) -> str:
+    return _LATIN_RE.sub(lambda m: _LATIN_FOR[m.group(1)], text or "")

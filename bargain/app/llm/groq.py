@@ -44,6 +44,8 @@ def model_params(model: str) -> dict:
     """gpt-oss models reason before answering; keep that short for a live call."""
     if model.startswith("openai/gpt-oss"):
         return {"reasoning_effort": settings.reasoning_effort, "include_reasoning": False}
+    if model.startswith("qwen/"):
+        return {"reasoning_effort": "none"}  # no thinking pass: about 1 s faster
     return {}
 
 
