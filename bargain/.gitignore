@@ -4,3 +4,4 @@ data/
 .pytest_cache/
 sim_reports/
 .env
+.coverage
