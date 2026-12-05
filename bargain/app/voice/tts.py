@@ -27,7 +27,7 @@ class EdgeTTS:
     async def synth(self, text: str, lang: str) -> tuple[bytes, str]:
         import edge_tts  # imported lazily: tests and the simulator never need it
 
-        communicate = edge_tts.Communicate(text, voice_for(lang), rate="+8%")
+        communicate = edge_tts.Communicate(text, voice_for(lang), rate="+0%")
         audio = bytearray()
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio":

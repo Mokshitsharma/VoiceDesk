@@ -58,6 +58,13 @@ def require_admin(request: Request) -> None:
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
+    if "vendor_name" not in ctx:
+        try:
+            with get_session() as db:
+                vendor = get_vendor(db)
+                ctx["vendor_name"] = vendor.store_name if vendor else None
+        except Exception:  # noqa: BLE001 - the sidebar subtitle is cosmetic
+            ctx["vendor_name"] = None
     return templates.TemplateResponse(request, name, ctx)
 
 
@@ -86,9 +93,13 @@ async def logout():
     return resp
 
 
-@router.get("", dependencies=[Depends(require_admin)])
-async def admin_home():
-    return RedirectResponse("/admin/products", status_code=303)
+@router.get("", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+async def admin_home(request: Request, days: int = 30):
+    from ..dashboard import build
+    days = days if days in (7, 30, 90) else 30
+    with get_session() as db:
+        d = build(db, days=days)
+    return render(request, "dashboard.html", d=d, days=days)
 
 
 # ------------------------------------------------------------- products ----
@@ -103,7 +114,8 @@ async def products(request: Request):
     with get_session() as db:
         rows = db.scalars(select(Product).options(selectinload(Product.tiers)).order_by(Product.category, Product.name)).all()
         items = [{"p": p, "tiers": tier_rows(to_spec(p))} for p in rows]
-    return render(request, "products.html", items=items)
+    categories = sorted({row["p"].category for row in items if row["p"].category})
+    return render(request, "products.html", items=items, categories=categories)
 
 
 def _num(value, field: str, errors: list[str], required: bool = True, minimum: float = 0.0) -> float | None:

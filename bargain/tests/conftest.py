@@ -20,5 +20,5 @@ def db():
 
 @pytest.fixture
 def seeded(db):
-    seed(db)
+    seed(db, demo_calls=False)
     return db

@@ -20,8 +20,8 @@ from ..catalog import get_vendor, load_catalog
 from ..config import settings
 from ..customers import (CaptureFlow, find_by_phone, last_deals_for, record_visit, save_deal, upsert_customer)
 from ..db import get_session
-from ..llm.chunker import SentenceChunker
-from ..llm.extract import Catalog, Extraction, extract, to_turn_input
+from ..llm.chunker import SentenceChunker, normalize_text
+from ..llm.extract import _TRUST, Catalog, Extraction, extract, fix_qty_as_offer, to_turn_input
 from ..llm.groq import GroqClient, GroqError
 from ..llm.guard import GuardContext, PriceGuard
 from ..llm.lang import detect_language
@@ -93,6 +93,7 @@ class CallSession:
         self.customer: dict | None = None
         self.customer_id: int | None = None
         self.visit_recorded = False
+        self.retention_tried = False
 
     # ------------------------------------------------------------ lifecycle --
     async def open(self) -> TurnResult:
@@ -142,7 +143,7 @@ class CallSession:
     # ---------------------------------------------------------------- turns --
     async def filler(self) -> None:
         """Played the moment the customer stops talking, while STT and the LLM work."""
-        if self.speak and self.fillers:
+        if self.speak and self.fillers and settings.fillers_enabled:
             clip = await self.fillers.pick(self.lang)
             if clip:
                 await self.emit_audio(clip[0], clip[1], -1)
@@ -184,6 +185,7 @@ class CallSession:
         t_decide = self.clock()
         capture: dict | None = None
         end_after = False
+        extra_lines: list[str] = []
         ext: Extraction | None = None
 
         if self.ended:
@@ -191,8 +193,8 @@ class CallSession:
         elif self.turn_no > settings.max_turns_per_call:
             decision = self.negotiator.finish("turn limit reached")
             self.saw_no_deal = True
-        elif self.negotiator.phase == "collecting":
-            ext = await extract(text, history, self.groq, self.catalog)
+        elif self.negotiator.phase == "collecting" and not await self._wants_to_bargain(text, history):
+            ext = self._ext
             if ext.intent == "bye":
                 self._finalize()
                 decision = self.negotiator.finish("customer left during details")
@@ -205,8 +207,23 @@ class CallSession:
                     decision = self.negotiator.handle(TurnInput(intent=ext.intent))
                     capture = {"ask": step.ask, "readback": step.readback, "error": step.error}
         else:
-            ext = await extract(text, history, self.groq, self.catalog)
-            decision = self.negotiator.handle(to_turn_input(ext, self.catalog, self.negotiator.focus))
+            ext = self._ext if self.negotiator.phase == "collecting" else await extract(text, history, self.groq, self.catalog)
+            self.negotiator.reopen()
+            if _TRUST.search(text):
+                ext.objection_type = "trust"
+            fix_qty_as_offer(ext, text, self.catalog)
+            retain = False
+            if ext.objection_type == "trust" and ext.intent in ("bye", "reject", "other") and not self.retention_tried:
+                # An angry or suspicious buyer gets one calm attempt to keep them before the call ends.
+                self.retention_tried = retain = True
+                ext.intent = "question"
+            decision = self.negotiator.handle(to_turn_input(ext, self.catalog, self.negotiator.focus,
+                                                            set(self.negotiator.items)))
+            if retain:
+                extra_lines.append("CUSTOMER IS UPSET / DOUBTS THE SHOP: do not argue and do not lower any price. Calmly "
+                                   "acknowledge, give one fact (registered wholesale shop in Siyaganj, GST bill on every order, "
+                                   "7-day replacement), offer to send the GST number on WhatsApp, then ask one short question "
+                                   "to keep talking.")
             if decision.action is Action.ACCEPT:
                 step = self.flow.start()
                 if step.ask is None:
@@ -222,7 +239,8 @@ class CallSession:
         decide_ms = (self.clock() - t_decide) * 1000
 
         try:
-            result = await self._respond(decision, text, lang, t0, capture=capture, end_after=end_after, ext=ext)
+            result = await self._respond(decision, text, lang, t0, capture=capture, end_after=end_after, ext=ext,
+                                         extra=extra_lines)
         except asyncio.CancelledError:
             lat = {"turn": self.turn_no, "stt_ms": round(stt_ms), "decide_ms": round(decide_ms), "interrupted": True}
             self._record(decision, ext, lang, lat, TurnResult("", decision))
@@ -237,6 +255,18 @@ class CallSession:
         if result.ended:
             await self.emit({"type": "end", "outcome": self.outcome()})
         return result
+
+    async def _wants_to_bargain(self, text: str, history: list[dict]) -> bool:
+        """During the details step: is the buyer back to products or price (not giving a detail)?"""
+        self._ext = ext = await extract(text, history, self.groq, self.catalog)
+        if self.flow.pending in ("phone", "phone_confirm") and sum(c.isdigit() for c in text) >= 6:
+            return False  # a phone number, not a price
+        if _TRUST.search(text):
+            return True
+        named = [p for p in ext.products if p.get("name_spoken")]
+        if any(self.catalog.match(p["name_spoken"])[0] is not None for p in named):
+            return True
+        return ext.intent == "haggle" or (ext.offer_amount is not None and ext.intent != "accept")
 
     def _record(self, decision: Decision, ext: Extraction | None, lang: str, lat: dict, result: TurnResult) -> None:
         self.latency.append(lat)
@@ -315,7 +345,7 @@ class CallSession:
 
         async def handle_chunk(chunk: str) -> None:
             nonlocal triggered
-            chunk = _EMOJI.sub("", _MARKDOWN.sub("", chunk)).strip()
+            chunk = normalize_text(_EMOJI.sub("", _MARKDOWN.sub("", chunk))).strip()
             if not chunk:
                 return
             res = self.guard.check(chunk, ctx)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import logging
 from typing import AsyncIterator
@@ -17,6 +18,26 @@ WHISPER_PROMPT = "Wholesale mobile accessories call in Hindi, English or Hinglis
 
 class GroqError(RuntimeError):
     pass
+
+
+# A model that hit its free-tier DAILY quota is skipped for a while instead of retried: waiting 30 s
+# per attempt in a live call is worse than falling back to rules/templates straight away.
+_DAILY = ("per day", "(TPD)", "(RPD)")
+_exhausted_until: dict[str, float] = {}
+DAILY_COOLDOWN_S = 15 * 60
+
+
+def _check_quota(model: str | None) -> None:
+    if model and _exhausted_until.get(model, 0) > time.monotonic():
+        raise GroqError(f"{model}: daily free-tier quota used up, skipping")
+
+
+def _note_quota(model: str | None, body: str) -> bool:
+    if model and any(k in body for k in _DAILY):
+        _exhausted_until[model] = time.monotonic() + DAILY_COOLDOWN_S
+        log.warning("groq %s hit its daily quota; skipping it for %d min", model, DAILY_COOLDOWN_S // 60)
+        return True
+    return False
 
 
 def model_params(model: str) -> dict:
@@ -53,11 +74,15 @@ class GroqClient:
         return self.base_delay * (2 ** attempt)
 
     async def _post(self, path: str, **kwargs) -> httpx.Response:
+        model = (kwargs.get("json") or {}).get("model") or (kwargs.get("data") or {}).get("model")
+        _check_quota(model)
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
             resp = None
             try:
                 resp = await self.http.post(path, **kwargs)
+                if resp.status_code == 429 and _note_quota(model, resp.text):
+                    raise GroqError(f"429 daily quota: {resp.text[:200]}")
                 if resp.status_code == 429 or resp.status_code >= 500:
                     last = GroqError(f"{resp.status_code}: {resp.text[:200]}")
                 else:
@@ -95,10 +120,13 @@ class GroqClient:
                           max_tokens: int = 600) -> AsyncIterator[str]:
         payload = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
                    "stream": True, **model_params(model)}
+        _check_quota(model)
         for attempt in range(self.max_retries + 1):
             async with self.http.stream("POST", "/chat/completions", json=payload) as resp:
                 if resp.status_code == 429 or resp.status_code >= 500:
                     await resp.aread()
+                    if resp.status_code == 429 and _note_quota(model, resp.text):
+                        raise GroqError(f"stream 429 daily quota: {resp.text[:200]}")
                     if attempt < self.max_retries:
                         await asyncio.sleep(self._delay(resp, attempt))
                         continue

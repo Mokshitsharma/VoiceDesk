@@ -43,7 +43,8 @@ def test_healthz_and_call_page(client):
     assert page.status_code == 200 and "vad-web@0.0.31" in page.text and "onnxruntime-web@1.22.0" in page.text
 
 
-def test_full_call_over_websocket(client):
+def test_full_call_over_websocket(client, monkeypatch):
+    monkeypatch.setattr(settings, "fillers_enabled", True)
     c, app = client
     app.state.groq = FakeGroq(
         transcripts=[("type c cable 5 piece kitne ka", "hi")],

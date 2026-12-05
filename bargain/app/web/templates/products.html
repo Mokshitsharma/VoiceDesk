@@ -1,22 +1,60 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Products{% endblock %}
 {% block body %}
-<div class="head"><h1>Products</h1><a class="btn primary" href="/admin/products/new">Add product</a></div>
-<p class="muted">Floors are what the engine will never go below for that bulk tier: max(tier floor or manual floor, cost + min margin), rounded up.</p>
-<table class="grid">
-  <thead><tr><th>Product</th><th>Category</th><th>Strategy</th><th class="num">MRP</th><th class="num">Cost</th><th>Bulk tiers: opening / floor</th><th></th></tr></thead>
-  <tbody>
+<div class="head">
+  <div>
+    <h1>Products</h1>
+    <p class="lede">Riya opens at the tier price and never goes below the floor: the higher of the tier floor and cost plus minimum margin.</p>
+  </div>
+  <a class="btn primary" href="/admin/products/new">{{ icon('plus') }}Add product</a>
+</div>
+<div class="toolbar">
+  <input type="search" id="pq" placeholder="Search products" aria-label="Search products" />
+  <button class="filter" data-cat="" aria-pressed="true">All</button>
+  {% for c in categories %}<button class="filter" data-cat="{{ c }}" aria-pressed="false">{{ c }}</button>{% endfor %}
+</div>
+<div class="cards" id="pcards">
   {% for row in items %}{% set p = row.p %}
-    <tr class="{{ 'inactive' if not p.active }}">
-      <td><a href="/admin/products/{{ p.id }}">{{ p.name }}</a>{% if not p.active %} <span class="tag">inactive</span>{% endif %}</td>
-      <td>{{ p.category }}</td>
-      <td><span class="tag {{ p.strategy }}">{{ p.strategy }}</span></td>
-      <td class="num">{{ p.mrp|rupees }}</td>
-      <td class="num">{{ p.cost_price|rupees }}</td>
-      <td class="tiers">{% for t in row.tiers %}<span class="tier"><b>{{ t.label }}</b> {{ t.opening|rupees }} / <span class="floor">{{ t.floor|rupees }}</span></span>{% endfor %}</td>
-      <td><a href="/admin/products/{{ p.id }}">Edit</a></td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+  <article class="pcard {{ 'inactive' if not p.active }}" data-cat="{{ p.category }}" data-name="{{ (p.name ~ ' ' ~ p.aliases)|lower }}">
+    <div class="top">
+      <div>
+        <h3><a href="/admin/products/{{ p.id }}">{{ p.name }}</a></h3>
+        <div class="cat">{{ p.category }}{% if not p.active %}, hidden from calls{% endif %}</div>
+      </div>
+      <a class="pencil" href="/admin/products/{{ p.id }}" aria-label="Edit {{ p.name }}" title="Edit">{{ icon('pencil') }}</a>
+    </div>
+    <div class="facts"><span>MRP <b>{{ p.mrp|rupees }}</b></span><span>Cost <b>{{ p.cost_price|rupees }}</b></span><span>Margin <b>{{ p.min_margin_pct|round|int }}%</b></span><span class="tag {{ p.strategy }}">{{ p.strategy|capitalize }}</span></div>
+    <table class="tier-table">
+      <thead><tr><th>Pieces</th><th class="num">Opens at</th><th class="num">Floor</th></tr></thead>
+      <tbody>{% for t in row.tiers %}<tr><td>{{ t.label }}</td><td class="num">{{ t.opening|rupees }}</td><td class="num floor">{{ t.floor|rupees }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </article>
+  {% else %}<p class="empty">No products yet. Add your first product to start taking calls.</p>{% endfor %}
+  <p class="empty" id="pnone" hidden>No product matches that search.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  (() => {
+    const q = document.getElementById('pq');
+    const filters = [...document.querySelectorAll('.filter[data-cat]')];
+    let cat = '';
+    const apply = () => {
+      const term = q.value.trim().toLowerCase();
+      let shown = 0;
+      document.querySelectorAll('.pcard').forEach((c) => {
+        const ok = (!cat || c.dataset.cat === cat) && (!term || c.dataset.name.includes(term));
+        c.hidden = !ok; shown += ok;
+      });
+      document.getElementById('pnone').hidden = shown > 0;
+    };
+    q.addEventListener('input', apply);
+    filters.forEach((b) => b.addEventListener('click', () => {
+      cat = b.dataset.cat;
+      filters.forEach((f) => f.setAttribute('aria-pressed', String(f === b)));
+      apply();
+    }));
+  })();
+</script>
 {% endblock %}

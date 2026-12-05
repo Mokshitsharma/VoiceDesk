@@ -141,3 +141,19 @@ def test_vendor_settings(admin):
 
 def test_logout(admin):
     assert admin.post("/admin/logout", follow_redirects=False).status_code == 303
+
+
+def test_dashboard_cards_and_palettes(admin):
+    from app.db import get_session
+    from app.seed_history import seed_history
+    with get_session() as db:
+        seed_history(db, n=30)
+    page = admin.get("/admin").text
+    assert "Orders received" in page and "Orders cancelled" in page and "Asked vs closed" in page
+    assert 'class="gap"' in page and 'data-palette="teal"' in page
+    assert "profit" not in page.lower() and "revenue" not in page.lower()
+    assert admin.get("/admin?days=7").status_code == 200 and admin.get("/admin?days=5").status_code == 200
+    products = admin.get("/admin/products").text
+    assert 'class="pencil"' in products and "Opens at" in products
+    customers = admin.get("/admin/customers").text
+    assert 'class="ccard"' in customers and 'aria-label="Edit Imran Khan"' in customers

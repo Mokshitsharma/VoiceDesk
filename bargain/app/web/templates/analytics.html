@@ -39,7 +39,7 @@
     const css = getComputedStyle(document.documentElement);
     const ink = css.getPropertyValue('--paper-dim').trim();
     const grid = css.getPropertyValue('--line-soft').trim();
-    const bar = '#338ced'; // validated single-series hue on the dark admin surface
+    const bar = css.getPropertyValue('--brand').trim(); // palette brand hue, validated on white
     Chart.defaults.color = ink;
     Chart.defaults.font.family = css.getPropertyValue('--sans');
     for (const [key, values] of Object.entries(data)) {

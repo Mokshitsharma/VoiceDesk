@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon, status %}
+{% block title %}Dashboard{% endblock %}
+{% block head %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>{% endblock %}
+
+{% macro gap(ask, close, list) -%}
+{%- set vals = [ask, close, list]|reject('none')|list -%}
+{%- if vals|length >= 2 -%}
+{%- set lo = vals|min -%}{%- set hi = vals|max -%}{%- set span = (hi - lo) if hi > lo else 1 -%}
+{%- set pad = span * 0.08 -%}
+{%- macro x(v) %}{{ ((v - lo + pad) / (span + 2 * pad) * 100)|round(1) }}{% endmacro -%}
+<div class="gap" role="img" aria-label="Buyer asked {{ ask|rupees if ask else 'nothing' }}, closed at {{ close|rupees if close else 'no deal' }}, list price {{ list|rupees if list else 'unknown' }}">
+  <span class="track"></span>
+  {% if ask and close %}<span class="held" style="left: {{ x([ask, close]|min) }}%; width: {{ (x([ask, close]|max)|float - x([ask, close]|min)|float)|round(1) }}%"></span>{% endif %}
+  {% if list %}<span class="pin list" style="left: {{ x(list) }}%"></span>{% endif %}
+  {% if ask %}<span class="pin ask" style="left: {{ x(ask) }}%"></span>{% endif %}
+  {% if close %}<span class="pin close" style="left: {{ x(close) }}%"></span>{% endif %}
+</div>
+<div class="gap-nums">
+  <span class="a">Asked <b>{{ ask|rupees if ask else '-' }}</b></span>
+  <span class="c">Closed <b>{{ close|rupees if close else '-' }}</b></span>
+  <span>List <b>{{ list|rupees if list else '-' }}</b></span>
+</div>
+{%- else -%}<span class="nogap">No price talk on this call</span>{%- endif -%}
+{%- endmacro %}
+
+{% block body %}
+<div class="head">
+  <div>
+    <h1>Orders and bargaining</h1>
+    <p class="lede">Orders Riya booked or lost on the phone in the last {{ d.days }} days, and how far buyers pushed on price.</p>
+  </div>
+  <form method="get" class="toolbar" style="margin:0">
+    {% for n in (7, 30, 90) %}<button class="filter" name="days" value="{{ n }}" aria-pressed="{{ 'true' if n == days else 'false' }}">{{ n }} days</button>{% endfor %}
+  </form>
+</div>
+
+<section class="kpis" aria-label="Summary">
+  <div class="kpi lead"><div class="label">{{ icon('check') }}Orders received</div><div class="value">{{ d.received }}</div><div class="sub">{{ d.pieces }} pieces booked</div></div>
+  <div class="kpi cancelled"><div class="label">{{ icon('x') }}Orders cancelled</div><div class="value">{{ d.cancelled }}</div><div class="sub">walked away or hung up</div></div>
+  <div class="kpi received"><div class="label">{{ icon('trophy') }}Win rate</div><div class="value">{{ d.win_rate if d.win_rate is not none else '-' }}<small>%</small></div><div class="sub">of calls that ended</div></div>
+  <div class="kpi ask"><div class="label">{{ icon('tag') }}Buyers asked below our close</div><div class="value">{{ d.ask_gap if d.ask_gap is not none else '-' }}<small>%</small></div><div class="sub">average gap on closed orders</div></div>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Orders per day</h2></div>
+    <div class="legend"><span><i class="dot received"></i>Received</span><span><i class="dot cancelled"></i>Cancelled</span></div>
+    <div class="chart-box"><canvas id="daily" role="img" aria-label="Orders received and cancelled per day, stacked bars"></canvas></div>
+    <details class="table-view"><summary>Show as table</summary>
+      <table class="grid compact"><thead><tr><th>Day</th><th class="num">Received</th><th class="num">Cancelled</th></tr></thead><tbody>
+      {% for label in d.daily.labels %}{% if d.daily.received[loop.index0] or d.daily.cancelled[loop.index0] %}<tr><td>{{ label }}</td><td class="num">{{ d.daily.received[loop.index0] }}</td><td class="num">{{ d.daily.cancelled[loop.index0] }}</td></tr>{% endif %}{% endfor %}
+      </tbody></table></details>
+  </section>
+  <section class="card">
+    <h2>Why orders were cancelled</h2>
+    {% set top_reason = (d.cancel_reasons|map(attribute=1)|max) if d.cancel_reasons else 1 %}
+    <div class="bars">
+      {% for reason, n in d.cancel_reasons %}
+      <div class="bar-row cancel"><span>{{ {'price_high': 'Price too high', 'competitor': 'Cheaper elsewhere', 'quality': 'Doubts on quality', 'delivery': 'Delivery time', 'credit': 'Wanted credit', 'trust': "Didn't trust the shop"}.get(reason, reason|capitalize) }}</span><b>{{ n }}</b><span class="fill"><i style="width: {{ (100 * n / top_reason)|round }}%"></i></span></div>
+      {% else %}<p class="muted">No cancelled orders in this period.</p>{% endfor %}
+    </div>
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Asked vs closed, by product</h2><span class="muted">average per piece</span></div>
+    <div class="legend"><span><i class="dot ask"></i>Buyer's lowest ask</span><span><i class="dot close"></i>Our closing price</span><span><i class="dot list"></i>List price</span></div>
+    <div class="prod-gaps">
+      {% for p in d.products %}
+      <div class="prod-gap"><div class="name"><span>{{ p.name }}</span><small>{{ p.n }} order{{ 's' if p.n != 1 }}</small></div><div>{{ gap(p.ask, p.close, p.list) }}</div></div>
+      {% else %}<p class="muted">No closed orders with a price offer yet.</p>{% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <h2>Best sellers</h2>
+    {% set top_qty = (d.top|map(attribute=1)|max) if d.top else 1 %}
+    <div class="bars">
+      {% for name, qty in d.top %}
+      <div class="bar-row"><span>{{ name }}</span><b>{{ qty }} pcs</b><span class="fill"><i style="width: {{ (100 * qty / top_qty)|round }}%"></i></span></div>
+      {% else %}<p class="muted">No orders yet.</p>{% endfor %}
+    </div>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>Latest orders</h2><a href="/admin/calls">All orders and calls</a></div>
+  <div class="orders">
+    {% for o in d.recent %}
+    <a class="order" href="/admin/calls/{{ o.id }}">
+      <div class="what"><b>{{ o.product }}{% if o.more %} + {{ o.more }} more{% endif %}</b><span>{{ o.buyer }}{% if o.qty %}, {{ o.qty }} pcs{% endif %}, {{ o.when.strftime('%d %b, %H:%M') }}</span></div>
+      {{ status(o.outcome) }}
+      <div class="gap-cell">{{ gap(o.ask, o.close, o.list) }}</div>
+      <span class="go">{{ icon('chev') }}</span>
+    </a>
+    {% else %}<p class="muted">No calls yet. Open the call page and place a test order.</p>{% endfor %}
+  </div>
+</section>
+<script id="daily-data" type="application/json">{{ d.daily|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (() => {
+    const data = JSON.parse(document.getElementById('daily-data').textContent);
+    const el = document.getElementById('daily');
+    if (!el || !window.Chart) return;
+    const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    Chart.defaults.font.family = v('--sans');
+    Chart.defaults.color = v('--text-3');
+    const chart = new Chart(el, {
+      type: 'bar',
+      data: { labels: data.labels, datasets: [
+        { label: 'Received', data: data.received, backgroundColor: v('--brand'), borderRadius: 4, borderSkipped: 'start', borderColor: v('--surface'), borderWidth: { top: 2 }, maxBarThickness: 18 },
+        { label: 'Cancelled', data: data.cancelled, backgroundColor: v('--cancel'), borderRadius: 4, borderSkipped: 'start', borderColor: v('--surface'), borderWidth: { top: 2 }, maxBarThickness: 18 },
+      ] },
+      options: {
+        maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false }, tooltip: { backgroundColor: v('--text'), padding: 10, boxPadding: 4 } },
+        scales: {
+          x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+          y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: v('--border-2') }, border: { display: false } },
+        },
+      },
+    });
+    window.addEventListener('palettechange', () => {
+      chart.data.datasets[0].backgroundColor = v('--brand');
+      chart.update();
+    });
+  })();
+</script>
+{% endblock %}

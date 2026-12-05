@@ -43,5 +43,7 @@ def voice_for(lang: str) -> str:
 LANGUAGE_RULES = {
     "en": "Reply in simple Indian English.",
     "hi": "Reply in Hindi. Write Hindi words in Devanagari and any English words (product names, 'GST', 'piece') in Latin letters.",
-    "hinglish": "Reply in natural Hinglish the way an Indore shopkeeper talks. Write the Hindi words in Devanagari and the English words in Latin letters, e.g. 'ठीक है sir, 20W charger ₹285 per piece में दे दूँगी।'",
+    "hinglish": ("Reply in natural spoken Hinglish the way an Indore shopkeeper talks on the phone. Write Hindi words in Devanagari "
+                 "and English words (sir, rate, piece, charger, cable, order, GST, final, ok) in Latin letters, never English words in "
+                 "Devanagari. Example: 'अरे sir, 20W charger ₹285 per piece में दे दूँगी, बोलिए कितने piece भेजूँ?'"),
 }

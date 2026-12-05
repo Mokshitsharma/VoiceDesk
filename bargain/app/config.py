@@ -46,6 +46,8 @@ class Settings:
     voice_en: str = field(default_factory=lambda: os.getenv("VOICE_EN", "en-IN-NeerjaNeural"))
     piper_bin: str = field(default_factory=lambda: os.getenv("PIPER_BIN", ""))
     piper_voice: str = field(default_factory=lambda: os.getenv("PIPER_VOICE", ""))
+    # Short "हम्म," / "Okay," clips while STT + LLM work. Off by default: they sound canned.
+    fillers_enabled: bool = field(default_factory=lambda: _bool("FILLERS_ENABLED", False))
     seed_on_boot: bool = field(default_factory=lambda: _bool("SEED_ON_BOOT", True))
     max_turns_per_call: int = field(default_factory=lambda: int(os.getenv("MAX_TURNS_PER_CALL", "60")))
     max_audio_bytes: int = field(default_factory=lambda: int(os.getenv("MAX_AUDIO_BYTES", str(2 * 1024 * 1024))))

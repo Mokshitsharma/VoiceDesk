@@ -1,10 +1,20 @@
+{% from "_icons.html" import icon %}
 {% for c in rows %}
-<tr>
-  <td><a href="/admin/customers/{{ c.id }}">{{ c.name or '(no name)' }}</a></td>
-  <td class="mono">{{ c.phone }}</td><td>{{ c.shop_name or '' }}</td><td>{{ c.city or '' }}</td>
-  <td>{{ c.preferred_language or '' }}</td><td class="num">{{ c.total_calls }}</td>
-  <td>{{ c.last_seen.strftime('%d %b %Y') }}</td>
-</tr>
+<article class="ccard">
+  <div class="top">
+    <div class="id">
+      <span class="avatar" aria-hidden="true">{{ ((c.name or c.shop_name or '?')[:1])|upper }}</span>
+      <div><h3><a href="/admin/customers/{{ c.id }}">{{ c.name or 'No name given' }}</a></h3><span>{{ c.shop_name or 'Shop not given' }}</span></div>
+    </div>
+    <a class="pencil" href="/admin/customers/{{ c.id }}" aria-label="Edit {{ c.name or 'customer' }}" title="Edit">{{ icon('pencil') }}</a>
+  </div>
+  <dl>
+    <dt>Phone</dt><dd>{{ c.phone }}</dd>
+    <dt>Area</dt><dd>{{ c.city or '-' }}</dd>
+    <dt>Calls</dt><dd>{{ c.total_calls }}, last on {{ c.last_seen.strftime('%d %b %Y') }}</dd>
+    <dt>Speaks</dt><dd>{{ {'hinglish': 'Hinglish', 'hi': 'Hindi', 'en': 'English'}.get(c.preferred_language, c.preferred_language or '-') }}</dd>
+  </dl>
+</article>
 {% else %}
-<tr><td colspan="7" class="muted">No customers match.</td></tr>
+<p class="empty">No customers match.</p>
 {% endfor %}

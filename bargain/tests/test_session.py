@@ -136,7 +136,8 @@ async def test_known_customer_accept_ends_without_questions(seeded):
     assert call.outcome == "deal" and deals[0].customer_id == call.customer_id
 
 
-async def test_speech_pipeline_fillers_audio_and_latency(seeded):
+async def test_speech_pipeline_fillers_audio_and_latency(seeded, monkeypatch):
+    monkeypatch.setattr(settings, "fillers_enabled", True)
     tts = FakeTTS()
     fake = FakeGroq(transcripts=[("type c cable 5 piece kitne ka", "hi")],
                     extractions=[ext("question", [{"name_spoken": "type c cable", "qty": 5}])],

@@ -94,3 +94,28 @@ def test_build_tts_and_piper_availability(monkeypatch):
     monkeypatch.setattr(settings, "tts_provider", "edge")
     assert build_tts().providers[0].name == "edge"
     assert PiperTTS("", "").available is False
+
+
+async def test_daily_quota_fails_fast_and_is_skipped():
+    import httpx
+
+    from app.llm import groq as g
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(429, text='{"error":{"message":"Rate limit reached ... tokens per day (TPD): Limit 200000"}}')
+    client = g.GroqClient("k", transport=httpx.MockTransport(handler), base_delay=0)
+    g._exhausted_until.clear()
+    try:
+        await client.chat_text("quota-model", [{"role": "user", "content": "hi"}])
+    except g.GroqError as exc:
+        assert "daily" in str(exc)
+    assert len(calls) == 1  # no retries on a daily quota
+    try:
+        await client.chat_text("quota-model", [{"role": "user", "content": "hi"}])
+    except g.GroqError as exc:
+        assert "skipping" in str(exc)
+    assert len(calls) == 1  # skipped without a request
+    g._exhausted_until.clear()
+    await client.aclose()

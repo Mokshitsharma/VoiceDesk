@@ -4,6 +4,13 @@ from __future__ import annotations
 import re
 
 FIRST_CLAUSE_MIN = 28
+_UNICODE_FIX = str.maketrans({"\u202f": " ", "\u00a0": " ", "\u2009": " ", "\u2007": " ", "\u2010": "-", "\u2011": "-",
+                              "\u2012": "-", "\u2013": "-", "\u2014": ", ", "\u2018": "'", "\u2019": "'"})
+
+
+def normalize_text(text: str) -> str:
+    """LLMs emit narrow no-break spaces and non-breaking hyphens ('BT\u202f5.3', 'Type\u2011C') that break matching."""
+    return (text or "").translate(_UNICODE_FIX)
 # Sentence end: punctuation followed by space/end, or glued straight onto the next sentence
 # ("रहेगा.भाई", "done.We") -- but never inside a decimal like ₹1.5.
 _SENT_END = re.compile(r"[.!?।]+(?=\s|$|[A-Zऀ-ॿ])")

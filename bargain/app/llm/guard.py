@@ -99,9 +99,11 @@ class PriceGuard:
         found = price_numbers(sentence, ctx)
         low = sentence.lower()
         allowed = set(ctx.allowed)
+        named_min: float | None = None
         for names, prices in ctx.named_prices:
-            if any(n.lower() in low for n in names if n):
+            if prices and any(n.lower() in low for n in names if n):
                 allowed |= prices
+                named_min = min(prices) if named_min is None else min(named_min, min(prices))
         for value, is_percent in found:
             if is_percent:
                 offending.append(value)  # the engine never offers % discounts; any % is invented
@@ -113,6 +115,8 @@ class PriceGuard:
                 continue
             if ctx.approved_min is None or value < ctx.approved_min - _EPS:
                 offending.append(value)
+            elif named_min is not None and value < named_min - _EPS:
+                offending.append(value)  # an invented discount on another product the sentence names
         if not offending:
             return GuardResult(sentence, False, original=sentence)
         event = {"sentence": sentence, "offending": offending, "approved_min": ctx.approved_min,

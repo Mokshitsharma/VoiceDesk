@@ -1,34 +1,77 @@
-<!doctype html>
+{% from "_icons.html" import icon %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}Admin{% endblock %} · VoiceDesk Bargain</title>
+  <script>try { const p = localStorage.getItem('bargain-palette'); if (p) document.documentElement.dataset.palette = p; } catch (e) {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/tokens.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/admin.css" />
   <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
   {% block head %}{% endblock %}
 </head>
 <body>
-  <header class="bar">
-    <a class="brand" href="/">VoiceDesk <em>Bargain</em></a>
-    {% if not hide_nav %}
-    <nav>
-      {% set section = request.url.path.split('/')[2] if request.url.path.count('/') > 1 else '' %}
-      <a href="/admin/products" class="{{ 'on' if section == 'products' }}">Products</a>
-      <a href="/admin/customers" class="{{ 'on' if section.startswith('customers') }}">Customers</a>
-      <a href="/admin/analytics" class="{{ 'on' if section == 'analytics' }}">Analytics</a>
-      <a href="/admin/calls" class="{{ 'on' if section == 'calls' }}">Calls</a>
-      <a href="/admin/sim" class="{{ 'on' if section == 'sim' }}">Red team</a>
-      <a href="/admin/vendor" class="{{ 'on' if section == 'vendor' }}">Vendor</a>
-      <form method="post" action="/admin/logout"><button class="link">Log out</button></form>
+{% if hide_nav %}
+  <main class="login-page">{% block login %}{% endblock %}</main>
+{% else %}
+{% set section = request.url.path.split('/')[2] if request.url.path.count('/') > 1 else '' %}
+<div class="shell">
+  <aside class="side" id="side">
+    <a class="brand" href="/admin"><span class="mark">{{ icon('wave') }}</span><span><b>VoiceDesk Bargain</b><small>{{ vendor_name or 'Wholesale desk' }}</small></span></a>
+    <nav class="nav" aria-label="Admin">
+      <a href="/admin" class="{{ 'on' if section == '' }}">{{ icon('home') }}Dashboard</a>
+      <a href="/admin/calls" class="{{ 'on' if section.startswith('calls') }}">{{ icon('phone') }}Orders &amp; calls</a>
+      <a href="/admin/products" class="{{ 'on' if section.startswith('products') }}">{{ icon('box') }}Products</a>
+      <a href="/admin/customers" class="{{ 'on' if section.startswith('customers') }}">{{ icon('users') }}Customers</a>
+      <a href="/admin/analytics" class="{{ 'on' if section == 'analytics' }}">{{ icon('chart') }}Bargaining stats</a>
+      <a href="/admin/sim" class="{{ 'on' if section == 'sim' }}">{{ icon('shield') }}Red team</a>
+      <a href="/admin/vendor" class="{{ 'on' if section == 'vendor' }}">{{ icon('store') }}Shop settings</a>
     </nav>
-    {% endif %}
-  </header>
-  <main class="wrap">{% block body %}{% endblock %}</main>
-  {% block scripts %}{% endblock %}
+    <div class="bottom">
+      <div class="palette">
+        <p id="palette-label">Colour palette</p>
+        <div class="swatches" role="group" aria-labelledby="palette-label">
+          <button class="swatch" data-palette="navy" style="--a:#2a4fb0;--b:#e09112" title="Navy and saffron" aria-label="Navy and saffron"></button>
+          <button class="swatch" data-palette="teal" style="--a:#00897b;--b:#7c5cd6" title="Teal and violet" aria-label="Teal and violet"></button>
+          <button class="swatch" data-palette="plum" style="--a:#7a3fc4;--b:#1d97c9" title="Plum and sky" aria-label="Plum and sky"></button>
+          <button class="swatch" data-palette="indigo" style="--a:#4f46e5;--b:#12a38a" title="Indigo and mint" aria-label="Indigo and mint"></button>
+        </div>
+      </div>
+      <a class="btn" href="/" target="_blank" rel="noopener">{{ icon('phone') }}Open call page</a>
+      <form method="post" action="/admin/logout"><button class="link">{{ icon('logout') }}Log out</button></form>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="menu-toggle" aria-controls="side" aria-expanded="false" aria-label="Menu">{{ icon('menu') }}</button>
+      <span class="where">{% block crumb %}{{ self.title() }}{% endblock %}</span>
+      <span class="who">Signed in as shop admin</span>
+    </header>
+    <main class="wrap">{% block body %}{% endblock %}</main>
+  </div>
+</div>
+{% endif %}
+<script>
+  (() => {
+    const root = document.documentElement;
+    const sync = () => document.querySelectorAll('.swatch').forEach((b) =>
+      b.setAttribute('aria-pressed', String((root.dataset.palette || 'navy') === b.dataset.palette)));
+    document.querySelectorAll('.swatch').forEach((b) => b.addEventListener('click', () => {
+      root.dataset.palette = b.dataset.palette;
+      try { localStorage.setItem('bargain-palette', b.dataset.palette); } catch (e) {}
+      sync();
+      window.dispatchEvent(new Event('palettechange'));
+    }));
+    sync();
+    const toggle = document.querySelector('.menu-toggle');
+    toggle?.addEventListener('click', () => {
+      const open = document.getElementById('side').classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+  })();
+</script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

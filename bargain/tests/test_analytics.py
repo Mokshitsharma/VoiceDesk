@@ -48,7 +48,7 @@ def test_analytics_and_call_pages(admin):  # noqa: F811
     assert "Red-team simulator" in admin.get("/admin/analytics?source=sim").text
     assert admin.get("/admin/analytics?source=bogus").status_code == 200
     calls = admin.get("/admin/calls").text
-    assert "seed" in calls
+    assert ">demo<" in calls and "Received" in calls
     import re
     cid = re.search(r'/admin/calls/([0-9a-f-]{36})', calls).group(1)
     detail = admin.get(f"/admin/calls/{cid}").text

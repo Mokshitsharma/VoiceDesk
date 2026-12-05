@@ -187,6 +187,13 @@ class Negotiator:
     def start(self) -> Decision:
         return self._emit(Decision(Action.GREET, reason="call opened"))
 
+    def reopen(self) -> None:
+        """Back from the details step to bargaining (buyer adds an item or haggles again). Asks never go up."""
+        if self.phase == "collecting":
+            self.phase = "negotiating"
+            for it in self.items.values():
+                it.accepted_price = None
+
     def finish(self, reason: str = "details collected") -> Decision:
         self.phase = "done"
         return self._emit(Decision(Action.END, approved=self._accepted(), reason=reason,

@@ -64,7 +64,7 @@ def tiers_for(selling: float, cost: float) -> list[Tier]:
     ]
 
 
-def seed(db: Session, reset: bool = False) -> bool:
+def seed(db: Session, reset: bool = False, demo_calls: bool = True) -> bool:
     """Insert demo data. Returns False when data already exists and reset is False."""
     if db.scalars(select(Vendor)).first() and not reset:
         return False
@@ -122,6 +122,9 @@ def seed(db: Session, reset: bool = False) -> bool:
                                 line_total=unit * qty, floor_at_time=effective_floor(spec, qty),
                                 created_at=when))
     db.commit()
+    from .seed_history import seed_history  # engine-generated demo calls for the dashboard
+    if demo_calls:
+        seed_history(db)
     return True
 
 

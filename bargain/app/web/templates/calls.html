@@ -1,18 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Calls{% endblock %}
+{% from "_icons.html" import icon, status %}
+{% block title %}Orders &amp; calls{% endblock %}
 {% block body %}
-<div class="head"><h1>Calls</h1>
-  <form method="get"><select name="source" onchange="this.form.submit()">{% for src in sources %}<option value="{{ src }}" {{ 'selected' if src == source }}>{{ src }}</option>{% endfor %}</select></form>
+<div class="head">
+  <div><h1>Orders and calls</h1><p class="lede">Every call Riya took, newest first. Open one to read the conversation and see each price decision.</p></div>
+  <form method="get"><label class="check">Show
+    <select name="source" onchange="this.form.submit()">{% for src in sources %}<option value="{{ src }}" {{ 'selected' if src == source }}>{{ {'live': 'Live and demo history', 'web': 'Live calls only', 'sim': 'Red-team bots', 'all': 'Everything'}.get(src, src) }}</option>{% endfor %}</select></label></form>
 </div>
+<section class="card">
 <table class="grid">
-  <thead><tr><th>Started</th><th>Source</th><th>Customer</th><th>Outcome</th><th class="num">Turns</th><th class="num">Deal</th><th class="num">Guard</th><th>Languages</th><th></th></tr></thead>
+  <thead><tr><th>When</th><th>Customer</th><th>Status</th><th class="num">Turns</th><th class="num">Order value</th><th class="num">Guard</th><th>Language</th><th><span class="sr">Open</span></th></tr></thead>
   <tbody>
   {% for row in calls %}{% set c = row.c %}
-    <tr><td>{{ c.started_at.strftime('%d %b %H:%M') }}</td><td>{{ c.source }}</td><td>{{ row.customer or 'anonymous' }}</td>
-      <td><span class="tag {{ c.outcome }}">{{ c.outcome.replace('_', ' ') }}</span></td><td class="num">{{ row.turns }}</td>
+    <tr><td>{{ c.started_at.strftime('%d %b, %H:%M') }}</td><td>{{ row.customer or 'New caller' }}{% if c.source == 'sim' %} <span class="tag">bot</span>{% elif c.source == 'seed' %} <span class="tag">demo</span>{% endif %}</td>
+      <td>{{ status(c.outcome) }}</td><td class="num">{{ row.turns }}</td>
       <td class="num">{{ row.deal_total|rupees if row.deal_total else '-' }}</td><td class="num">{{ c.guard_triggers }}</td>
-      <td>{{ (c.language_mix or {}).keys()|join(', ') }}</td><td><a href="/admin/calls/{{ c.id }}">Open</a></td></tr>
-  {% else %}<tr><td colspan="9" class="muted">No calls yet. Make one from the call page.</td></tr>{% endfor %}
+      <td>{{ (c.language_mix or {}).keys()|map('replace', 'hinglish', 'Hinglish')|map('replace', 'hi', 'Hindi')|map('replace', 'en', 'English')|join(', ') }}</td>
+      <td><a class="pencil" href="/admin/calls/{{ c.id }}" aria-label="Open call from {{ c.started_at.strftime('%d %b %H:%M') }}">{{ icon('chev') }}</a></td></tr>
+  {% else %}<tr><td colspan="8" class="muted">No calls yet. Make one from the call page.</td></tr>{% endfor %}
   </tbody>
 </table>
+</section>
 {% endblock %}
