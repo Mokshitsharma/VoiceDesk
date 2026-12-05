@@ -1,0 +1,9 @@
+.venv
+data
+sim_reports
+tests
+.pytest_cache
+.hypothesis
+.coverage
+.env
+**/__pycache__
