@@ -130,7 +130,7 @@ function addFaqRow(question = '', answer = '') {
 }
 
 function escapeAttr(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
 }
 
 function readConfigForm() {
@@ -197,8 +197,8 @@ async function loadCalls() {
     const transcriptEl = row.querySelector('.transcript');
     for (const turn of call.transcript) {
       const t = document.createElement('div');
-      t.className = `turn ${turn.speaker}`;
-      t.innerHTML = `<span class="who">${turn.speaker}</span>${escapeAttr(turn.text)}`;
+      t.className = `turn ${escapeAttr(turn.speaker)}`;
+      t.innerHTML = `<span class="who">${escapeAttr(turn.speaker)}</span>${escapeAttr(turn.text)}`;
       transcriptEl.appendChild(t);
     }
     row.querySelector('.call-head').addEventListener('click', () => transcriptEl.classList.toggle('open'));
