@@ -9,6 +9,17 @@
 
 </div>
 
+## Problem statement
+
+Small clinics, salons and shops in India miss calls when the owner is busy, and each missed call can be a lost
+booking. A human receptionist is too expensive for them, and IVR menus frustrate callers.
+
+## Solution
+
+VoiceDesk is an AI voice receptionist. A caller talks to it in the browser; it answers FAQs, books
+appointments against the business hours, and hands over to a person when the caller asks for one. Each
+business configures its own greeting, persona, hours, FAQs and escalation words in an admin panel.
+
 ## ✨ Highlights
 
 - Natural phone-style conversation; callers can interrupt mid-sentence
@@ -136,6 +147,20 @@ frontend/         landing page + "Call now" demo (vanilla JS + AudioWorklet)
                   admin.html/.js/.css — one business's config editor + transcript/booking viewer
 ```
 
+## Architecture
+
+```
+Browser mic -> WebSocket (/call/connect, binary audio + JSON) -> call pipeline
+  -> STT (Deepgram streaming) -> dialogue manager (FAQ / booking fast paths, Groq LLM)
+  -> TTS (Deepgram Aura, streaming) -> browser playback, with barge-in
+Express API + MongoDB (clients, calls, bookings) + Redis (rate limits) ; admin panel in frontend/
+```
+
+## Tech stack
+
+JavaScript, Node.js, Express, WebSocket, MongoDB, Redis, Deepgram (STT and TTS), Groq LLM.
+
+
 ## WebSocket protocol — `/call/connect`
 
 - **Connect:** `wss://host/call/connect`, then send `{type:"auth",apiKey:"vd_..."}` first; see Auth above.
@@ -224,3 +249,5 @@ this measures session overhead and the 20-call admission limit, not real provide
 ---
 
 <div align="center"><sub>Built by <a href="https://github.com/Mokshitsharma">Mokshit Sharma</a> · <a href="https://mokshitsharma27.vercel.app/">Portfolio</a> · <a href="https://www.linkedin.com/in/mokshit-sharma-75b5ab305">LinkedIn</a></sub></div>
+
+<!-- 8-layer -->
