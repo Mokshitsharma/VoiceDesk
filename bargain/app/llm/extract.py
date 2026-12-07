@@ -5,6 +5,7 @@ A rule-based extractor covers offline mode and model failures.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -247,12 +248,19 @@ async def extract(text: str, history: list[dict], groq: GroqClient | None, catal
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": f"Recent conversation (context only):\n{context}\n\nBuyer utterance to extract:\n\"\"\"{text}\"\"\""},
     ]
+    # One deadline for both models: a buyer waiting on the line is worse than a rule-based reading.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.extract_timeout_s
     for model in dict.fromkeys([settings.extract_model, settings.extract_fallback_model]):
-        if not model:
+        left = deadline - loop.time()
+        if not model or left <= 0.2:
             continue
         try:
-            raw = await groq.chat_json(model, messages)
+            raw = await asyncio.wait_for(groq.chat_json(model, messages, max_tokens=400), left)
             return _clean(raw, "llm")
+        except asyncio.TimeoutError:
+            log.warning("extraction with %s took over %.1f s", model, settings.extract_timeout_s)
+            break
         except (GroqError, KeyError, ValueError, TypeError) as exc:
             log.warning("extraction with %s failed: %s", model, exc)
     log.warning("extraction fell back to rules")

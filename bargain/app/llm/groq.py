@@ -13,7 +13,38 @@ from ..config import settings
 
 log = logging.getLogger("bargain.groq")
 BASE_URL = "https://api.groq.com/openai/v1"
-WHISPER_PROMPT = "Wholesale mobile accessories call in Hindi, English or Hinglish. भाई 50 piece का rate क्या है? Type-C cable, charger, earbuds, power bank."
+WHISPER_PROMPT = ("Wholesale mobile accessories call from Indore, in Hindi, English or Hinglish. भाई 50 piece का rate क्या है? "
+                  "₹250 में दे दो, थोड़ा कम करो, last price बोलो, ढाई सौ, साढ़े तीन सौ, final, GST bill, pack कर दो. "
+                  "Type-C cable, 20W charger, earbuds, power bank.")
+# Whisper reads at most ~224 prompt tokens; the catalog names go after the fixed lines, cut to fit.
+PROMPT_MAX_CHARS = 600
+# What Whisper says on silence, shop noise or a cough. Dropped instead of being bargained with.
+_HALLUCINATIONS = {"thank you", "thank you.", "thanks for watching", "thanks for watching!", "you", "bye", "bye.",
+                   "धन्यवाद", "धन्यवाद।", "शुक्रिया", "subscribe", "please subscribe", "like and subscribe",
+                   "subtitles by the amara.org community", "music", "[music]", "(music)", "♪"}
+
+
+def whisper_prompt(product_names: list[str] | None = None) -> str:
+    """The fixed prompt plus catalog names, so 'ty-c', 'eirbuds' or 'paavar bank' come out spelled as in the catalog."""
+    prompt = WHISPER_PROMPT
+    for name in product_names or []:
+        if len(prompt) + len(name) + 2 > PROMPT_MAX_CHARS:
+            break
+        prompt += f" {name},"
+    return prompt.rstrip(",")
+
+
+def _speech_text(body: dict) -> str:
+    """Whisper text minus segments that are probably not speech (high no_speech_prob and low confidence)."""
+    segments = body.get("segments")
+    text = (body.get("text") or "").strip()
+    if isinstance(segments, list) and segments:
+        kept = [str(seg.get("text") or "").strip() for seg in segments
+                if not (float(seg.get("no_speech_prob") or 0) > 0.6 and float(seg.get("avg_logprob") or 0) < -0.7)]
+        text = " ".join(t for t in kept if t).strip()
+    if text.lower().strip(" .!।") in {h.strip(" .!।") for h in _HALLUCINATIONS}:
+        return ""
+    return text
 
 
 class GroqError(RuntimeError):
@@ -55,8 +86,11 @@ class GroqClient:
         self.api_key = api_key if api_key is not None else settings.groq_api_key
         self.max_retries = max_retries
         self.base_delay = base_delay
+        # Calls pause 5-20 s between turns. httpx drops idle connections after 5 s by default, so every turn
+        # paid a fresh TLS handshake to Groq; keep them for a minute instead.
         self.http = httpx.AsyncClient(base_url=BASE_URL, timeout=timeout, transport=transport,
-                                      headers={"Authorization": f"Bearer {self.api_key}"})
+                                      headers={"Authorization": f"Bearer {self.api_key}"},
+                                      limits=httpx.Limits(max_keepalive_connections=10, keepalive_expiry=60.0))
 
     @property
     def enabled(self) -> bool:
@@ -75,11 +109,22 @@ class GroqClient:
                 pass
         return self.base_delay * (2 ** attempt)
 
-    async def _post(self, path: str, **kwargs) -> httpx.Response:
+    async def warm(self) -> None:
+        """Open the connection before the first caller speaks (DNS + TLS), so turn 1 is not the slow one."""
+        try:
+            await self.http.get("/models", timeout=5.0)
+        except httpx.HTTPError as exc:
+            log.info("groq warm-up failed: %s", exc)
+
+    async def _post(self, path: str, *, retries: int | None = None, max_delay: float = 30.0,
+                    timeout: float | None = None, **kwargs) -> httpx.Response:
         model = (kwargs.get("json") or {}).get("model") or (kwargs.get("data") or {}).get("model")
         _check_quota(model)
         last: Exception | None = None
-        for attempt in range(self.max_retries + 1):
+        retries = self.max_retries if retries is None else retries
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        for attempt in range(retries + 1):
             resp = None
             try:
                 resp = await self.http.post(path, **kwargs)
@@ -94,8 +139,8 @@ class GroqClient:
                 raise GroqError(f"{exc.response.status_code}: {exc.response.text[:200]}") from exc
             except httpx.TransportError as exc:
                 last = exc
-            if attempt < self.max_retries:
-                delay = self._delay(resp, attempt)
+            if attempt < retries:
+                delay = min(self._delay(resp, attempt), max_delay)
                 log.warning("groq %s retry %d in %.1fs (%s)", path, attempt + 1, delay, last)
                 await asyncio.sleep(delay)
         raise GroqError(f"gave up after retries: {last}")
@@ -150,12 +195,22 @@ class GroqClient:
                         yield delta
                 return
 
-    async def transcribe(self, wav: bytes, model: str | None = None) -> tuple[str, str | None]:
-        resp = await self._post(
-            "/audio/transcriptions",
-            files={"file": ("speech.wav", wav, "audio/wav")},
-            data={"model": model or settings.stt_model, "response_format": "verbose_json", "temperature": "0",
-                  "prompt": WHISPER_PROMPT},
-        )
-        body = resp.json()
-        return (body.get("text") or "").strip(), body.get("language")
+    async def transcribe(self, wav: bytes, model: str | None = None, prompt: str | None = None) -> tuple[str, str | None]:
+        """Live-call STT: one quick retry, then the fallback model (its own free quota), never a 30 s backoff."""
+        models = [model] if model else list(dict.fromkeys(m for m in (settings.stt_model, settings.stt_fallback_model) if m))
+        last: Exception | None = None
+        for name in models:
+            try:
+                resp = await self._post(
+                    "/audio/transcriptions", retries=1, max_delay=0.4, timeout=8.0,
+                    files={"file": ("speech.wav", wav, "audio/wav")},
+                    data={"model": name, "response_format": "verbose_json", "temperature": "0",
+                          "prompt": prompt or WHISPER_PROMPT},
+                )
+            except (GroqError, httpx.HTTPError) as exc:
+                log.warning("stt with %s failed: %s", name, exc)
+                last = exc
+                continue
+            body = resp.json()
+            return _speech_text(body), body.get("language")
+        raise GroqError(f"all STT models failed: {last}")

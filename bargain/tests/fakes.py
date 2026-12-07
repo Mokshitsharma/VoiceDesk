@@ -31,7 +31,7 @@ class FakeGroq:
     async def aclose(self):
         return None
 
-    async def transcribe(self, wav, model=None):
+    async def transcribe(self, wav, model=None, prompt=None):
         return self.transcripts.pop(0) if self.transcripts else ("", None)
 
 

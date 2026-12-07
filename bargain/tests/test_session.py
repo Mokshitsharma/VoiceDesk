@@ -164,7 +164,7 @@ async def test_audio_without_groq_reports_error(seeded):
 
 async def test_stt_failure_reports_error(seeded):
     class Broken(FakeGroq):
-        async def transcribe(self, wav, model=None):
+        async def transcribe(self, wav, model=None, prompt=None):
             raise GroqError("down")
     s, rec = make(groq=Broken())
     await s.open()

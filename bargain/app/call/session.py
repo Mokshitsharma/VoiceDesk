@@ -24,7 +24,7 @@ from ..llm.chunker import SentenceChunker, normalize_text
 from ..llm.human import human_reply, split_opener
 from ..llm.lang import latinize_english
 from ..llm.extract import _TRUST, Catalog, Extraction, extract, fix_qty_as_offer, to_turn_input
-from ..llm.groq import GroqClient, GroqError
+from ..llm.groq import GroqClient, GroqError, whisper_prompt
 from ..llm.guard import GuardContext, GuardResult, PriceGuard
 from ..llm.lang import detect_language
 from ..llm.reply import build_messages, catalog_lines, directive, system_prompt
@@ -122,6 +122,7 @@ class CallSession:
                 self.lang = customer.preferred_language or self.lang
             self.flow = CaptureFlow.for_customer(customer, self.typed_phone)
         self.catalog = Catalog(catalog)
+        self.stt_prompt = whisper_prompt([spec.name for spec in catalog.values()])
         self.negotiator = Negotiator(catalog, last)
         self.system = system_prompt(self.vendor, catalog_lines(self.negotiator))
         await self.emit({"type": "ready", "call_id": self.id, "agent_name": self.vendor["agent_name"],
@@ -159,7 +160,7 @@ class CallSession:
             await self.emit({"type": "error", "message": "Speech-to-text needs GROQ_API_KEY. Use the text box."})
             return None
         try:
-            text, whisper_lang = await self.groq.transcribe(wav)
+            text, whisper_lang = await self.groq.transcribe(wav, prompt=getattr(self, "stt_prompt", None))
         except (GroqError, httpx.HTTPError) as exc:
             log.warning("stt failed: %s", exc)
             await self.emit({"type": "error", "message": "Sorry, I could not hear that. Please repeat."})

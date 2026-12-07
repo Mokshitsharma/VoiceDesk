@@ -98,7 +98,13 @@ def find_numbers(text: str) -> list[NumberHit]:
             if current is not None or total:
                 flush()
             start = m.start() if start < 0 else start
-            current, end = value + frac if frac else value, m.end()
+            if frac and value >= 100 and value % 100 == 0:
+                # Whisper writes "साढ़े तीन सौ" as "साढ़े 300": the fraction is of the leading hundred or thousand.
+                unit = 1000.0 if value >= 1000 and value % 1000 == 0 else 100.0
+                value += frac * unit
+            elif frac:
+                value += frac
+            current, end = value, m.end()
             frac = 0.0
             continue
         if low in _FRAC_ADD:

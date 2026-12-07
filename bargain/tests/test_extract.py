@@ -142,7 +142,7 @@ async def test_groq_stream_and_transcribe():
 
     def handler(request):
         if request.url.path.endswith("/audio/transcriptions"):
-            assert b"whisper-large-v3-turbo" in request.content
+            assert b"whisper-large-v3" in request.content
             return httpx.Response(200, json={"text": " bhai rate? ", "language": "hindi"})
         return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
     client = _client(handler)

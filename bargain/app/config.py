@@ -35,7 +35,12 @@ class Settings:
     groq_api_key: str = field(default_factory=lambda: os.getenv("GROQ_API_KEY", ""))
     admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
     session_secret: str = field(default_factory=lambda: os.getenv("SESSION_SECRET", ""))
-    stt_model: str = field(default_factory=lambda: os.getenv("STT_MODEL", "whisper-large-v3-turbo"))
+    stt_model: str = field(default_factory=lambda: os.getenv("STT_MODEL", "whisper-large-v3"))
+    # large-v3 is primary: in tests turbo heard "ढाई सौ में" as "भाई 100 में" and "सौ पीस" as 150. Turbo is the fallback
+    # when large-v3 is rate-limited (separate free-tier quota).
+    stt_fallback_model: str = field(default_factory=lambda: os.getenv("STT_FALLBACK_MODEL", "whisper-large-v3-turbo"))
+    # Longest wait for the extraction model before the rule-based reading is used instead.
+    extract_timeout_s: float = field(default_factory=lambda: float(os.getenv("EXTRACT_TIMEOUT_S", "1.8")))
     # The spec named llama-3.1-8b-instant / llama-3.3-70b-versatile; Groq no longer serves them (404
     # model_not_found, checked 2026-12-05), so the defaults are the gpt-oss models it does serve.
     extract_model: str = field(default_factory=lambda: os.getenv("EXTRACT_MODEL", "openai/gpt-oss-20b"))

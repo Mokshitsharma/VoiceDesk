@@ -242,6 +242,11 @@
       onnxWASMBasePath: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/',
       positiveSpeechThreshold: 0.6,
       negativeSpeechThreshold: 0.4,
+      // Library defaults wait 1400 ms of silence before ending a turn, which added 1.4 s to every reply.
+      // 600 ms still lets a buyer pause mid-number ("do sau... pachaas").
+      redemptionMs: 600,
+      preSpeechPadMs: 300, // less audio to upload and transcribe
+      minSpeechMs: 250,    // short Indian replies ("haan", "ok ji") still count as speech
       onSpeechStart: () => { els.listening.hidden = false; },
       onSpeechRealStart: () => { bargeIn(); },
       onVADMisfire: () => { els.listening.hidden = true; },

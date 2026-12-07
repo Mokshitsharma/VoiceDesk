@@ -40,6 +40,8 @@ async def lifespan(app: FastAPI):
     from .llm.human import OPENERS
 
     async def warm_all() -> None:
+        if app.state.groq:
+            await app.state.groq.warm()  # TLS to Groq before the first caller speaks
         await app.state.tts.warm(OPENERS["hi"], "hinglish")  # Riya's line openers play from memory
         await app.state.tts.warm(OPENERS["en"], "en")
         if settings.fillers_enabled:
