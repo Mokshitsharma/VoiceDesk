@@ -84,6 +84,10 @@ def compute(db: Session, sources: tuple[str, ...] = ("web", "seed")) -> dict:
     def pct(n: int, d: int) -> float | None:
         return round(100 * n / d, 1) if d else None
 
+    ratings = [c.rating for c in calls if c.rating]
+    solved_answers = [c.solved for c in calls if c.solved is not None]
+    solved_yes = sum(1 for v in solved_answers if v)
+
     tier_order = sorted(tiers, key=lambda label: int(label.split("-")[0].rstrip("+")) if label[0].isdigit() else 9999)
     return {
         "calls": len(calls),
@@ -104,4 +108,11 @@ def compute(db: Session, sources: tuple[str, ...] = ("web", "seed")) -> dict:
         "first_audio_p50": percentile(first_audio, 50),
         "first_audio_p90": percentile(first_audio, 90),
         "latency_samples": len(first_audio),
+        "rated": len(ratings),
+        "rated_share": pct(len(ratings), len(calls)),
+        "avg_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
+        "rating_dist": {str(n): ratings.count(n) for n in range(1, 6)},
+        "solved": solved_yes,
+        "unsolved": len(solved_answers) - solved_yes,
+        "solved_rate": pct(solved_yes, len(solved_answers)),
     }

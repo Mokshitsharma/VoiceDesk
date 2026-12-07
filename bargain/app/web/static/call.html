@@ -64,6 +64,25 @@
           </div>
         </form>
         <p class="tip">Wear headphones. If you speak while Riya talks, she stops and listens.</p>
+        <form class="rate" id="rateCard" hidden onsubmit="return false" aria-labelledby="rateTitle">
+          <h2 id="rateTitle">How was this call?</h2>
+          <p class="note">Score from 1 (bad) to 5 (great)</p>
+          <div class="score" role="radiogroup" aria-label="Score from 1 to 5">
+            <button type="button" role="radio" aria-checked="false" data-score="1">1</button>
+            <button type="button" role="radio" aria-checked="false" data-score="2">2</button>
+            <button type="button" role="radio" aria-checked="false" data-score="3">3</button>
+            <button type="button" role="radio" aria-checked="false" data-score="4">4</button>
+            <button type="button" role="radio" aria-checked="false" data-score="5">5</button>
+          </div>
+          <p class="note">Was your query solved?</p>
+          <div class="solved" role="radiogroup" aria-label="Was your query solved?">
+            <button type="button" role="radio" aria-checked="false" data-solved="true">Yes</button>
+            <button type="button" role="radio" aria-checked="false" data-solved="false">No</button>
+          </div>
+          <input id="rateComment" maxlength="300" placeholder="Anything to add? (optional)" aria-label="Comment" />
+          <button type="submit" id="rateSend" class="primary" disabled>Send score</button>
+          <p class="note" id="rateMsg" aria-live="polite"></p>
+        </form>
       </section>
 
       <!-- the conversation -->

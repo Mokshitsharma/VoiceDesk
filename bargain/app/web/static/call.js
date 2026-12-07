@@ -14,7 +14,10 @@
     decision: $('decision'), latStt: $('latStt'), latDecide: $('latDecide'), latLlm: $('latLlm'),
     latAudio: $('latAudio'), guardCount: $('guardCount'), player: $('player'),
     ring: $('ring'), timer: $('timer'), logWrap: $('logWrap'),
+    rateCard: $('rateCard'), rateSend: $('rateSend'), rateComment: $('rateComment'), rateMsg: $('rateMsg'),
   };
+  let callId = null;
+  const rating = { score: null, solved: null, sent: false };
   const LANG = { hinglish: 'Hinglish', hi: 'Hindi', en: 'English' };
   const STATUS = { live: 'On call', idle: 'Ready to call', connecting: 'Connecting', error: 'Connection lost' };
   const MOVES = {
@@ -194,6 +197,7 @@
     const msg = JSON.parse(ev.data);
     switch (msg.type) {
       case 'ready':
+        callId = msg.call_id;
         setStatus('live', 'live');
         startTimer();
         if (msg.customer) renderState({ customer: msg.customer, snapshot: {} });
@@ -262,6 +266,8 @@
 
   async function startCall() {
     els.call.disabled = true;
+    els.rateCard.hidden = true;
+    callId = null;
     setStatus('connecting');
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws/call`);
@@ -297,6 +303,7 @@
     els.sayBtn.disabled = true;
     stopTimer();
     setStatus('idle', 'idle');
+    if (callId && rating.callId !== callId) showRating(); // hangUp can run twice: keep the choices made
   }
 
   document.querySelectorAll('.try button').forEach((b) => b.addEventListener('click', () => {
@@ -305,6 +312,51 @@
     els.sayInput.focus();
   }));
   els.call.addEventListener('click', startCall);
+  // ---------- end-of-call score (1-5 + solved?) ----------
+  function showRating() {
+    rating.callId = callId;
+    rating.score = rating.solved = null;
+    rating.sent = false;
+    els.rateCard.querySelectorAll('[aria-checked]').forEach((b) => b.setAttribute('aria-checked', 'false'));
+    els.rateComment.value = '';
+    els.rateMsg.textContent = '';
+    els.rateSend.disabled = true;
+    els.rateSend.hidden = false;
+    els.rateCard.hidden = false;
+  }
+  function pick(group, attr, btn) {
+    group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+    return btn.dataset[attr];
+  }
+  els.rateCard.querySelector('.score').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-score]');
+    if (!btn || rating.sent) return;
+    rating.score = Number(pick(e.currentTarget, 'score', btn));
+    els.rateSend.disabled = false;
+  });
+  els.rateCard.querySelector('.solved').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-solved]');
+    if (!btn || rating.sent) return;
+    rating.solved = pick(e.currentTarget, 'solved', btn) === 'true';
+  });
+  els.rateCard.addEventListener('submit', async () => {
+    if (!callId || !rating.score || rating.sent) return;
+    els.rateSend.disabled = true;
+    try {
+      const res = await fetch(`/api/calls/${encodeURIComponent(callId)}/rating`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ score: rating.score, solved: rating.solved, comment: els.rateComment.value.trim() }),
+      });
+      if (!res.ok && res.status !== 409) throw new Error(String(res.status));
+      rating.sent = true;
+      els.rateSend.hidden = true;
+      els.rateMsg.textContent = 'Thank you! Your score is saved.';
+    } catch (err) {
+      els.rateSend.disabled = false;
+      els.rateMsg.textContent = 'Could not save the score. Please try again.';
+    }
+  });
+
   els.hang.addEventListener('click', hangUp);
   els.sayForm.addEventListener('submit', (e) => {
     e.preventDefault();

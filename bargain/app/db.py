@@ -34,9 +34,23 @@ def init_engine(url: str) -> Engine:
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     SessionLocal.configure(bind=engine)
     _engine = engine
     return engine
+
+
+# Columns added after the first release. create_all() never alters an existing table, so add them here.
+_NEW_COLUMNS = {"call": {"rating": "INTEGER", "solved": "BOOLEAN", "feedback": "VARCHAR(300)", "rated_at": "DATETIME"}}
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    with engine.begin() as conn:
+        for table, columns in _NEW_COLUMNS.items():
+            have = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            for name, sql_type in columns.items():
+                if name not in have:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
 
 def get_session() -> Session:

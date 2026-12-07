@@ -19,7 +19,9 @@
 <div class="head"><h1>Call {{ call.id[:8] }}</h1><a href="/admin/calls">All calls</a></div>
 <p class="muted">{{ call.started_at.strftime('%d %b %Y %H:%M') }} · {{ call.source }} · <span class="tag {{ call.outcome }}">{{ call.outcome.replace('_', ' ') }}</span>
   · {% if customer %}<a href="/admin/customers/{{ customer.id }}">{{ customer.name or customer.phone }}</a>{% else %}anonymous{% endif %}
-  · guard triggers {{ call.guard_triggers }}</p>
+  · guard triggers {{ call.guard_triggers }}
+  · caller score {{ call.rating ~ '/5' if call.rating else 'not rated' }}{% if call.solved is not none %} · {{ 'solved' if call.solved else 'not solved' }}{% endif %}</p>
+{% if call.feedback %}<p class="muted">Caller said: “{{ call.feedback }}”</p>{% endif %}
 <div class="card"><div class="card-head"><h2>Call recording</h2>{% if recordings %}<button type="button" class="btn primary" id="playAll">Play whole call</button>{% endif %}</div>
   {% if recordings %}
   <div class="recs">{% for r in recordings %}

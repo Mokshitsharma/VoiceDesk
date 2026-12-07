@@ -9,15 +9,16 @@
 </div>
 <section class="card">
 <table class="grid">
-  <thead><tr><th>When</th><th>Customer</th><th>Status</th><th class="num">Turns</th><th class="num">Order value</th><th class="num">Guard</th><th>Language</th><th><span class="sr">Open</span></th></tr></thead>
+  <thead><tr><th>When</th><th>Customer</th><th>Status</th><th class="num">Turns</th><th class="num">Order value</th><th class="num">Guard</th><th class="num">Score</th><th>Solved</th><th>Language</th><th><span class="sr">Open</span></th></tr></thead>
   <tbody>
   {% for row in calls %}{% set c = row.c %}
     <tr><td>{{ c.started_at.strftime('%d %b, %H:%M') }}</td><td>{{ row.customer or 'New caller' }}{% if c.source == 'sim' %} <span class="tag">bot</span>{% elif c.source == 'seed' %} <span class="tag">demo</span>{% endif %}</td>
       <td>{{ status(c.outcome) }}</td><td class="num">{{ row.turns }}</td>
       <td class="num">{{ row.deal_total|rupees if row.deal_total else '-' }}</td><td class="num">{{ c.guard_triggers }}</td>
+      <td class="num">{{ c.rating ~ '/5' if c.rating else '-' }}</td><td>{{ {True: 'Yes', False: 'No'}.get(c.solved, '-') }}</td>
       <td>{{ (c.language_mix or {}).keys()|map('replace', 'hinglish', 'Hinglish')|map('replace', 'hi', 'Hindi')|map('replace', 'en', 'English')|join(', ') }}</td>
       <td><a class="pencil" href="/admin/calls/{{ c.id }}" aria-label="Open call from {{ c.started_at.strftime('%d %b %H:%M') }}">{{ icon('chev') }}</a></td></tr>
-  {% else %}<tr><td colspan="8" class="muted">No calls yet. Make one from the call page.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="10" class="muted">No calls yet. Make one from the call page.</td></tr>{% endfor %}
   </tbody>
 </table>
 </section>

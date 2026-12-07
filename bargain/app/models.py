@@ -85,6 +85,11 @@ class Call(Base):
     latency: Mapped[list] = mapped_column(JSON, default=list)
     guard_triggers: Mapped[int] = mapped_column(Integer, default=0)
     source: Mapped[str] = mapped_column(String(12), default="web")  # web | sim | seed
+    # Caller's end-of-call feedback: a 1-5 score and whether their query was solved (both optional).
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    solved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    feedback: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    rated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class DealItem(Base):

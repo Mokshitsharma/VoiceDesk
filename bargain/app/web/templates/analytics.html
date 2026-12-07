@@ -17,10 +17,12 @@
   <div class="kpi"><div class="label">Price-guard triggers</div><div class="value">{{ s.guard_triggers }}</div><div class="sub">sentences replaced before TTS</div></div>
   <div class="kpi"><div class="label">Returning / new callers</div><div class="value">{{ s.returning }} / {{ s.new }}</div></div>
   <div class="kpi"><div class="label">First audio p50 / p90</div><div class="value">{{ s.first_audio_p50|int if s.first_audio_p50 is not none else '-' }} / {{ s.first_audio_p90|int if s.first_audio_p90 is not none else '-' }}</div><div class="sub">ms from end of speech, {{ s.latency_samples }} turns</div></div>
+  <div class="kpi"><div class="label">Caller score</div><div class="value">{{ s.avg_rating if s.avg_rating is not none else '-' }}<small> / 5</small></div><div class="sub">{{ s.rated }} rated calls ({{ pct(s.rated_share) }} of calls)</div></div>
+  <div class="kpi"><div class="label">Queries solved</div><div class="value">{{ pct(s.solved_rate) }}</div><div class="sub">{{ s.solved }} solved, {{ s.unsolved }} not solved</div></div>
 </section>
 
 <section class="charts">
-  {% for key, title, data in [('outcomes', 'Call outcomes', s.outcomes), ('tiers', 'Deals by bulk tier', s.tier_mix), ('objections', 'Objection types', s.objections), ('langs', 'Language mix (turns)', s.languages)] %}
+  {% for key, title, data in [('outcomes', 'Call outcomes', s.outcomes), ('ratings', 'Caller scores (1-5)', s.rating_dist), ('tiers', 'Deals by bulk tier', s.tier_mix), ('objections', 'Objection types', s.objections), ('langs', 'Language mix (turns)', s.languages)] %}
   <figure class="card">
     <h2>{{ title }}</h2>
     {% if data and data.values()|sum > 0 %}
@@ -30,7 +32,7 @@
   </figure>
   {% endfor %}
 </section>
-<script id="chart-data" type="application/json">{{ {'outcomes': s.outcomes, 'tiers': s.tier_mix, 'objections': s.objections, 'langs': s.languages}|tojson }}</script>
+<script id="chart-data" type="application/json">{{ {'outcomes': s.outcomes, 'ratings': s.rating_dist, 'tiers': s.tier_mix, 'objections': s.objections, 'langs': s.languages}|tojson }}</script>
 {% endblock %}
 {% block scripts %}
 <script>

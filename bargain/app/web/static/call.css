@@ -31,6 +31,15 @@
 .opt { color: var(--text-3); font-weight: 400; }
 .note, .tip { font-size: 12.5px; color: var(--text-3); margin: 0; }
 .tip { margin-top: 14px; }
+/* end-of-call score */
+.rate { display: grid; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); text-align: left; }
+.rate h2 { font-size: 17px; margin: 0; }
+.rate .score { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.rate .solved { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rate .score button, .rate .solved button { min-height: 40px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); font: 600 15px var(--sans); color: var(--text-2); }
+.rate button[aria-checked="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.rate input { width: 100%; }
+.rate .primary:disabled { opacity: .55; }
 .call-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
 .call-btn, .hang-btn { justify-content: center; padding: 12px; border-radius: 14px; font-weight: 600; font-size: 15px; }
 .call-btn { background: var(--brand); border-color: var(--brand); color: #fff; }

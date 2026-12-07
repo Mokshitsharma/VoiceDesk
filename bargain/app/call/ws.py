@@ -5,6 +5,7 @@ Protocol (same shape as VoiceDesk's /call/connect: JSON control messages + binar
   client -> binary WAV (16 kHz mono, one utterance from Silero VAD)
   client -> {"type":"text","text":...} | {"type":"barge_in"} | {"type":"vendor_view","on":bool} | {"type":"hangup"}
   server -> ready | user_text | agent_text | state | latency | error | end | stop_audio
+  after the call: POST /api/calls/{call_id}/rating {"score":1-5,"solved":bool|null,"comment"?}
   server -> {"type":"audio","mime":...,"turn":n} immediately followed by one binary MP3/WAV message
 """
 from __future__ import annotations
@@ -15,9 +16,13 @@ import json
 import logging
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from datetime import timedelta
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 
 from ..config import settings
+from ..db import get_session
+from ..models import Call, utcnow
 from .session import CallSession
 
 log = logging.getLogger("bargain.ws")
@@ -33,6 +38,39 @@ def origin_ok(ws: WebSocket) -> bool:
     if not origin:
         return True  # non-browser clients (tests, CLI)
     return urlparse(origin).netloc == ws.headers.get("host")
+
+
+RATING_WINDOW = timedelta(hours=24)
+
+
+@router.post("/api/calls/{call_id}/rating")
+async def rate_call(call_id: str, request: Request) -> dict:
+    """The caller's 1-5 score at the end of a call. Once per call, within a day, web calls only.
+    The call id is a random UUID that only the caller's page received."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "JSON body required") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON object required")
+    score = body.get("score")
+    if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 5:
+        raise HTTPException(422, "score must be a whole number from 1 to 5")
+    solved = body.get("solved")
+    if solved is not None and not isinstance(solved, bool):
+        raise HTTPException(422, "solved must be true, false or null")
+    comment = str(body.get("comment") or "").strip()[:300] or None
+    with get_session() as db:
+        call = db.get(Call, call_id[:36])
+        if call is None or call.source != "web":
+            raise HTTPException(404, "call not found")
+        if call.rating is not None:
+            raise HTTPException(409, "this call is already rated")
+        if utcnow() - call.started_at > RATING_WINDOW:
+            raise HTTPException(410, "rating window closed")
+        call.rating, call.solved, call.feedback, call.rated_at = score, solved, comment, utcnow()
+        db.commit()
+    return {"ok": True}
 
 
 @router.websocket("/ws/call")
