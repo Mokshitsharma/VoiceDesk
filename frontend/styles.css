@@ -222,3 +222,14 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 }
 .entry.info { color: var(--paper-faint); font-size: 12.5px; }
 .entry.info .dot { display: none; }
+
+/* Bargaining demo additions */
+.banner-limit { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--caution-dim); border-radius: var(--radius-sm); color: var(--caution); font-size: 13px; line-height: 1.5; }
+.banner-limit a { color: var(--wire); }
+.own-key { margin: 4px 0 8px; font-size: 13px; color: var(--paper-faint); }
+.own-key summary { cursor: pointer; margin-bottom: 8px; }
+.deal-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 4px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.deal-product { font-weight: 600; }
+.deal-price { font-size: 18px; color: var(--signal, var(--wire)); }
+.deal-action { margin-left: auto; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--paper-faint); }
+.deal-card.accept .deal-action { color: var(--ok, var(--wire)); }

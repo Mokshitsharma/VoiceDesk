@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VoiceDesk — call console</title>
+    <title>VoiceDesk — bargaining voice agent demo</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -30,29 +30,33 @@
 
       <main class="console">
         <section class="desk">
-          <h1>Somebody's always<br />at the desk.</h1>
+          <h1>Bargain with<br />the wholesaler.</h1>
           <p class="desk-copy">
-            This is a live call through VoiceDesk's voice pipeline — your speech goes out over
-            the wire, gets a reply, and comes back through your speakers in under two seconds.
+            Call a demo Indore wholesaler and haggle over rice, atta, oil, sugar or dal in Hindi, English or
+            Hinglish. A fixed pricing engine sets every price and never goes below the floor. The AI only says it.
           </p>
+          <p class="field-note" id="demoInfo">Checking the demo line…</p>
+          <p class="banner-limit" id="limitBanner" hidden></p>
 
           <form class="control-stack" onsubmit="return false">
             <label class="field">
-              API key
-              <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_..." />
-            </label>
-            <p class="field-note">
-              Identifies which business this call belongs to — get one with
-              <code>npm run seed:client</code> in <code>backend/</code>.
-            </p>
-
-            <label class="field">
               Mode
               <select id="modeSel">
-                <option value="echo">Echo test — hear your own voice come back</option>
-                <option value="agent">Live agent — the AI receptionist answers</option>
+                <option value="agent">Live agent: bargain by voice</option>
+                <option value="echo">Echo test: hear your own voice come back</option>
               </select>
             </label>
+
+            <details class="own-key">
+              <summary>Use your own business's API key instead</summary>
+              <label class="field">
+                API key
+                <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_..." />
+              </label>
+              <p class="field-note">
+                Leave empty to call the public demo. Keys come from <code>npm run seed:client</code> in <code>backend/</code>.
+              </p>
+            </details>
 
             <div class="controls">
               <button id="callBtn" type="button" class="primary" disabled>Call now</button>
@@ -60,7 +64,7 @@
             </div>
           </form>
 
-          <p class="hint">Use headphones — echo mode plays your mic straight back and will feed back through speakers.</p>
+          <p class="hint">Try: "Chawal ka rate kya hai, 20 bori chahiye", then offer less. Use headphones.</p>
         </section>
 
         <section class="line">
@@ -71,6 +75,13 @@
               <span class="chip mono" id="metaId"></span>
             </span>
             <span id="speaking" class="pill signal" hidden>agent speaking</span>
+            <span id="timer" class="chip mono" hidden></span>
+          </div>
+
+          <div class="deal-card" id="dealCard" hidden>
+            <span class="deal-product" id="dealProduct"></span>
+            <span class="deal-price mono" id="dealPrice"></span>
+            <span class="deal-action" id="dealAction"></span>
           </div>
 
           <div class="waveform" id="waveform" aria-hidden="true"></div>

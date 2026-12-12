@@ -1,36 +1,41 @@
 const API = '/api/clients';
-const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const KEY_STORAGE = 'voicedesk_client_api_key';
 
 let apiKey = localStorage.getItem(KEY_STORAGE) || '';
 
+const $ = (id) => document.getElementById(id);
 const els = {
-  dbWarning: document.getElementById('dbWarning'),
-  authGate: document.getElementById('authGate'),
-  authForm: document.getElementById('authForm'),
-  authToken: document.getElementById('authToken'),
-  authError: document.getElementById('authError'),
-  mainArea: document.getElementById('mainArea'),
-  bizName: document.getElementById('bizName'),
-  bizIndustry: document.getElementById('bizIndustry'),
-  signOutBtn: document.getElementById('signOutBtn'),
-  clientArea: document.getElementById('clientArea'),
+  dbWarning: $('dbWarning'),
+  authGate: $('authGate'),
+  authForm: $('authForm'),
+  authToken: $('authToken'),
+  authError: $('authError'),
+  mainArea: $('mainArea'),
+  bizName: $('bizName'),
+  bizIndustry: $('bizIndustry'),
+  signOutBtn: $('signOutBtn'),
   tabs: document.querySelectorAll('.tab'),
-  configForm: document.getElementById('configForm'),
-  cfgGreeting: document.getElementById('cfgGreeting'),
-  cfgPersona: document.getElementById('cfgPersona'),
-  cfgLanguage: document.getElementById('cfgLanguage'),
-  cfgOpen: document.getElementById('cfgOpen'),
-  cfgClose: document.getElementById('cfgClose'),
-  cfgSlotMin: document.getElementById('cfgSlotMin'),
-  cfgDays: document.getElementById('cfgDays'),
-  cfgEscalation: document.getElementById('cfgEscalation'),
-  addFaqBtn: document.getElementById('addFaqBtn'),
-  faqList: document.getElementById('faqList'),
-  saveStatus: document.getElementById('saveStatus'),
-  callsList: document.getElementById('callsList'),
-  bookingsBody: document.getElementById('bookingsBody'),
-  bookingsEmpty: document.getElementById('bookingsEmpty'),
+  productsForm: $('productsForm'),
+  productsBody: $('productsBody'),
+  addProductBtn: $('addProductBtn'),
+  productsStatus: $('productsStatus'),
+  configForm: $('configForm'),
+  cfgMaxRounds: $('cfgMaxRounds'),
+  cfgStyle: $('cfgStyle'),
+  cfgOpening: $('cfgOpening'),
+  cfgFinal: $('cfgFinal'),
+  cfgGreeting: $('cfgGreeting'),
+  cfgPersona: $('cfgPersona'),
+  cfgLanguage: $('cfgLanguage'),
+  cfgEscalation: $('cfgEscalation'),
+  addFaqBtn: $('addFaqBtn'),
+  faqList: $('faqList'),
+  saveStatus: $('saveStatus'),
+  dealsBody: $('dealsBody'),
+  dealsEmpty: $('dealsEmpty'),
+  customersBody: $('customersBody'),
+  customersEmpty: $('customersEmpty'),
+  callsList: $('callsList'),
 };
 
 /* ---------- fetch helpers ---------- */
@@ -51,6 +56,18 @@ async function api(path, opts) {
   return res.status === 204 ? null : res.json();
 }
 
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
+}
+const rupees = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN')}`);
+
+function flash(el, msg, isErr) {
+  el.textContent = msg;
+  el.classList.toggle('err', isErr);
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), isErr ? 5000 : 2200);
+}
+
 /* ---------- API key gate ---------- */
 
 function showAuthGate(withError) {
@@ -67,12 +84,12 @@ async function unlock() {
   try {
     const client = await api('/me');
     els.bizName.textContent = client.businessName;
-    els.bizIndustry.textContent = client.industry ? client.industry : '';
-    populateConfigForm(client.config || {});
-    await Promise.all([loadCalls(), loadBookings()]);
+    els.bizIndustry.textContent = [client.industry, client.isPublicDemo ? 'public demo business' : ''].filter(Boolean).join(' · ');
+    populateProducts(client.config?.products || []);
+    populateConfig(client.config || {});
+    await Promise.all([loadDeals(), loadCustomers(), loadCalls()]);
   } catch (err) {
-    // api() already re-shows the gate on 401; anything else, surface it there
-    if (els.authGate.hidden) flashSaveStatus(err.message, true);
+    if (els.authGate.hidden) flash(els.saveStatus, err.message, true);
   }
 }
 
@@ -89,30 +106,86 @@ els.signOutBtn.addEventListener('click', () => {
   showAuthGate(false);
 });
 
-/* ---------- config form ---------- */
+/* ---------- products ---------- */
 
-function populateConfigForm(cfg) {
+const tiersToText = (tiers) => (tiers || []).map((t) => `${t.minQty}@${t.pricePerUnit}`).join(', ');
+function textToTiers(text) {
+  return String(text)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      const [q, p] = s.split('@').map((x) => Number(x.trim()));
+      return { minQty: q, pricePerUnit: p };
+    });
+}
+
+function addProductRow(p = {}) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><input class="sku" data-k="sku" required value="${esc(p.sku)}" /></td>
+    <td><input data-k="name" required value="${esc(p.name)}" /></td>
+    <td><input data-k="aliases" value="${esc((p.aliases || []).join(', '))}" placeholder="chawal, चावल" /></td>
+    <td><input class="num" data-k="unit" required value="${esc(p.unit)}" placeholder="bori" /></td>
+    <td><input class="num" data-k="mrp" type="number" min="0" step="0.5" value="${esc(p.mrp ?? '')}" /></td>
+    <td><input class="num" data-k="sellingPrice" type="number" min="0" step="0.5" required value="${esc(p.sellingPrice ?? '')}" /></td>
+    <td><input class="num" data-k="costPrice" type="number" min="0" step="0.5" required value="${esc(p.costPrice ?? '')}" /></td>
+    <td><input class="num" data-k="floorPrice" type="number" min="0" step="0.5" required value="${esc(p.floorPrice ?? '')}" /></td>
+    <td><input class="tiers" data-k="bulkTiers" value="${esc(tiersToText(p.bulkTiers))}" placeholder="10@2300" /></td>
+    <td><button type="button" class="danger-ghost">Delete</button></td>
+  `;
+  tr.querySelector('button').addEventListener('click', () => tr.remove());
+  els.productsBody.appendChild(tr);
+  return tr;
+}
+
+function populateProducts(products) {
+  els.productsBody.innerHTML = '';
+  for (const p of products) addProductRow(p);
+}
+
+function readProducts() {
+  return [...els.productsBody.querySelectorAll('tr')].map((tr) => {
+    const v = (k) => tr.querySelector(`[data-k="${k}"]`).value.trim();
+    const n = (k) => (v(k) === '' ? undefined : Number(v(k)));
+    return {
+      sku: v('sku'),
+      name: v('name'),
+      aliases: v('aliases').split(',').map((s) => s.trim()).filter(Boolean),
+      unit: v('unit'),
+      mrp: n('mrp') ?? 0,
+      sellingPrice: n('sellingPrice'),
+      costPrice: n('costPrice'),
+      floorPrice: n('floorPrice'),
+      bulkTiers: textToTiers(v('bulkTiers')),
+    };
+  });
+}
+
+els.addProductBtn.addEventListener('click', () => addProductRow().querySelector('input').focus());
+els.productsForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  try {
+    const client = await api('/me/config', { method: 'PATCH', body: JSON.stringify({ products: readProducts() }) });
+    populateProducts(client.config.products);
+    flash(els.productsStatus, 'Saved', false);
+  } catch (err) {
+    flash(els.productsStatus, err.message, true);
+  }
+});
+
+/* ---------- negotiation + voice config ---------- */
+
+function populateConfig(cfg) {
+  const n = cfg.negotiation || {};
+  els.cfgMaxRounds.value = n.maxRounds ?? 4;
+  els.cfgStyle.value = n.concessionStyle || 'normal';
+  els.cfgOpening.value = n.openingMarginPct ?? 0;
+  els.cfgFinal.value = String(n.allowFinalOffer !== false);
   els.cfgGreeting.value = cfg.greeting || '';
   els.cfgPersona.value = cfg.voicePersona || '';
-  els.cfgLanguage.value = cfg.language || '';
-  els.cfgOpen.value = cfg.businessHours?.open || '09:00';
-  els.cfgClose.value = cfg.businessHours?.close || '18:00';
-  els.cfgSlotMin.value = cfg.slotDurationMinutes ?? 30;
+  els.cfgLanguage.value = ['hinglish', 'hi', 'en'].includes(cfg.language) ? cfg.language : 'hinglish';
   els.cfgEscalation.value = (cfg.escalationKeywords || []).join(', ');
-
-  const activeDays = new Set(cfg.businessHours?.days ?? [1, 2, 3, 4, 5]);
-  els.cfgDays.innerHTML = '';
-  DAY_LABELS.forEach((label, i) => {
-    const wrap = document.createElement('label');
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.value = String(i);
-    box.checked = activeDays.has(i);
-    wrap.appendChild(box);
-    wrap.appendChild(document.createTextNode(label));
-    els.cfgDays.appendChild(wrap);
-  });
-
   els.faqList.innerHTML = '';
   for (const faq of cfg.faqKnowledgeBase || []) addFaqRow(faq.question, faq.answer);
 }
@@ -121,60 +194,101 @@ function addFaqRow(question = '', answer = '') {
   const row = document.createElement('div');
   row.className = 'faq-row';
   row.innerHTML = `
-    <label class="field">Question<input type="text" class="faq-q" value="${escapeAttr(question)}" /></label>
-    <label class="field">Answer<input type="text" class="faq-a" value="${escapeAttr(answer)}" /></label>
+    <label class="field">Question<input type="text" class="faq-q" value="${esc(question)}" /></label>
+    <label class="field">Answer<input type="text" class="faq-a" value="${esc(answer)}" /></label>
     <button type="button" class="danger-ghost">Remove</button>
   `;
   row.querySelector('button').addEventListener('click', () => row.remove());
   els.faqList.appendChild(row);
 }
 
-function escapeAttr(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;');
-}
-
-function readConfigForm() {
-  const days = [...els.cfgDays.querySelectorAll('input:checked')].map((el) => Number(el.value));
-  const faqKnowledgeBase = [...els.faqList.querySelectorAll('.faq-row')]
-    .map((row) => ({
-      question: row.querySelector('.faq-q').value.trim(),
-      answer: row.querySelector('.faq-a').value.trim(),
-    }))
-    .filter((f) => f.question && f.answer);
-  const escalationKeywords = els.cfgEscalation.value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
+function readConfig() {
   return {
+    negotiation: {
+      maxRounds: Number(els.cfgMaxRounds.value) || 4,
+      concessionStyle: els.cfgStyle.value,
+      openingMarginPct: Number(els.cfgOpening.value) || 0,
+      allowFinalOffer: els.cfgFinal.value === 'true',
+    },
     greeting: els.cfgGreeting.value.trim(),
     voicePersona: els.cfgPersona.value.trim(),
-    language: els.cfgLanguage.value.trim(),
-    businessHours: { open: els.cfgOpen.value, close: els.cfgClose.value, days },
-    slotDurationMinutes: Number(els.cfgSlotMin.value) || 30,
-    escalationKeywords,
-    faqKnowledgeBase,
+    language: els.cfgLanguage.value,
+    escalationKeywords: els.cfgEscalation.value.split(',').map((s) => s.trim()).filter(Boolean),
+    faqKnowledgeBase: [...els.faqList.querySelectorAll('.faq-row')]
+      .map((row) => ({ question: row.querySelector('.faq-q').value.trim(), answer: row.querySelector('.faq-a').value.trim() }))
+      .filter((f) => f.question && f.answer),
   };
 }
 
-async function saveConfig(ev) {
+els.addFaqBtn.addEventListener('click', () => addFaqRow());
+els.configForm.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   try {
-    await api('/me/config', { method: 'PATCH', body: JSON.stringify(readConfigForm()) });
-    flashSaveStatus('Saved', false);
+    const client = await api('/me/config', { method: 'PATCH', body: JSON.stringify(readConfig()) });
+    populateConfig(client.config);
+    flash(els.saveStatus, 'Saved', false);
   } catch (err) {
-    flashSaveStatus(err.message, true);
+    flash(els.saveStatus, err.message, true);
+  }
+});
+
+/* ---------- deals ---------- */
+
+async function loadDeals() {
+  const deals = await api('/me/deals');
+  els.dealsBody.innerHTML = '';
+  els.dealsEmpty.hidden = deals.length > 0;
+  for (const d of deals) {
+    const tr = document.createElement('tr');
+    const cls = d.marginAboveFloor > 0 ? 'margin-ok' : 'margin-low';
+    tr.innerHTML = `
+      <td>${esc(new Date(d.createdAt).toLocaleString())}</td>
+      <td>${esc(d.productName)}</td>
+      <td class="money">${esc(d.qty)} ${esc(d.unit || '')}</td>
+      <td class="money">${rupees(d.finalPrice)}</td>
+      <td class="money">${rupees(d.floorPrice)}</td>
+      <td class="money ${cls}">${rupees(d.marginAboveFloor)} (${esc(d.marginAboveFloorPct ?? '—')}%)</td>
+      <td class="money">${esc(d.rounds)}</td>
+      <td>${esc(d.customerName || '—')}</td>
+      <td><span class="outcome ${esc(d.outcome)}">${esc(d.outcome)}</span></td>
+    `;
+    els.dealsBody.appendChild(tr);
   }
 }
 
-function flashSaveStatus(msg, isErr) {
-  els.saveStatus.textContent = msg;
-  els.saveStatus.classList.toggle('err', isErr);
-  els.saveStatus.classList.add('show');
-  setTimeout(() => els.saveStatus.classList.remove('show'), 2200);
+/* ---------- customers ---------- */
+
+async function loadCustomers() {
+  const customers = await api('/me/customers');
+  els.customersBody.innerHTML = '';
+  els.customersEmpty.hidden = customers.length > 0;
+  for (const c of customers) {
+    const tr = document.createElement('tr');
+    const last = (c.lastPurchases || [])
+      .slice(-3)
+      .reverse()
+      .map((p) => `${p.qty} ${p.unit || ''} ${p.productName} @ ${rupees(p.price)}`)
+      .join('; ');
+    tr.innerHTML = `
+      <td>${esc(c.name || '—')}</td>
+      <td class="money">${esc(c.phone || '—')}</td>
+      <td class="money">${esc(c.typicalQty ?? '—')}</td>
+      <td>${esc(last || '—')}</td>
+      <td><input type="text" class="notes" value="${esc(c.notes)}" placeholder="add a note" /></td>
+    `;
+    const notes = tr.querySelector('.notes');
+    notes.addEventListener('change', async () => {
+      try {
+        await api(`/me/customers/${encodeURIComponent(c._id)}`, { method: 'PATCH', body: JSON.stringify({ notes: notes.value }) });
+      } catch (err) {
+        notes.title = err.message;
+      }
+    });
+    els.customersBody.appendChild(tr);
+  }
 }
 
-/* ---------- calls tab ---------- */
+/* ---------- calls ---------- */
 
 async function loadCalls() {
   const calls = await api('/me/calls');
@@ -189,38 +303,20 @@ async function loadCalls() {
     const started = new Date(call.startedAt).toLocaleString();
     row.innerHTML = `
       <div class="call-head">
-        <span>${started} · ${call.transcript.length} turns</span>
-        <span class="outcome ${escapeAttr(call.outcome)}">${escapeAttr(call.outcome.replace('_', ' '))}</span>
+        <span>${esc(started)} · ${call.transcript.length} turns${call.durationSec != null ? ` · ${esc(call.durationSec)}s` : ''}${call.isPublicDemo ? ' · public demo' : ''}</span>
+        <span class="outcome ${esc(call.outcome)}">${esc(call.outcome.replace('_', ' '))}</span>
       </div>
       <div class="transcript"></div>
     `;
     const transcriptEl = row.querySelector('.transcript');
     for (const turn of call.transcript) {
       const t = document.createElement('div');
-      t.className = `turn ${escapeAttr(turn.speaker)}`;
-      t.innerHTML = `<span class="who">${escapeAttr(turn.speaker)}</span>${escapeAttr(turn.text)}`;
+      t.className = `turn ${esc(turn.speaker)}`;
+      t.innerHTML = `<span class="who">${esc(turn.speaker)}</span>${esc(turn.text)}`;
       transcriptEl.appendChild(t);
     }
     row.querySelector('.call-head').addEventListener('click', () => transcriptEl.classList.toggle('open'));
     els.callsList.appendChild(row);
-  }
-}
-
-/* ---------- bookings tab ---------- */
-
-async function loadBookings() {
-  const bookings = await api('/me/bookings');
-  els.bookingsBody.innerHTML = '';
-  els.bookingsEmpty.hidden = bookings.length > 0;
-  for (const b of bookings) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${escapeAttr(b.customerName)}</td>
-      <td>${escapeAttr(b.customerPhone || '—')}</td>
-      <td>${new Date(b.slotTime).toLocaleString()}</td>
-      <td>${escapeAttr(b.status)}</td>
-    `;
-    els.bookingsBody.appendChild(tr);
   }
 }
 
@@ -231,12 +327,9 @@ els.tabs.forEach((tab) =>
     els.tabs.forEach((t) => t.classList.remove('active'));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
     tab.classList.add('active');
-    document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
+    $(`tab-${tab.dataset.tab}`).classList.add('active');
   }),
 );
-
-els.addFaqBtn.addEventListener('click', () => addFaqRow());
-els.configForm.addEventListener('submit', saveConfig);
 
 if (apiKey) unlock();
 else showAuthGate(false);

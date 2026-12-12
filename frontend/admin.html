@@ -36,9 +36,9 @@
       <section id="authGate" class="panel auth-gate" hidden>
         <h2>API key required</h2>
         <p class="dim">
-          This panel manages one business's config and reads its call transcripts/bookings, so
-          it's locked behind that business's own API key. Don't have one yet? Run
-          <code>npm run seed:client -- "Your Business Name"</code> in <code>backend/</code>.
+          This panel manages one business's products, negotiation settings, deals, customers and call
+          transcripts, so it's locked behind that business's own API key. Don't have one yet? Run
+          <code>npm run seed:demo</code> or <code>npm run seed:client -- "Your Business Name"</code> in <code>backend/</code>.
         </p>
         <form id="authForm" class="inline-form">
           <input id="authToken" type="password" placeholder="vd_..." autocomplete="off" required />
@@ -58,62 +58,106 @@
 
         <section id="clientArea" class="client-area">
           <nav class="tabs">
-            <button class="tab active" data-tab="config">Config</button>
+            <button class="tab active" data-tab="products">Products</button>
+            <button class="tab" data-tab="config">Negotiation &amp; voice</button>
+            <button class="tab" data-tab="deals">Deals</button>
+            <button class="tab" data-tab="customers">Customers</button>
             <button class="tab" data-tab="calls">Calls</button>
-            <button class="tab" data-tab="bookings">Bookings</button>
           </nav>
 
-          <section id="tab-config" class="tab-panel active">
+          <section id="tab-products" class="tab-panel active">
+            <form id="productsForm">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>Products</h2>
+                  <button type="button" id="addProductBtn" class="ghost">+ Add product</button>
+                </div>
+                <p class="dim">
+                  Prices are per unit in rupees. The agent starts at the selling price (or the bulk-tier price for
+                  that quantity), concedes in shrinking steps, and never goes below the floor. Below the first bulk
+                  tier the floor is that tier's price, so small orders never get the bulk rate.
+                  Bulk tiers: <code>minQty@price</code>, comma-separated, e.g. <code>10@2300, 50@2260</code>.
+                </p>
+                <div class="table-scroll">
+                  <table class="table product-table">
+                    <thead>
+                      <tr>
+                        <th>SKU</th><th>Name</th><th>Spoken aliases</th><th>Unit</th>
+                        <th>MRP</th><th>Selling</th><th>Cost</th><th>Floor</th><th>Bulk tiers</th><th></th>
+                      </tr>
+                    </thead>
+                    <tbody id="productsBody"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="save-row">
+                <button type="submit" class="primary">Save products</button>
+                <span id="productsStatus" class="save-status"></span>
+              </div>
+            </form>
+          </section>
+
+          <section id="tab-config" class="tab-panel">
             <form id="configForm">
               <div class="panel">
-                <h2>Persona</h2>
-                <label class="field">
-                  Greeting
-                  <textarea id="cfgGreeting" rows="2"></textarea>
-                </label>
-                <label class="field">
-                  Voice persona
-                  <input id="cfgPersona" type="text" placeholder="e.g. friendly, concise, professional" />
-                </label>
-                <label class="field">
-                  Language
-                  <input id="cfgLanguage" type="text" placeholder="en" />
-                </label>
+                <h2>Negotiation</h2>
+                <div class="settings-grid">
+                  <label class="field">
+                    Max concession rounds
+                    <input id="cfgMaxRounds" type="number" min="1" max="10" step="1" />
+                  </label>
+                  <label class="field">
+                    Concession style
+                    <select id="cfgStyle">
+                      <option value="slow">slow (keeps more margin)</option>
+                      <option value="normal">normal</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    Opening margin above list price (%)
+                    <input id="cfgOpening" type="number" min="0" max="50" step="1" />
+                  </label>
+                  <label class="field">
+                    Final offer
+                    <select id="cfgFinal">
+                      <option value="true">allowed (one last price)</option>
+                      <option value="false">not allowed</option>
+                    </select>
+                  </label>
+                </div>
               </div>
 
               <div class="panel">
-                <h2>Business hours</h2>
-                <div class="row">
-                  <label class="field small">
-                    Open
-                    <input id="cfgOpen" type="time" />
-                  </label>
-                  <label class="field small">
-                    Close
-                    <input id="cfgClose" type="time" />
-                  </label>
-                  <label class="field small">
-                    Slot length (min)
-                    <input id="cfgSlotMin" type="number" min="5" step="5" />
-                  </label>
-                </div>
-                <div class="field">
-                  Open days
-                  <div id="cfgDays" class="days"></div>
-                </div>
+                <h2>Voice</h2>
+                <label class="field">
+                  Greeting (ask the caller's name here: returning buyers are recognised by name or phone)
+                  <textarea id="cfgGreeting" rows="2"></textarea>
+                </label>
+                <label class="field">
+                  Persona
+                  <input id="cfgPersona" type="text" placeholder="e.g. friendly, sharp wholesale seller" />
+                </label>
+                <label class="field">
+                  Default language register (the agent then mirrors the caller)
+                  <select id="cfgLanguage">
+                    <option value="hinglish">Hinglish</option>
+                    <option value="hi">Hindi</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
               </div>
 
               <div class="panel">
                 <h2>Escalation keywords</h2>
                 <label class="field">
-                  Comma-separated — a caller saying any of these ends the call and hands off to a human
-                  <input id="cfgEscalation" type="text" placeholder="emergency, human, manager" />
+                  Comma-separated: a caller saying any of these ends the call and asks the owner to call back
+                  <input id="cfgEscalation" type="text" placeholder="malik, manager, complaint" />
                 </label>
               </div>
 
               <div class="panel">
                 <div class="panel-head">
-                  <h2>FAQ knowledge base</h2>
+                  <h2>FAQ (delivery, payment, timings)</h2>
                   <button type="button" id="addFaqBtn" class="ghost">+ Add FAQ</button>
                 </div>
                 <div id="faqList" class="faq-list"></div>
@@ -126,23 +170,40 @@
             </form>
           </section>
 
-          <section id="tab-calls" class="tab-panel">
+          <section id="tab-deals" class="tab-panel">
             <div class="panel">
-              <h2>Recent calls</h2>
-              <div id="callsList" class="list"></div>
+              <h2>Deals</h2>
+              <div class="table-scroll">
+                <table class="table">
+                  <thead>
+                    <tr><th>When</th><th>Product</th><th>Qty</th><th>Final ₹/unit</th><th>Floor ₹/unit</th><th>Above floor</th><th>Rounds</th><th>Buyer</th><th>Outcome</th></tr>
+                  </thead>
+                  <tbody id="dealsBody"></tbody>
+                </table>
+              </div>
+              <p id="dealsEmpty" class="dim" hidden>No deals yet.</p>
             </div>
           </section>
 
-          <section id="tab-bookings" class="tab-panel">
+          <section id="tab-customers" class="tab-panel">
             <div class="panel">
-              <h2>Bookings</h2>
-              <table class="table">
-                <thead>
-                  <tr><th>Customer</th><th>Phone</th><th>Slot time</th><th>Status</th></tr>
-                </thead>
-                <tbody id="bookingsBody"></tbody>
-              </table>
-              <p id="bookingsEmpty" class="dim" hidden>No bookings yet.</p>
+              <h2>Customers</h2>
+              <div class="table-scroll">
+                <table class="table">
+                  <thead>
+                    <tr><th>Name</th><th>Phone</th><th>Typical qty</th><th>Last purchases</th><th>Notes</th></tr>
+                  </thead>
+                  <tbody id="customersBody"></tbody>
+                </table>
+              </div>
+              <p id="customersEmpty" class="dim" hidden>No customers yet. Callers who give a name or phone appear here.</p>
+            </div>
+          </section>
+
+          <section id="tab-calls" class="tab-panel">
+            <div class="panel">
+              <h2>Call transcripts</h2>
+              <div id="callsList" class="list"></div>
             </div>
           </section>
         </section>

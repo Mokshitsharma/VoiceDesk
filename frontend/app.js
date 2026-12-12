@@ -3,6 +3,7 @@ const FRAME_MS = 20;
 const BAR_COUNT = 28;
 
 const API_KEY_STORAGE = 'voicedesk_call_api_key';
+const WAKE_HINT_MS = 3000; // free hosting sleeps when idle; say so if the server is slow to answer
 
 const els = {
   call: document.getElementById('callBtn'),
@@ -18,7 +19,17 @@ const els = {
   callMeta: document.getElementById('callMeta'),
   metaRate: document.getElementById('metaRate'),
   metaId: document.getElementById('metaId'),
+  demoInfo: document.getElementById('demoInfo'),
+  limitBanner: document.getElementById('limitBanner'),
+  timer: document.getElementById('timer'),
+  dealCard: document.getElementById('dealCard'),
+  dealProduct: document.getElementById('dealProduct'),
+  dealPrice: document.getElementById('dealPrice'),
+  dealAction: document.getElementById('dealAction'),
 };
+
+let demo = { enabled: false, limitReached: false };
+let timerHandle = null;
 
 let ws = null;
 let audioCtx = null;
@@ -49,29 +60,51 @@ function logLine(who, text) {
   els.logEmpty.hidden = true;
 }
 
-/* ---------- API key (identifies which business this call belongs to) ---------- */
+/* ---------- who to call: the public demo, or your own business's key ---------- */
 
 els.apiKey.value = localStorage.getItem(API_KEY_STORAGE) || '';
-els.call.disabled = !els.apiKey.value.trim();
+const ownKey = () => els.apiKey.value.trim();
+const canCall = () => !!ownKey() || (demo.enabled && !demo.limitReached);
 els.apiKey.addEventListener('input', () => {
-  const key = els.apiKey.value.trim();
-  els.call.disabled = !key;
-  if (key) localStorage.setItem(API_KEY_STORAGE, key);
+  if (ownKey()) localStorage.setItem(API_KEY_STORAGE, ownKey());
   else localStorage.removeItem(API_KEY_STORAGE);
+  els.call.disabled = !canCall();
 });
 
-// On the public demo the server hands out the demo business's key, so visitors can press Call straight away.
-if (!els.apiKey.value.trim()) {
-  fetch('/demo-config')
-    .then((res) => (res.ok ? res.json() : null))
-    .then((demo) => {
-      if (demo?.apiKey && !els.apiKey.value.trim()) {
-        els.apiKey.value = demo.apiKey;
-        els.call.disabled = false;
-      }
-    })
-    .catch(() => {});
+function showLimit(message) {
+  els.limitBanner.innerHTML = '';
+  els.limitBanner.append(message);
+  if (demo.videoUrl) {
+    const a = document.createElement('a');
+    a.href = demo.videoUrl;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = ' Watch the video instead.';
+    els.limitBanner.append(a);
+  }
+  els.limitBanner.hidden = false;
 }
+
+async function loadDemoConfig() {
+  const slow = setTimeout(() => (els.demoInfo.textContent = 'Waking up the server… free hosting sleeps when idle, this can take up to a minute.'), WAKE_HINT_MS);
+  try {
+    const res = await fetch('/demo-config');
+    demo = res.ok ? await res.json() : demo;
+  } catch {
+    // offline: own key still works
+  } finally {
+    clearTimeout(slow);
+  }
+  if (!demo.enabled) els.demoInfo.textContent = 'No public demo on this server. Use your own API key below.';
+  else if (demo.limitReached) {
+    els.demoInfo.textContent = `Calling ${demo.businessName}.`;
+    showLimit('Demo limit reached for today.');
+  } else {
+    els.demoInfo.textContent = `Calling ${demo.businessName}. Calls last up to ${Math.round(demo.maxCallSeconds / 60)} min; about ${demo.minutesLeftToday} demo minutes left today.`;
+  }
+  els.call.disabled = !canCall();
+}
+loadDemoConfig();
 
 /* ---------- live waveform: reflects real mic / playback amplitude ---------- */
 
@@ -163,9 +196,30 @@ function playPcm16(arrayBuf) {
 
 let gotReady = false;
 
+function startTimer(seconds) {
+  clearInterval(timerHandle);
+  if (!seconds) return;
+  let left = seconds;
+  els.timer.hidden = false;
+  const show = () => (els.timer.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+  show();
+  timerHandle = setInterval(() => {
+    left = Math.max(0, left - 1);
+    show();
+  }, 1000);
+}
+
+function showDeal(msg) {
+  els.dealCard.hidden = false;
+  els.dealCard.className = `deal-card ${msg.action}`;
+  els.dealProduct.textContent = `${msg.product} · ${msg.qty} ${msg.unit}`;
+  els.dealPrice.textContent = `₹${msg.price} / ${msg.unit}`;
+  els.dealAction.textContent = msg.action.replace(/_/g, ' ');
+}
+
 async function startCall() {
-  const apiKey = els.apiKey.value.trim();
-  if (!apiKey) return;
+  const apiKey = ownKey();
+  if (!canCall()) return;
 
   els.call.disabled = true;
   setStatus('requesting mic…');
@@ -188,17 +242,23 @@ async function startCall() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   // The API key goes in the first WebSocket message, never the URL (URLs end up in
   // proxy logs and history). The server closes the socket if auth isn't first.
+  setStatus('connecting…');
+  const wake = setTimeout(() => setStatus('waking up the server…'), WAKE_HINT_MS);
   ws = new WebSocket(`${proto}://${location.host}/call/connect`);
   ws.binaryType = 'arraybuffer';
+  let rejection = null;
 
   ws.onopen = () => {
-    ws.send(JSON.stringify({ type: 'auth', apiKey }));
+    clearTimeout(wake);
+    // Public demo: no key, the server picks the demo business and applies the demo caps.
+    ws.send(JSON.stringify(apiKey ? { type: 'auth', apiKey } : { type: 'auth', demo: true }));
     ws.send(JSON.stringify({ type: 'mode', value: els.mode.value }));
     ws.send(JSON.stringify({ type: 'start' }));
     wireMic();
     setStatus('connected', 'ok');
     els.hang.disabled = false;
     const modeLabel = els.mode.value === 'agent' ? 'live agent' : 'echo test';
+    els.dealCard.hidden = true;
     logLine('info', `call started in ${modeLabel} mode`);
   };
 
@@ -206,21 +266,32 @@ async function startCall() {
     if (ev.data instanceof ArrayBuffer) return playPcm16(ev.data);
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type === 'error') rejection = msg;
     handleEvent(msg);
   };
 
   ws.onclose = () => {
-    // The server rejects at the HTTP upgrade stage (bad key, rate limit) with
-    // a real status code, but browsers don't expose that to JS for a
-    // WebSocket — it just looks like an immediate close with no 'ready'.
+    clearTimeout(wake);
+    // Rejections after the upgrade arrive as an {type:"error"} message before the close;
+    // an upgrade-stage rejection (origin, server busy) is just an immediate close.
     if (!gotReady) {
-      logLine('info', 'connection rejected — check your API key, or try again shortly if you were rate limited');
+      if (rejection?.limit === 'daily_limit') {
+        demo.limitReached = true;
+        showLimit('Demo limit reached for today.');
+      } else if (rejection?.limit) {
+        logLine('info', `call refused: ${rejection.reason}`);
+      } else {
+        logLine('info', apiKey ? 'connection rejected — check your API key' : 'connection rejected — try again shortly');
+      }
       endCall(false);
       return;
     }
     endCall(true);
   };
-  ws.onerror = () => setStatus('connection error', 'err');
+  ws.onerror = () => {
+    clearTimeout(wake);
+    setStatus('connection error', 'err');
+  };
 }
 
 function wireMic() {
@@ -259,6 +330,13 @@ function handleEvent(msg) {
       els.callMeta.hidden = false;
       logLine('info', 'connected');
       if (msg.disclosure) logLine('info', msg.disclosure);
+      if (!ownKey() && demo.maxCallSeconds) startTimer(demo.maxCallSeconds);
+      break;
+    case 'negotiation':
+      showDeal(msg);
+      break;
+    case 'error':
+      if (msg.limit === 'daily_limit') showLimit('Demo limit reached for today.');
       break;
     case 'partial_transcript':
       els.partial.textContent = msg.text;
@@ -282,9 +360,6 @@ function handleEvent(msg) {
       logLine('info', `call ending: ${msg.reason}`);
       endCall(false);
       break;
-    case 'booking_confirmed':
-      logLine('info', `booking confirmed for ${msg.booking?.customerName || 'caller'}`);
-      break;
     default:
       break;
   }
@@ -302,7 +377,9 @@ function endCall(fromServer = false) {
   micLevel = 0;
   playLevel = 0;
   els.callMeta.hidden = true;
-  els.call.disabled = !els.apiKey.value.trim();
+  clearInterval(timerHandle);
+  els.timer.hidden = true;
+  els.call.disabled = !canCall();
   els.hang.disabled = true;
   els.speaking.hidden = true;
   els.partial.textContent = '';
