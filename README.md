@@ -298,4 +298,13 @@ bargain/       an earlier Python (FastAPI) prototype of the same idea; not used 
 session overhead and the call-admission cap, not provider latency.
 
 <!-- LOADTEST:START -->
+Run `20261212-052746-loadtest` (`cd backend && npm run loadtest`). In-process server, loopback WebSockets, mock providers:
+this measures session overhead and the 20-call admission limit, not real provider latency.
+
+| Concurrent calls | Accepted | Rejected 4429 | Errors | Turns | RTT p50 ms [95% CI] | RTT p95 ms [95% CI] | Wall s |
+|---|---|---|---|---|---|---|---|
+| 10 | 10 | 0 | 0 | 50 | 23.6 [23.5, 23.7] | 45.8 [45.5, 46.4] | 0.2 |
+| 20 | 20 | 0 | 0 | 100 | 32.2 [31.9, 32.7] | 47.1 [46.9, 47.5] | 0.2 |
+| 25 | 20 | 5 | 0 | 100 | 30.7 [30.7, 30.8] | 32.1 [32.1, 32.2] | 0.2 |
+| 30 | 20 | 10 | 0 | 100 | 31.3 [31.2, 31.3] | 31.8 [31.8, 31.8] | 0.2 |
 <!-- LOADTEST:END -->
