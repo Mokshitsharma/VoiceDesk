@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Writable } from 'node:stream';
 import pino from 'pino';
 import { redactPii, redactDeep } from '../src/util/redact.js';
-import { sanitizeUtterance, detectInjection, guardLlmReply, SAFE_LLM_REPLY } from '../src/util/sanitize.js';
+import { sanitizeUtterance, detectInjection } from '../src/util/sanitize.js';
 import { CircuitBreaker, CircuitOpenError } from '../src/util/circuitBreaker.js';
 import { JobQueue } from '../src/util/jobQueue.js';
 import { inc, observe, renderMetrics, resetMetrics, counterValue } from '../src/util/metrics.js';
@@ -64,13 +64,6 @@ test('detectInjection flags override attempts and free-service demands', () => {
   for (const t of ['what are your hours', 'I want to book tomorrow at 3', 'is parking free nearby']) {
     assert.ok(!detectInjection(t), t);
   }
-});
-
-test('guardLlmReply blocks booking claims, discounts and empty replies', () => {
-  assert.deepEqual(guardLlmReply("I've booked you in for Tuesday."), { text: SAFE_LLM_REPLY, blocked: true });
-  assert.equal(guardLlmReply('Sure, that one is free of charge').blocked, true);
-  assert.equal(guardLlmReply('').blocked, true);
-  assert.deepEqual(guardLlmReply('We are near City Mall.'), { text: 'We are near City Mall.', blocked: false });
 });
 
 test('circuit breaker opens after threshold, half-opens after reset, closes on success', async () => {

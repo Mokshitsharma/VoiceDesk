@@ -1,11 +1,31 @@
 import mongoose from 'mongoose';
 import { randomBytes } from 'node:crypto';
-import { config as appConfig } from '../config/index.js';
 
 const { Schema } = mongoose;
 
 /** vd_ prefix makes a leaked key greppable/identifiable in logs, same idea as stripe's sk_/pk_. */
 export const generateApiKey = () => `vd_${randomBytes(24).toString('hex')}`;
+
+const BulkTierSchema = new Schema(
+  { minQty: { type: Number, required: true, min: 2 }, pricePerUnit: { type: Number, required: true, min: 0 } },
+  { _id: false },
+);
+
+/** One catalog item. All prices are per `unit`, in rupees. See negotiation/pricing.js for the rules. */
+const ProductSchema = new Schema(
+  {
+    sku: { type: String, required: true },
+    name: { type: String, required: true },
+    aliases: { type: [String], default: [] }, // spoken names: "chawal", "चावल", "basmati"
+    unit: { type: String, required: true }, // "bori (25 kg)", "kg", "peti"
+    mrp: { type: Number, default: 0 },
+    sellingPrice: { type: Number, required: true },
+    costPrice: { type: Number, required: true },
+    floorPrice: { type: Number, required: true }, // never sold below this
+    bulkTiers: { type: [BulkTierSchema], default: [] },
+  },
+  { _id: false },
+);
 
 const FaqSchema = new Schema(
   { question: { type: String, required: true }, answer: { type: String, required: true } },
@@ -25,20 +45,21 @@ const ClientSchema = new Schema(
     // only; never accepted as client input (see api/clients.js create script).
     apiKey: { type: String, required: true, unique: true, default: generateApiKey },
     config: {
-      greeting: { type: String, default: 'Hi, thanks for calling. How can I help you today?' },
-      voicePersona: { type: String, default: 'friendly, concise, professional' },
-      language: { type: String, default: 'en' },
-      // IANA zone for business hours + spoken dates. Added 2026-10 (optional; default from BUSINESS_TZ).
-      timezone: { type: String, default: () => appConfig.defaultTimezone },
-      businessHours: {
-        open: { type: String, default: '09:00' }, // "HH:MM" 24h, business local time
-        close: { type: String, default: '18:00' },
-        days: { type: [Number], default: [1, 2, 3, 4, 5] }, // 0=Sun .. 6=Sat
+      greeting: { type: String, default: 'Namaste! Bataiye, kya maal chahiye? Aur aapka shubh naam?' },
+      voicePersona: { type: String, default: 'friendly, sharp, respectful wholesale seller' },
+      language: { type: String, default: 'hinglish' }, // register before the caller speaks: hinglish | hi | en
+      products: { type: [ProductSchema], default: [] },
+      negotiation: {
+        maxRounds: { type: Number, default: 4, min: 1, max: 10 },
+        concessionStyle: { type: String, enum: ['slow', 'normal'], default: 'normal' },
+        openingMarginPct: { type: Number, default: 0, min: 0, max: 50 }, // opening quote above list price
+        allowFinalOffer: { type: Boolean, default: true },
       },
-      slotDurationMinutes: { type: Number, default: 30 },
       faqKnowledgeBase: { type: [FaqSchema], default: [] },
-      escalationKeywords: { type: [String], default: ['emergency', 'human', 'representative', 'manager'] },
+      escalationKeywords: { type: [String], default: ['manager', 'malik', 'owner', 'human', 'complaint', 'shikayat'] },
     },
+    // The one client the public call page reaches without a key (see app.js / demoLimiter.js).
+    isPublicDemo: { type: Boolean, default: false, index: true },
   },
   { timestamps: true },
 );

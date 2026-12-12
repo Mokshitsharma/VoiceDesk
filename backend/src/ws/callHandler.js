@@ -7,12 +7,18 @@ import { createStt, sttAvailable } from '../services/stt/index.js';
 import { createTts } from '../services/tts/index.js';
 import { DialogueManager } from '../services/dialogue/DialogueManager.js';
 import { ConversationState, State } from '../services/dialogue/conversationState.js';
-import { BookingFlow } from '../services/booking/bookingFlow.js';
+import { findCustomer } from '../services/customers.js';
 import { Client } from '../models/Client.js';
 import { enqueuePersistCall } from '../services/calls/postCall.js';
 import { inc } from '../util/metrics.js';
 
 const DEFAULT_CONFIG = new Client().config.toObject();
+
+const TIME_UP = {
+  hinglish: 'Demo ka time khatam ho gaya. Call karne ke liye shukriya!',
+  hi: 'डेमो का समय ख़त्म हो गया। कॉल करने के लिए शुक्रिया!',
+  en: "That's the end of the demo time. Thanks for calling!",
+};
 
 /**
  * One live call. Wire format is documented in ./audio.js.
@@ -20,7 +26,7 @@ const DEFAULT_CONFIG = new Client().config.toObject();
  * mode "echo"  (Phase 1 default) — inbound PCM is streamed straight back; the
  *              hardest infra piece (browser mic -> WS -> browser playback) is
  *              validated with zero AI in the loop (spec §10.1).
- * mode "agent" — full STT -> dialogue -> TTS loop with barge-in.
+ * mode "agent" — full STT -> negotiation dialogue -> TTS loop with barge-in.
  */
 export class CallHandler {
   /**
@@ -29,29 +35,37 @@ export class CallHandler {
    *   by the caller (index.js's upgrade handler, via middleware/auth.js). This
    *   constructor does no lookup and trusts nothing from the connection itself —
    *   the identity of the call is whatever was authenticated before it got here.
-   * @param {object} [deps] test seams: { createStt, tts, llm, onTurn, persist, now }
+   * @param {object} [deps] test seams: { createStt, tts, llm, onTurn, persist, customerLookup }
+   * @param {{ isPublicDemo?: boolean, maxCallMs?: number, onEnd?: (info: { durationSec: number }) => void }} [opts]
+   *   public demo calls get a shorter time limit and report their duration for the daily cap
    */
-  constructor(ws, client, deps = {}) {
+  constructor(ws, client, deps = {}, opts = {}) {
     this.deps = deps;
     this.ws = ws;
     this.id = randomUUID();
     this.clientId = client._id;
     this.log = childLogger({ call: this.id.slice(0, 8), client: this.clientId.toString().slice(0, 8) });
     this.mode = 'echo';
-    this.clientConfig = client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG;
+    this.clientConfig = { ...(client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG), businessName: client.businessName };
+    this.isPublicDemo = !!opts.isPublicDemo;
+    this.onEnd = opts.onEnd || null;
+    this.startedAt = Date.now();
 
     this.stt = null;
     this.tts = deps.tts || createTts();
     this.convo = new ConversationState(this.clientConfig);
-    this.dialogue = new DialogueManager(this.clientConfig, deps.llm !== undefined ? { llm: deps.llm } : {});
-    this.bookingFlow = new BookingFlow(this.clientId, this.clientConfig, deps.now ? { now: deps.now } : {});
+    this.dialogue = new DialogueManager(this.clientConfig, {
+      ...(deps.llm !== undefined ? { llm: deps.llm } : {}),
+      customerLookup: deps.customerLookup || ((q) => findCustomer(this.clientId, q)),
+    });
     this.timings = []; // per-turn { stt_ms, llm_ms, tts_ms, total_ms, intent }
     this.frameWindowStart = Date.now();
     this.framesInWindow = 0;
     this.closed = false;
-    this.durationTimer = setTimeout(() => this.#endCall('max_duration'), config.callLimits.maxCallDurationMs);
+    const maxCallMs = opts.maxCallMs ?? config.callLimits.maxCallDurationMs;
+    this.durationTimer = setTimeout(() => this.#timeUp(), maxCallMs);
     this.durationTimer.unref?.();
-    this.bookingConfirmed = false;
+    this.escalated = false;
 
     this.agentAbort = null; // AbortController for the in-flight TTS stream
     this.agentSpeaking = false;
@@ -222,39 +236,33 @@ export class CallHandler {
     this.convo.transition(State.THINKING);
     this.#send({ type: 'transcript', speaker: 'caller', text });
 
-    // Escalation always takes priority, even mid-booking; dialogue.respond()
-    // checks it first and short-circuits, so route there whenever it applies.
-    const escalating = this.convo.isEscalation(text);
-    if (escalating) this.convo.booking.active = false;
-
-    const { text: reply, intent, booking } =
-      !escalating && this.convo.booking.active
-        ? await this.bookingFlow.handle(text, this.convo)
-        : await this.dialogue.respond(text, this.convo);
+    const { text: reply, intent, decision } = await this.dialogue.respond(text, this.convo);
     this.turn?.mark('llm_done');
     if (this.turn) this.turn.intent = intent;
 
-    if (intent === 'book_start') {
-      this.convo.booking.active = true;
-      this.convo.transition(State.BOOKING);
-    } else if (intent === 'book_confirmed') {
-      this.bookingConfirmed = true;
-    } else if (intent === 'escalate') {
+    if (intent === 'escalate') {
+      this.escalated = true;
       this.convo.transition(State.ESCALATED);
     }
-
-    if (booking) this.#send({ type: 'booking_confirmed', booking });
+    if (decision?.price != null) {
+      this.#send({ type: 'negotiation', action: decision.action, product: decision.name, unit: decision.unit, qty: decision.qty, price: decision.price });
+    }
 
     await this.#speak(reply, intent);
 
-    // Check the local `intent`, not `this.convo.state` — #speak()'s own
-    // finally block unconditionally resets state back to LISTENING once it's
-    // done talking, so by the time we get here State.ESCALATED would already
-    // be gone. (Same class of bug booking.active was introduced to avoid;
-    // this path just never got the same fix. Caught by an end-to-end test
-    // with real synthesized speech through real STT — the escalation reply
-    // played correctly, but call_should_end silently never fired.)
+    // Check the local `intent`, not `this.convo.state`: #speak() resets state to LISTENING.
     if (intent === 'escalate') this.#endCall('escalated');
+  }
+
+  /** Call time limit reached: public demo calls say goodbye first; others just end. */
+  async #timeUp() {
+    if (this.closed || this.ending) return;
+    if (this.isPublicDemo && this.mode === 'agent') {
+      const lang = this.dialogue.language || this.clientConfig.language || 'hinglish';
+      await this.#speak(TIME_UP[lang] || TIME_UP.hinglish, 'time_up').catch(() => {});
+      return this.#endCall('demo_time_limit');
+    }
+    this.#endCall('max_duration');
   }
 
   // Announces the end of the call, then closes the socket shortly after so
@@ -285,7 +293,7 @@ export class CallHandler {
       for await (const chunk of this.tts.synthesize(text, {
         signal: this.agentAbort.signal,
         voicePersona: this.clientConfig.voicePersona,
-        language: this.clientConfig.language,
+        language: this.dialogue.language || this.clientConfig.language,
       })) {
         if (this.agentAbort.signal.aborted || this.ws.readyState !== this.ws.OPEN) break;
         if (first) {
@@ -342,15 +350,19 @@ export class CallHandler {
     await this.tts?.close();
     this.log.info({ turns: this.convo?.turns.length ?? 0 }, 'call closed');
 
+    const durationSec = Math.round((Date.now() - this.startedAt) / 1000);
+    this.onEnd?.({ durationSec });
+
     if (this.clientId && this.convo?.turns.length) {
-      const outcome =
-        this.convo.state === State.ESCALATED || this.timings.some((t) => t.intent === 'escalate')
-          ? 'escalated'
-          : this.bookingConfirmed
-            ? 'booked'
-            : this.convo.state === State.ENDED
-              ? 'faq_answered'
-              : 'abandoned';
+      const deals = this.dialogue.finish({ escalated: this.escalated });
+      const outcome = this.escalated
+        ? 'escalated'
+        : deals.some((d) => d.outcome === 'closed')
+          ? 'closed'
+          : deals.length
+            ? 'lost'
+            : 'abandoned';
+      const { name, phone, id } = this.dialogue.customer;
       const record = {
         callId: this.id,
         clientId: this.clientId,
@@ -359,6 +371,9 @@ export class CallHandler {
         turns: this.convo.turns,
         timings: this.timings,
         outcome,
+        deals,
+        customer: name || phone ? { name, phone, id } : null,
+        isPublicDemo: this.isPublicDemo,
       };
       (this.deps.persist || enqueuePersistCall)(record);
     }

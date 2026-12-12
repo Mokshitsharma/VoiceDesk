@@ -5,13 +5,14 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createServer } from '../src/app.js';
 import { Client } from '../src/models/Client.js';
-import { Booking } from '../src/models/Booking.js';
+import { Deal } from '../src/models/Deal.js';
+import { Customer } from '../src/models/Customer.js';
 import { CallSession, CallTurn } from '../src/models/CallSession.js';
 import { persistCall, enqueuePersistCall } from '../src/services/calls/postCall.js';
-import { createBooking, BookingValidationError } from '../src/services/booking/bookingService.js';
+import { findCustomer } from '../src/services/customers.js';
 import { resolveApiKey, cacheStats, clearClientCache, attachInvalidationBus, invalidateClient } from '../src/middleware/auth.js';
 import { JobQueue } from '../src/util/jobQueue.js';
-import { makeClientConfig } from './helpers/mocks.js';
+import { makeClientConfig, DEMO_PRODUCTS } from './helpers/mocks.js';
 
 let mongod;
 let srv;
@@ -22,9 +23,9 @@ let B;
 before(async () => {
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri('vdtest'));
-  await Promise.all([Client.syncIndexes(), Booking.syncIndexes(), CallSession.syncIndexes(), CallTurn.syncIndexes()]);
-  A = await Client.create({ businessName: 'A Clinic', config: makeClientConfig({ greeting: 'A' }) });
-  B = await Client.create({ businessName: 'B Salon', config: makeClientConfig({ greeting: 'B' }) });
+  await Promise.all([Client.syncIndexes(), Deal.syncIndexes(), Customer.syncIndexes(), CallSession.syncIndexes(), CallTurn.syncIndexes()]);
+  A = await Client.create({ businessName: 'A Traders', config: makeClientConfig({ greeting: 'A' }) });
+  B = await Client.create({ businessName: 'B Kirana', config: makeClientConfig({ greeting: 'B' }) });
   srv = createServer();
   await new Promise((r) => srv.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.server.address().port}`;
@@ -62,21 +63,33 @@ test('REST requires a valid key', async () => {
   assert.equal((await api('/me', 'x'.repeat(500))).status, 401);
 });
 
-test('tenant isolation over REST: each key sees only its own config, calls, bookings, analytics', async () => {
-  await persistCall(call(A, 'booked'));
-  await persistCall(call(B, 'escalated'));
-  await Booking.create({ clientId: B._id, customerName: 'Zed', customerPhone: '9876543210', slotTime: new Date('2027-01-05T05:00:00Z') });
+const deal = (over = {}) => ({
+  sku: 'POHA-25', productName: 'Indori Poha 25 kg', unit: 'bori', qty: 20, finalPrice: 1200, floorPrice: 1170, listPrice: 1220, buyerLastOffer: 1180, rounds: 2, outcome: 'closed', ...over,
+});
+
+test('tenant isolation over REST: each key sees only its own config, calls, deals, customers, analytics', async () => {
+  await persistCall(call(A, 'closed'));
+  await persistCall(call(B, 'escalated', { deals: [deal()], customer: { name: 'Zed', phone: '9876543210' } }));
 
   const meA = await (await api('/me', A.apiKey)).json();
-  assert.equal(meA.businessName, 'A Clinic');
+  assert.equal(meA.businessName, 'A Traders');
   const callsA = await (await api('/me/calls', A.apiKey)).json();
   assert.ok(callsA.length >= 1 && callsA.every((c) => c.clientId === String(A._id)));
-  const bookingsA = await (await api('/me/bookings', A.apiKey)).json();
-  assert.equal(bookingsA.length, 0);
-  const bookingsB = await (await api('/me/bookings', B.apiKey)).json();
-  assert.equal(bookingsB.length, 1);
+  assert.equal((await (await api('/me/deals', A.apiKey)).json()).length, 0);
+  const dealsB = await (await api('/me/deals', B.apiKey)).json();
+  assert.equal(dealsB.length, 1);
+  assert.equal(dealsB[0].marginAboveFloor, 30);
+  assert.equal(dealsB[0].marginAboveFloorPct, 2.6);
+  assert.equal(dealsB[0].customerName, 'Zed');
+  assert.equal((await (await api('/me/customers', A.apiKey)).json()).length, 0);
+  const custB = await (await api('/me/customers', B.apiKey)).json();
+  assert.equal(custB.length, 1);
+  // A cannot edit B's customer even with its id
+  assert.equal((await api(`/me/customers/${custB[0]._id}`, A.apiKey, { method: 'PATCH', body: JSON.stringify({ notes: 'x' }) })).status, 404);
+  const edited = await api(`/me/customers/${custB[0]._id}`, B.apiKey, { method: 'PATCH', body: JSON.stringify({ notes: 'pays on time' }) });
+  assert.equal((await edited.json()).notes, 'pays on time');
   const anA = await (await api('/me/analytics', A.apiKey)).json();
-  assert.deepEqual(Object.keys(anA.calls), ['booked']);
+  assert.deepEqual(Object.keys(anA.calls), ['closed']);
   assert.equal(anA.turnsByIntent.faq, 1);
   assert.equal(anA.latency.n, 1);
   const anB = await (await api('/me/analytics?days=7', B.apiKey)).json();
@@ -140,13 +153,14 @@ test('cache: single-flight on concurrent misses, TTL expiry, cross-instance inva
 });
 
 test('post-call persistence is idempotent and stores redacted transcripts', async () => {
-  const rec = call(A, 'faq_answered');
+  const rec = call(A, 'closed', { deals: [deal()] });
   await persistCall(rec);
   await persistCall(rec); // retry after partial failure must not duplicate
   assert.equal(await CallSession.countDocuments({ callId: rec.callId }), 1);
   assert.equal(await CallTurn.countDocuments({ callId: rec.callId }), 1);
   const doc = await CallSession.findOne({ callId: rec.callId }).lean();
   assert.equal(doc.transcript[0].text, 'my number is [PHONE], card [CARD]');
+  assert.equal(await Deal.countDocuments({ callId: rec.callId }), 1);
   const q = new JobQueue({ baseDelayMs: 1 });
   assert.ok(enqueuePersistCall(call(B, 'abandoned'), q));
   assert.equal(await q.drain(2000), true);
@@ -167,21 +181,36 @@ test('analytics query uses the clientId index (no collection scan)', async () =>
   assert.ok(s.includes('IXSCAN') && !s.includes('COLLSCAN'), s);
 });
 
-test('booking: validated, re-checked at write time, double-booking race has exactly one winner', async () => {
-  const cfg = makeClientConfig();
-  const now = new Date('2026-10-26T04:30:00Z');
-  const slot = new Date('2026-10-28T06:30:00Z'); // Wed 12:00 IST
-  const req = (name) => createBooking({ clientId: A._id, callSessionId: null, customerName: name, customerPhone: '9876543210', slotTime: slot }, cfg, now);
-  const results = await Promise.allSettled([req('One'), req('Two'), req('Three')]);
-  const ok = results.filter((r) => r.status === 'fulfilled');
-  assert.equal(ok.length, 1);
-  assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason instanceof BookingValidationError));
-  assert.equal(ok[0].value.persisted, true);
-  assert.equal(await Booking.countDocuments({ clientId: A._id, slotTime: slot }), 1);
-  await assert.rejects(req('Four'), (e) => e.reason === 'slot already taken');
-  // overlapping (not identical) slot is also refused
-  await assert.rejects(
-    createBooking({ clientId: A._id, customerName: 'Five', customerPhone: '9876543210', slotTime: new Date(slot.getTime() + 10 * 60_000) }, cfg, now),
-    BookingValidationError,
-  );
+test('config PATCH validates products and negotiation settings', async () => {
+  const patch = (body) => api('/me/config', A.apiKey, { method: 'PATCH', body: JSON.stringify(body) });
+  const bad = structuredClone(DEMO_PRODUCTS.slice(0, 2));
+  bad[0].floorPrice = bad[0].costPrice - 1;
+  assert.equal((await patch({ products: bad })).status, 400);
+  const dup = structuredClone(DEMO_PRODUCTS.slice(0, 2));
+  dup[1].sku = dup[0].sku;
+  assert.match((await (await patch({ products: dup })).json()).error, /duplicate sku/);
+  const tier = structuredClone(DEMO_PRODUCTS.slice(0, 1));
+  tier[0].bulkTiers = [{ minQty: 10, pricePerUnit: tier[0].floorPrice - 5 }];
+  assert.equal((await patch({ products: tier })).status, 400);
+  const good = await patch({ products: DEMO_PRODUCTS.slice(0, 3), negotiation: { maxRounds: 99, concessionStyle: 'weird' } });
+  assert.equal(good.status, 200);
+  const body = await good.json();
+  assert.equal(body.config.products.length, 3);
+  assert.equal(body.config.negotiation.maxRounds, 10);
+  assert.equal(body.config.negotiation.concessionStyle, 'normal');
+});
+
+test('customers: created after a call, found again by phone or by name, purchases tracked', async () => {
+  const rec = call(A, 'closed', { deals: [deal({ qty: 10 })], customer: { name: 'Suresh', phone: '9811122233' } });
+  await persistCall(rec);
+  const byPhone = await findCustomer(A._id, { phone: '9811122233' });
+  assert.equal(byPhone.name, 'Suresh');
+  const byName = await findCustomer(A._id, { name: 'suresh' });
+  assert.equal(String(byName._id), String(byPhone._id));
+  assert.equal(await findCustomer(B._id, { name: 'Suresh' }), null, 'never another business');
+  await persistCall(call(A, 'closed', { deals: [deal({ qty: 30 }), deal({ sku: 'SALT-25', outcome: 'lost' })], customer: { name: 'Suresh', id: byPhone._id } }));
+  const after = await Customer.findById(byPhone._id).lean();
+  assert.equal(after.lastPurchases.length, 2, 'only closed deals are purchases');
+  assert.equal(after.typicalQty, 10);
+  assert.equal(await Customer.countDocuments({ clientId: A._id, nameKey: 'suresh' }), 1);
 });

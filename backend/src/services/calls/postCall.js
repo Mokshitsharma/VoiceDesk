@@ -1,4 +1,6 @@
 import { CallSession, CallTurn } from '../../models/CallSession.js';
+import { Deal } from '../../models/Deal.js';
+import { upsertCustomerAfterCall } from '../customers.js';
 import { mongoReady } from '../../config/db.js';
 import { JobQueue } from '../../util/jobQueue.js';
 import { logger } from '../../util/logger.js';
@@ -8,17 +10,31 @@ import { redactPii } from '../../util/redact.js';
 export const postCallQueue = new JobQueue({ name: 'post-call', log: logger });
 
 /**
- * Idempotent write of one finished call: upsert the session by callId, upsert each turn
- * by (callId, index). Transcripts are redacted before they are stored.
+ * Idempotent write of one finished call: upsert the session by callId, each turn by
+ * (callId, index) and each deal by (callId, sku); create/update the caller's customer
+ * record. Transcripts are redacted before they are stored.
  */
-export async function persistCall({ callId, clientId, startedAt, endedAt, turns, timings, outcome }) {
+export async function persistCall({ callId, clientId, startedAt, endedAt, turns, timings, outcome, deals = [], customer = null, isPublicDemo = false }) {
   if (!mongoReady() || !clientId) return;
   const transcript = turns.map((t) => ({ speaker: t.speaker, text: redactPii(t.text) || '-', timestamp: t.timestamp }));
+  const durationSec = Math.round((new Date(endedAt) - new Date(startedAt)) / 1000);
   await CallSession.updateOne(
     { callId },
-    { $set: { clientId, startedAt, endedAt, transcript, outcome, turnCount: timings.length } },
+    { $set: { clientId, startedAt, endedAt, transcript, outcome, turnCount: timings.length, durationSec, isPublicDemo } },
     { upsert: true },
   );
+  const customerId = await upsertCustomerAfterCall(clientId, customer, deals);
+  if (deals.length) {
+    await Deal.bulkWrite(
+      deals.map((d) => ({
+        updateOne: {
+          filter: { callId, sku: d.sku },
+          update: { $set: { ...d, clientId, callId, customerId, customerName: customer?.name || '' } },
+          upsert: true,
+        },
+      })),
+    );
+  }
   if (timings.length) {
     await CallTurn.bulkWrite(
       timings.map((t, index) => ({

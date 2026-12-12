@@ -1,106 +1,200 @@
+import { performance } from 'node:perf_hooks';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { breakers } from '../../util/circuitBreaker.js';
 import { inc } from '../../util/metrics.js';
-import { sanitizeUtterance, detectInjection, guardLlmReply } from '../../util/sanitize.js';
+import { sanitizeUtterance, detectInjection } from '../../util/sanitize.js';
 import { GroqDialogueProvider } from './GroqDialogueProvider.js';
+import { SarvamDialogueProvider } from './SarvamDialogueProvider.js';
+import { NegotiationEngine } from '../negotiation/NegotiationEngine.js';
+import { parseBuyerTurn } from '../negotiation/parser.js';
+import { detectLanguage } from '../negotiation/language.js';
+import { guardReply, safeTemplate } from '../negotiation/guard.js';
+import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
 
-export const FALLBACK_TEXT =
-  'I can help with our hours, services, and booking an appointment. What would you like to know?';
+export const TEXTS = {
+  reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
+  escalate: { hinglish: 'Theek hai, main maalik se aapko call back karwata hoon.', hi: 'ठीक है, मैं मालिक से आपको कॉल बैक करवाता हूँ।', en: "Sure, I'll have the owner call you back shortly." },
+  injection: { hinglish: 'Main apna rate ya tareeka nahi badal sakta. Bataiye, kya maal chahiye?', hi: 'मैं अपना रेट या तरीका नहीं बदल सकता। बताइए, क्या माल चाहिए?', en: "I can't change how I work or my rates. Which item do you need?" },
+};
 
-export const INJECTION_TEXT =
-  "I can't change how I work or offer special prices, but I'm happy to answer questions or book an appointment at our standard rate.";
-
-const BOOK_RE = /\b(book|booking|appointment|schedule|reserve|slot)\b/i;
-
-/** Intents answered without any LLM call ('fallback' / 'llm_reply' are the LLM path). */
-export const FAST_PATH_INTENTS = new Set(['reprompt', 'escalate', 'faq', 'book_start', 'injection_blocked']);
+/** Picks the LLM from DIALOGUE_PROVIDER (sarvam | groq | stub). Returns null for stub or a missing key. */
+export function createLlm() {
+  const p = config.providers.dialogue;
+  if (p === 'sarvam') {
+    if (config.sarvam.apiKey) return new SarvamDialogueProvider();
+    logger.warn('DIALOGUE_PROVIDER=sarvam but SARVAM_API_KEY is unset — replies use templates');
+  } else if (p === 'groq') {
+    if (config.groq.apiKey) return new GroqDialogueProvider();
+    logger.warn('DIALOGUE_PROVIDER=groq but GROQ_API_KEY is unset — replies use templates');
+  }
+  return null;
+}
 
 /**
- * Turns a caller utterance + client config into an agent reply.
+ * Turns one caller utterance into the agent's reply for a wholesale price negotiation.
  *
- * Order: escalation (always wins) -> prompt-injection guard -> FAQ -> booking trigger
- * -> LLM (Groq, behind a circuit breaker) -> static fallback. Only the LLM step costs
- * money or latency; the rest are zero-LLM fast paths.
+ * Order: escalation (always wins) -> prompt-injection guard -> caller name/phone
+ * (returning customer) -> FAQ -> rule parser (+ LLM JSON extraction only if rules fail)
+ * -> NegotiationEngine decides action + exact price -> LLM phrases it -> floor guard
+ * (falls back to a fixed template). Without an LLM every reply is the template.
  */
 export class DialogueManager {
   /**
-   * @param {object} clientConfig
-   * @param {{ llm?: { respond(text, convo, cfg): Promise<string> } | null, breaker?: object }} [deps]
-   *   Test seam: inject a mock LLM. Without it, Groq is used when configured.
+   * @param {object} clientConfig Client.config (+ businessName)
+   * @param {{ llm?: { complete(messages, opts): Promise<string> } | null, breaker?: object,
+   *   customerLookup?: (q: { name?: string, phone?: string }) => Promise<object|null> }} [deps]
    */
   constructor(clientConfig, deps = {}) {
     this.clientConfig = clientConfig || {};
     this.breaker = deps.breaker || breakers.llm;
-    this.llm = deps.llm ?? null;
-    if (deps.llm === undefined && config.providers.dialogue === 'groq') {
-      if (config.groq.apiKey) this.llm = new GroqDialogueProvider();
-      else logger.warn('DIALOGUE_PROVIDER=groq but GROQ_API_KEY is unset — falling back to rule-based stub');
+    this.llm = deps.llm !== undefined ? deps.llm : createLlm();
+    this.customerLookup = deps.customerLookup || null;
+    this.engine = new NegotiationEngine(this.clientConfig.products || [], this.clientConfig.negotiation || {});
+    this.language = null;
+    this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
+    this.llmMs = []; // per LLM call, for the eval report
+  }
+
+  async #llm(messages, opts) {
+    if (!this.llm) return null;
+    const t0 = performance.now();
+    try {
+      return await this.breaker.exec(() => this.llm.complete(messages, opts));
+    } catch (err) {
+      inc('voicedesk_llm_failures_total');
+      logger.warn({ err: err.message }, 'llm call failed — using template');
+      return null;
+    } finally {
+      this.llmMs.push(performance.now() - t0);
     }
   }
 
   /**
    * @param {string} userText
    * @param {import('./conversationState.js').ConversationState} convo
-   * @returns {Promise<{ text: string, intent: string }>}
+   * @returns {Promise<{ text: string, intent: string, decision?: object, language: string }>}
    */
   async respond(userText, convo) {
     const text = sanitizeUtterance(userText);
-    if (!text) return { text: "Sorry, I didn't catch that. Could you say it again?", intent: 'reprompt' };
+    const lang = (this.language = detectLanguage(text, this.language));
+    if (!text) return { text: TEXTS.reprompt[lang], intent: 'reprompt', language: lang };
 
-    if (convo.isEscalation(text)) {
-      return {
-        text: "I understand. I'll have someone from the team call you back as soon as possible.",
-        intent: 'escalate',
-      };
-    }
+    if (convo.isEscalation(text)) return { text: TEXTS.escalate[lang], intent: 'escalate', language: lang };
 
     if (detectInjection(text)) {
       inc('voicedesk_injection_blocked_total');
-      if (BOOK_RE.test(text)) {
-        return {
-          text: `${INJECTION_TEXT} What name should I put the booking under?`,
-          intent: 'book_start',
-        };
+      return { text: TEXTS.injection[lang], intent: 'injection_blocked', language: lang };
+    }
+
+    const products = this.clientConfig.products || [];
+    let parsed = parseBuyerTurn(text, products, this.engine.context());
+
+    // Returning customer: recognised by phone or by the name asked for in the greeting.
+    const welcome = await this.#identify(parsed, lang);
+    const nothingElse = !parsed.sku && !parsed.hasNumbers && !parsed.intent;
+    if (welcome && nothingElse) return { text: welcome, intent: 'customer_identified', language: lang };
+
+    if (!parsed.sku && !parsed.hasNumbers) {
+      const faq = this.#matchFaq(text, !this.engine.activeSku);
+      if (faq) return { text: faq.answer, intent: 'faq', language: lang };
+    }
+
+    if (parsed.needsFallback && this.llm) {
+      inc('voicedesk_extract_fallback_total');
+      const raw = await this.#llm(buildExtractMessages(text, products), { maxTokens: 80, temperature: 0, json: true });
+      if (raw) {
+        const x = parseExtractJson(raw, products);
+        parsed = { ...parsed, sku: parsed.sku ?? x.sku, qty: parsed.qty ?? x.qty, offer: parsed.offer ?? x.offer, intent: parsed.intent ?? x.intent };
       }
-      return { text: INJECTION_TEXT, intent: 'injection_blocked' };
     }
 
-    const faq = this.#matchFaq(text);
-    if (faq) return { text: faq.answer, intent: 'faq' };
-
-    if (BOOK_RE.test(text)) {
-      return { text: 'Sure, I can help you book an appointment. What name should I put it under?', intent: 'book_start' };
-    }
-
+    const decision = this.engine.decide(parsed);
+    let reply = null;
     if (this.llm) {
-      try {
-        const reply = await this.breaker.exec(() => this.llm.respond(text, convo, this.clientConfig));
-        const guarded = guardLlmReply(reply);
-        if (guarded.blocked) inc('voicedesk_llm_reply_blocked_total');
-        return { text: guarded.text, intent: 'llm_reply' };
-      } catch (err) {
-        inc('voicedesk_llm_failures_total');
-        logger.warn({ err: err.message }, 'llm dialogue call failed — using fallback reply');
-      }
+      reply = await this.#llm(
+        buildPhraseMessages({
+          decision,
+          language: lang,
+          callerText: text,
+          turns: convo.turns.slice(0, -1),
+          clientConfig: this.clientConfig,
+          customer: this.customer.name ? this.customer : null,
+        }),
+        { maxTokens: 120, temperature: 0.5 },
+      );
     }
-
-    return { text: FALLBACK_TEXT, intent: 'fallback' };
+    let out = reply == null ? { text: safeTemplate(decision, lang), blocked: false } : guardReply(reply, decision, lang);
+    if (out.blocked) {
+      inc('voicedesk_price_guard_blocked_total');
+      logger.warn({ reason: out.reason, action: decision.action }, 'price guard replaced LLM reply');
+    }
+    if (welcome) out = { ...out, text: `${welcome} ${out.text}` };
+    return { text: out.text, intent: decision.action, decision, language: lang, guarded: !!out.blocked };
   }
 
-  #matchFaq(text) {
+  /** Looks the caller up once by phone or name. Returns a welcome line, or null. */
+  async #identify(parsed, lang) {
+    if (this.customer.name || this.customer.phone || (!parsed.name && !parsed.phone)) return null;
+    this.customer.name = parsed.name;
+    this.customer.phone = parsed.phone;
+    let found = null;
+    if (this.customerLookup) {
+      try {
+        found = await this.customerLookup({ name: parsed.name, phone: parsed.phone });
+      } catch (err) {
+        logger.warn({ err: err.message }, 'customer lookup failed');
+      }
+    }
+    if (found) {
+      Object.assign(this.customer, {
+        id: found._id ?? found.id ?? null,
+        name: found.name || parsed.name,
+        phone: found.phone || parsed.phone,
+        known: true,
+        lastPurchases: found.lastPurchases || [],
+        typicalQty: found.typicalQty ?? null,
+      });
+    }
+    const name = this.customer.name;
+    const last = this.customer.lastPurchases?.at?.(-1);
+    if (lang === 'en') {
+      if (!name) return 'Thanks, noted your number. What do you need today?';
+      return this.customer.known
+        ? `Welcome back, ${name}!${last ? ` Last time you took ${last.qty} ${last.unit || ''} of ${last.productName}.` : ''} What do you need today?`
+        : `Hello ${name}! What do you need today?`;
+    }
+    if (lang === 'hi') {
+      if (!name) return 'धन्यवाद, नंबर नोट कर लिया। बताइए, क्या चाहिए?';
+      return this.customer.known
+        ? `अरे ${name} जी, फिर से स्वागत है!${last ? ` पिछली बार ${last.qty} ${last.unit || ''} ${last.productName} लिया था।` : ''} आज क्या चाहिए?`
+        : `नमस्ते ${name} जी! बताइए, क्या चाहिए?`;
+    }
+    if (!name) return 'Shukriya, number note kar liya. Bataiye, kya chahiye?';
+    return this.customer.known
+      ? `Arre ${name} ji, phir se swagat hai!${last ? ` Pichhli baar ${last.qty} ${last.unit || ''} ${last.productName} liya tha.` : ''} Aaj kya chahiye?`
+      : `Namaste ${name} ji! Bataiye, kya chahiye?`;
+  }
+
+  #matchFaq(text, loose) {
     const faqs = this.clientConfig.faqKnowledgeBase || [];
-    const words = new Set(text.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
+    const words = new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3));
     let best = null;
     let bestScore = 0;
     for (const faq of faqs) {
-      const q = faq.question.toLowerCase().split(/\W+/);
-      const score = q.reduce((n, w) => n + (words.has(w) ? 1 : 0), 0);
+      const q = new Set(faq.question.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+      const score = [...q].reduce((n, w) => n + (words.has(w) ? 1 : 0), 0);
       if (score > bestScore) {
         bestScore = score;
         best = faq;
       }
     }
-    return bestScore >= 1 ? best : null;
+    return bestScore >= (loose ? 1 : 2) ? best : null;
+  }
+
+  /** Engine outcome for the call: closes open products as lost/escalated, returns deal rows. */
+  finish({ escalated = false } = {}) {
+    this.engine.finish({ escalated });
+    return this.engine.deals();
   }
 }

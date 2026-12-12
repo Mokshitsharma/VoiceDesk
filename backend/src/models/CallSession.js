@@ -23,10 +23,12 @@ const CallSessionSchema = new Schema({
   transcript: { type: [TranscriptTurnSchema], default: [] },
   outcome: {
     type: String,
-    enum: ['booked', 'faq_answered', 'escalated', 'abandoned', 'in_progress'],
+    enum: ['closed', 'lost', 'escalated', 'abandoned', 'in_progress'],
     default: 'in_progress',
   },
   turnCount: { type: Number, default: 0 },
+  durationSec: { type: Number },
+  isPublicDemo: { type: Boolean, default: false },
 });
 
 // Retention: Mongo deletes call records RETENTION_DAYS after the call started.

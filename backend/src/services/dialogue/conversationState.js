@@ -6,7 +6,6 @@
  *   listening  -> waiting for / receiving caller speech
  *   thinking   -> STT final received, dialogue manager working
  *   speaking   -> agent audio streaming to caller (interruptible = barge-in)
- *   booking    -> inside the slot-collection sub-flow
  *   escalated  -> matched an escalation keyword; wind the call down
  *   ended
  */
@@ -15,7 +14,6 @@ export const State = Object.freeze({
   LISTENING: 'listening',
   THINKING: 'thinking',
   SPEAKING: 'speaking',
-  BOOKING: 'booking',
   ESCALATED: 'escalated',
   ENDED: 'ended',
 });
@@ -25,10 +23,6 @@ export class ConversationState {
     this.clientConfig = clientConfig;
     this.state = State.GREETING;
     this.turns = []; // { speaker, text, timestamp }
-    // `active` tracks the booking sub-flow across turns independently of `state`,
-    // since `state` reverts to LISTENING after every agent utterance (see
-    // CallHandler#speak) and can't double as "still collecting slot info".
-    this.booking = { active: false, name: null, phone: null, slotTime: null };
     this.startedAt = Date.now();
   }
 

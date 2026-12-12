@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import mongoose from 'mongoose';
+import { DEMO_CLIENT, DEMO_PRODUCTS } from '../../src/demo/seedData.js';
 
 /** Deterministic offline STT: each endUtterance() emits the next scripted transcript. */
 export class ScriptedStt extends EventEmitter {
@@ -41,17 +42,26 @@ export class MockTts {
   async close() {}
 }
 
-/** Offline LLM. `reply` may be a string or (text) => string; `fail` throws. */
+/**
+ * Offline LLM with the providers' complete(messages, opts) shape. `reply` may be a string or
+ * (callerText, messages, opts) => string; `fail` throws. `calls` records the caller text.
+ */
 export class MockLlm {
-  constructor({ reply = 'Happy to help with that.', fail = false, delayMs = 0 } = {}) {
+  constructor({ reply = null, fail = false, delayMs = 0 } = {}) {
     Object.assign(this, { reply, fail, delayMs });
     this.calls = [];
   }
-  async respond(text) {
+  async complete(messages, opts = {}) {
+    const last = messages.at(-1)?.content ?? '';
+    const text = last.replace(/^Caller said: "/, '').replace(/"$/, '');
     this.calls.push(text);
     if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
     if (this.fail) throw new Error('llm down');
-    return typeof this.reply === 'function' ? this.reply(text) : this.reply;
+    if (typeof this.reply === 'function') return this.reply(text, messages, opts);
+    if (this.reply != null) return this.reply;
+    // Default: echo the decided price the system prompt allows, like a well-behaved model.
+    const m = messages[0].content.match(/ONLY price you may say is (₹[\d.]+ per \S+)/);
+    return m ? `Theek hai bhai, ${m[1]}.` : 'Bataiye, kaunsa maal chahiye?';
   }
 }
 
@@ -77,29 +87,18 @@ export class FakeWs extends EventEmitter {
   }
 }
 
-export const DEMO_FAQ = [
-  { question: 'What are your opening hours?', answer: 'We are open Monday to Friday, 9 AM to 6 PM.' },
-  { question: 'Where are you located?', answer: 'We are at 12 MG Road, Indore, next to the City Mall.' },
-  { question: 'How much is a consultation?', answer: 'A general consultation is 500 rupees.' },
-  { question: 'Do you take walk-ins?', answer: 'Yes, but booking an appointment avoids waiting.' },
-];
+export { DEMO_PRODUCTS };
 
 export function makeClientConfig(overrides = {}) {
-  return {
-    greeting: 'Hi, thanks for calling Demo Clinic.',
-    voicePersona: 'friendly',
-    language: 'en',
-    timezone: 'Asia/Kolkata',
-    businessHours: { open: '09:00', close: '18:00', days: [1, 2, 3, 4, 5] },
-    slotDurationMinutes: 30,
-    faqKnowledgeBase: DEMO_FAQ,
-    escalationKeywords: ['emergency', 'human', 'representative', 'manager'],
+  return structuredClone({
+    ...DEMO_CLIENT.config,
+    greeting: 'Namaste, Demo Traders. Kya maal chahiye?',
     ...overrides,
-  };
+  });
 }
 
 export function makeClient(overrides = {}) {
-  return { _id: new mongoose.Types.ObjectId(), businessName: 'Demo Clinic', config: makeClientConfig(overrides) };
+  return { _id: new mongoose.Types.ObjectId(), businessName: 'Demo Traders', config: makeClientConfig(overrides) };
 }
 
 /** PCM16 frame of `ms` duration at 16 kHz; `amp` 0 = silence. */

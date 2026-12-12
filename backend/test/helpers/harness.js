@@ -5,10 +5,10 @@ import { FakeWs, ScriptedStt, MockTts, MockLlm, makeClient, pcmFrame, waitFor } 
  * Drives one CallHandler entirely in memory: scripted STT, mock TTS, mock LLM,
  * fake socket. `say(text)` = one caller turn; resolves with the agent's reply event.
  */
-export function startCall({ client = makeClient(), llm = new MockLlm(), tts = new MockTts(), now, onTurn, persist = () => {} } = {}) {
+export function startCall({ client = makeClient(), llm = new MockLlm(), tts = new MockTts(), onTurn, persist = () => {}, customerLookup = async () => null, opts = {} } = {}) {
   const ws = new FakeWs();
   const stt = new ScriptedStt();
-  const handler = new CallHandler(ws, client, { createStt: () => stt, tts, llm, now, onTurn, persist });
+  const handler = new CallHandler(ws, client, { createStt: () => stt, tts, llm, onTurn, persist, customerLookup }, opts);
   ws.emit('message', Buffer.from(JSON.stringify({ type: 'mode', value: 'agent' })), false);
   ws.emit('message', Buffer.from(JSON.stringify({ type: 'start' })), false);
 

@@ -2,7 +2,9 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { Client } from '../models/Client.js';
 import { CallSession } from '../models/CallSession.js';
-import { Booking } from '../models/Booking.js';
+import { Deal } from '../models/Deal.js';
+import { Customer } from '../models/Customer.js';
+import { validateProducts, negotiationSettings } from '../services/negotiation/pricing.js';
 import { mongoReady } from '../config/db.js';
 import { config } from '../config/index.js';
 import mongoose from 'mongoose';
@@ -15,7 +17,7 @@ import { CallTurn } from '../models/CallSession.js';
  * token). Every route reads/writes `req.client` (resolved by requireApiKey
  * from the `x-api-key` header) and NEVER a client id taken from the URL or
  * body — that's what makes it impossible for one business's key to touch
- * another business's config, transcripts, or bookings.
+ * another business's config, transcripts, deals or customers.
  *
  * There is deliberately no POST here to create a client — provisioning a new
  * business is an onboarding operation, not a public self-service endpoint a
@@ -23,16 +25,7 @@ import { CallTurn } from '../models/CallSession.js';
  */
 export const clientsRouter = Router();
 
-const CONFIG_KEYS = new Set([
-  'greeting',
-  'voicePersona',
-  'language',
-  'timezone',
-  'businessHours',
-  'slotDurationMinutes',
-  'faqKnowledgeBase',
-  'escalationKeywords',
-]);
+const CONFIG_KEYS = new Set(['greeting', 'voicePersona', 'language', 'products', 'negotiation', 'faqKnowledgeBase', 'escalationKeywords']);
 
 const requireDb = (_req, res, next) =>
   mongoReady() ? next() : res.status(503).json({ error: 'database not connected' });
@@ -64,6 +57,14 @@ clientsRouter.patch('/me/config', async (req, res, next) => {
     for (const [k, v] of Object.entries(patch)) {
       if (!CONFIG_KEYS.has(k)) return res.status(400).json({ error: `unknown config field: ${k}` });
       set[`config.${k}`] = v;
+    }
+    if ('products' in patch) {
+      const err = validateProducts(patch.products);
+      if (err) return res.status(400).json({ error: err });
+    }
+    if ('negotiation' in patch) {
+      if (!patch.negotiation || typeof patch.negotiation !== 'object') return res.status(400).json({ error: 'negotiation must be an object' });
+      set['config.negotiation'] = negotiationSettings(patch.negotiation);
     }
     const client = await Client.findByIdAndUpdate(req.client._id, { $set: set }, { new: true, runValidators: true });
     invalidateClient(req.client._id); // business config + FAQ cache, all instances
@@ -114,10 +115,45 @@ clientsRouter.get('/me/calls', async (req, res, next) => {
   }
 });
 
-clientsRouter.get('/me/bookings', async (req, res, next) => {
+// Deals, newest first, with the margin each one kept above its floor.
+clientsRouter.get('/me/deals', async (req, res, next) => {
   try {
-    const bookings = await Booking.find({ clientId: req.client._id }).sort({ slotTime: 1 }).limit(200).lean();
-    res.json(bookings);
+    const deals = await Deal.find({ clientId: req.client._id }).sort({ createdAt: -1 }).limit(200).lean();
+    res.json(
+      deals.map((d) => ({
+        ...d,
+        marginAboveFloor: Math.round((d.finalPrice - d.floorPrice) * 100) / 100,
+        marginAboveFloorPct: d.floorPrice ? Math.round(((d.finalPrice - d.floorPrice) / d.floorPrice) * 1000) / 10 : null,
+      })),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+clientsRouter.get('/me/customers', async (req, res, next) => {
+  try {
+    res.json(await Customer.find({ clientId: req.client._id }).sort({ updatedAt: -1 }).limit(200).lean());
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Notes / name / phone edits. The filter includes clientId, so another business's id 404s.
+clientsRouter.patch('/me/customers/:id', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'not found' });
+    const set = {};
+    for (const k of ['name', 'phone', 'notes']) {
+      if (k in (req.body || {})) {
+        if (typeof req.body[k] !== 'string' || req.body[k].length > 500) return res.status(400).json({ error: `${k} must be a short string` });
+        set[k] = req.body[k].trim();
+      }
+    }
+    if (set.name != null) set.nameKey = set.name.toLowerCase();
+    const doc = await Customer.findOneAndUpdate({ _id: req.params.id, clientId: req.client._id }, { $set: set }, { new: true });
+    if (!doc) return res.status(404).json({ error: 'not found' });
+    res.json(doc);
   } catch (err) {
     next(err);
   }

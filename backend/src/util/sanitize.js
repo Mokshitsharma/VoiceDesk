@@ -39,20 +39,3 @@ export function detectInjection(text) {
   const t = String(text ?? '');
   return INJECTION_PATTERNS.some((re) => re.test(t));
 }
-
-/**
- * Output guard for LLM replies. The model has no authority over bookings, prices or
- * policy; any reply that claims to have confirmed/booked something, grants a discount,
- * or leaks the prompt is replaced with a safe line.
- */
-const UNSAFE_REPLY_RE =
-  /\b(i('ve| have)? (booked|confirmed|scheduled|reserved)|(booking|appointment) (is )?(confirmed|booked)|free of charge|for free|no charge|discount|system prompt|my instructions)\b/i;
-
-export const SAFE_LLM_REPLY =
-  "I can't change prices or confirm bookings myself, but I can book you an appointment at our standard rate. Would you like to do that?";
-
-export function guardLlmReply(reply) {
-  const r = String(reply ?? '').trim().slice(0, 600);
-  if (!r || UNSAFE_REPLY_RE.test(r)) return { text: SAFE_LLM_REPLY, blocked: true };
-  return { text: r, blocked: false };
-}
