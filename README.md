@@ -1,205 +1,301 @@
-# VoiceDesk
+# VoiceDesk: a voice agent that bargains like a wholesaler
 
-Real-time AI voice receptionist for local businesses. Browser call → WebSocket
-audio pipeline → STT → dialogue → TTS, with barge-in. See
-[`ai-voice-agent-spec.md`](./ai-voice-agent-spec.md) for the full spec.
+Live demo: **[DEMO LINK — add after deploying]**
 
-## Status — all 6 phases built (MVP scope complete)
+## The problem
 
-| Phase | Scope | State |
-|---|---|---|
-| **1** | WebRTC/WebSocket audio streaming skeleton (echo, no AI) | ✅ done |
-| **2** | Integrate STT (live transcripts) | ✅ `DeepgramSttProvider` (streaming WS, interim + final transcripts); Whisper adapter still pending |
-| **3** | LLM dialogue manager + conversation state | ✅ `GroqDialogueProvider` (model set via `GROQ_MODEL`, default `openai/gpt-oss-20b` — cheap and fast) behind escalation/FAQ/booking fast paths; conversation state machine already in place |
-| **4** | TTS + full round-trip, latency tuning | ✅ `DeepgramTtsProvider` (Aura, streaming, 16kHz native — no resample); `PipelineTimer` breakdown in place; Piper adapter + latency tuning pass still pending |
-| **5** | Booking flow + FAQ knowledge base | ✅ `BookingFlow` — multi-turn name → phone → day/time slot-filling against `businessHours`/existing bookings, with confirm/cancel; FAQ lookup already in place since Phase 1 |
-| **6** | Admin panel + transcript viewer | ✅ `frontend/admin.html` — create/select a client, edit greeting/persona/hours/FAQs/escalation keywords, browse call transcripts and bookings |
+An Indian wholesale shop (kirana / FMCG distributor) gets dozens of calls a day that go: "Chawal ka kya
+rate hai? 20 bori chahiye. 1250 mein do na." The owner haggles on every one of them, in Hindi, English or
+a mix of both, and the price they finally agree depends on mood and memory. A voice bot could take these
+calls, but a bot that lets an LLM pick prices will sooner or later agree to sell below cost.
 
-Phase 1 validates the hardest infra piece — browser mic → backend → browser
-playback — with zero AI in the loop (spec §10.1). The AI phases slot into the
-provider interfaces (`SttProvider`, `TtsProvider`, `DialogueManager`) without
-touching the call pipeline.
+VoiceDesk is a live, public demo of a phone-style bargaining agent for a fictional Indore wholesaler. You
+call it from the browser and haggle by voice. A **deterministic negotiation engine** decides every action
+and every rupee; the LLM only turns that decision into a natural sentence, and a **floor guard** checks
+the sentence before it is spoken.
 
-## Run the demo
+## How it works
+
+```
+ browser mic ── 16 kHz Int16 PCM over WebSocket ──▶ CallHandler (VAD, barge-in, time limit)
+                                                        │
+                                   Sarvam saaras:v4 realtime STT (hi-IN, codemix)
+                                                        │ transcript
+                                                        ▼
+                    DialogueManager ── escalation keyword? ──▶ "owner will call back", end call
+                        │           ── prompt injection?  ──▶ fixed reply
+                        │           ── name / phone?      ──▶ returning-customer lookup (MongoDB)
+                        │           ── FAQ match?          ──▶ stored answer
+                        ▼
+              rule parser (product, qty, offer, intent; Hindi/English number words)
+                        │   └─ LLM JSON extraction only if the rules cannot tell
+                        ▼
+              NegotiationEngine ── action + exact price (never below floor)
+                        │
+              sarvam-105b phrases it (1-2 sentences, caller's language register)
+                        │
+              floor guard: every number in the reply checked ── fail ──▶ fixed template
+                        │
+              Sarvam Bulbul v4 Flash TTS (16 kHz linear16) ──▶ browser speaker
+                        │
+              call end ──▶ CallSession + one Deal per product + Customer update (MongoDB)
+```
+
+One Node.js process (Express + `ws`) serves the static pages in `frontend/`, the REST API and the
+`/call/connect` WebSocket. MongoDB holds businesses, calls, deals and customers. Redis is optional.
+
+### The negotiation engine
+
+`backend/src/services/negotiation/NegotiationEngine.js` keeps state per product for one call: quantity
+asked, buyer offers, our last offer, concession round, and whether the final offer was made. Each buyer
+turn produces exactly one action with an exact per-unit price:
+
+| Action | When |
+|---|---|
+| `quote` | first price for this product and quantity (selling price, or the bulk-tier price for that qty) |
+| `counter` | buyer pushes or offers less: one concession step; steps shrink geometrically toward the floor |
+| `hold` | lowball offer (under 80% of the floor), or rounding leaves no smaller step: price unchanged; the third lowball on a product ends in `walk_away_ok` |
+| `accept` | buyer's offer is at or above what we would concede to next, or the buyer agrees to our price |
+| `final_offer` | rounds run out (`maxRounds`) or the buyer walks: one last price, still at or above the floor |
+| `walk_away_ok` | after the final offer: we will not go lower, the buyer may leave |
+| `clarify` | no product known yet: ask what and how much (no price) |
+
+Bulk tiers are a lever: below a product's first tier, the floor is that tier's price, so a small buyer
+never gets the bulk rate, and the agent adds "take 10 and I can do ₹X" when that tier beats its current
+price. Prices are rounded to steps a seller would say (₹10 from ₹1000, ₹5 from ₹200, ₹1 from ₹20).
+Settings per business (`Client.config.negotiation`): `maxRounds` (default 4), `concessionStyle`
+(`slow` | `normal`), `openingMarginPct` (opening quote above list price, capped at MRP), `allowFinalOffer`.
+
+### How the floor guard works
+
+The LLM is told the one price it may say. That is not trusted. `negotiation/guard.js`:
+
+1. removes the product's own name from the reply (so "carton of 96" is not read as ₹96);
+2. pulls out every number, digits and spoken words alike ("₹480", "1,200", "chaar sau assi", "पाँच सौ");
+3. rejects the reply if any number in a price position (₹, rupaye, "mein", "per") is below the floor or is
+   not one of the decided prices (per-unit price, the lot total, a bulk-tier hint); if any other number is
+   not an allowed quantity; or if the decided price is missing;
+4. on rejection, speaks a fixed template for the same decision in the caller's language instead.
+
+The engine itself is checked by a property-style test: 5,000 random negotiations (random settings,
+products, quantities, offers and intents; over 20,000 decisions) in which no decision or deal goes below
+the floor (`backend/test/negotiation.test.js`).
+
+### Languages
+
+`negotiation/language.js` classifies each caller turn as Hindi (Devanagari), English or Hinglish
+(romanised Hindi, or a mix), and the reply mirrors it: Devanagari Hindi, English, or romanised Hinglish.
+TTS uses `en-IN` for English and `hi-IN` for the other two, with a speaker per register
+(`SARVAM_TTS_SPEAKER_*`). The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised
+Hindi 1–99 plus sau / hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a
+Devanagari subset (1–20, the tens, common fives). Words that double as numbers ("de **do**", "**ek**
+baat", "**saath** mein") count only before a multiplier, unit or currency word.
+
+### Customers and deals
+
+A caller who gives a name ("Ramesh bol raha hoon", "mera naam…", "this is…") or a 10-digit mobile number
+is looked up once per call (phone first, then name), and a returning buyer is welcomed with their last
+purchase. At call end the server writes one `Deal` per product discussed (`closed` / `lost` /
+`escalated`, final price, floor at that quantity, rounds) and creates or updates the `Customer` (last 10
+purchases, typical quantity = median).
+
+## Negotiation eval (text only, no voice cost)
+
+`npm run eval:mock` runs 60 scripted buyer personas (9 archetypes: hard bargainer, polite, bulk buyer,
+walks away, Hindi, English, Hinglish, lowballer, asks below cost; across the 20 demo products) through
+the real engine, dialogue manager and guard. `npm run eval` does the same with sarvam-105b phrasing every
+reply (uses Sarvam credits; falls back to the mock when `SARVAM_API_KEY` is unset). Results are written
+to [`backend/eval/results.md`](backend/eval/results.md).
+
+Latest run, **mock LLM** (it phrases the decided price, and 1 reply in 8 deliberately names a price below
+the floor to exercise the guard):
+
+| Metric | Value |
+|---|---|
+| Personas | 60 |
+| Close rate | 78.3% (47/60) |
+| Avg final price above floor (closed deals) | ₹19.1 per unit, 1.12% |
+| Floor violations (replies + deals) | **0** |
+| Avg concession rounds | 1.83 |
+| LLM replies replaced by the guard | 31 of 255 LLM calls |
+| Avg LLM latency | not measured (mock) |
+
+The buyers are scripted bots, so these numbers describe the engine against those bots, not against real
+people. A run with the real sarvam-105b has not been recorded yet.
+
+## Security for a public demo
+
+The call page is public and calls cost Sarvam credits, so:
+
+- **Admin REST needs a per-business API key.** Every `/api/clients/*` route goes through
+  `middleware/auth.js#requireApiKey` (`x-api-key` header) and reads/writes only `req.client`, never an id
+  from the URL. Keys (`vd_…`) are generated server-side; there is no create endpoint. Provision with
+  `npm run seed:client -- "Name"` (`scripts/create-client.mjs`) or `npm run seed:demo`.
+- **WebSocket auth is the first message**, never the URL: `{"type":"auth","apiKey":"vd_..."}` for a
+  business, or `{"type":"auth","demo":true}` from the public page, which reaches only the one client
+  flagged `isPublicDemo`. Anything else first, or nothing within `WS_AUTH_TIMEOUT_MS`, closes with `4401`.
+  `GET /demo-config` never returns a key.
+- **Origin check:** the browser `Origin` must be same-origin or listed in `ALLOWED_ORIGINS`, else the
+  upgrade gets `403`.
+- **Demo caps** (env-configurable) are checked before any STT/TTS/LLM work starts; a refused call closes
+  with `4429` after an `{type:"error", limit}` message the page shows:
+  - `DEMO_MAX_CALL_SECONDS=120`: the agent says goodbye and hangs up;
+  - `DEMO_MAX_CONCURRENT_CALLS=2`: counts every live call on the server;
+  - `DEMO_CALLS_PER_IP_PER_HOUR=3`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops;
+  - `DAILY_VOICE_MINUTES_CAP=15`: each call reserves its maximum length up front and refunds the unused
+    part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
+    for today" with the `DEMO_VIDEO_URL` link.
+
+  Counters live in Redis when `REDIS_URL` is set, otherwise in MongoDB (so a sleeping Render instance does
+  not reset the day's budget), otherwise in memory.
+- Keyed calls keep the older caps: `MAX_CONCURRENT_CALLS` (20), `MAX_CONCURRENT_CALLS_PER_IP` (3),
+  `MAX_CALLS_PER_IP_PER_MIN` (6), `MAX_CONCURRENT_CALLS_PER_CLIENT` (5). REST is limited per business
+  (`CLIENT_RATE_LIMIT_MAX`, 60/min).
+- `app.set('trust proxy', TRUST_PROXY)` (default 1, for Render).
+
+More in [`SECURITY.md`](SECURITY.md).
+
+## Run it locally
 
 ```bash
 cd backend
-cp .env.example .env      # then set MONGODB_URI — required now, see below
+cp .env.example .env        # set SARVAM_API_KEY for real voice; without it: echo STT/TTS + template replies
 npm install
-npm run dev
+npm run start:demo          # no MONGODB_URI -> in-memory MongoDB, demo wholesaler seeded, admin key printed
 ```
 
-**MongoDB is required**, not optional — every call and every `/api/clients/*`
-request authenticates via a per-client API key looked up in the `Client`
-collection (spec audit follow-up: no more shared admin token, no more
-anonymous calls). Redis is optional: when `REDIS_URL` is set it carries
-cross-instance cache invalidation for business config. Point `MONGODB_URI` at
-a local MongoDB or a free Atlas cluster, then provision a test business:
+Open <http://localhost:3000>, press **Call now**, allow the mic (headphones help), and try "Chawal ka
+rate kya hai, 20 bori chahiye", then offer less. With a real MongoDB: set `MONGODB_URI`, run
+`npm run seed:demo` once (it prints the demo business's admin key), then `npm start`.
+
+Admin panel: <http://localhost:3000/admin.html>, paste the business's key. Tabs: **Products** (add / edit /
+delete, all price fields, bulk tiers as `10@2300, 50@2260`, validated server-side), **Negotiation & voice**
+(the settings above, greeting, persona, default language, escalation keywords, FAQ), **Deals** (with
+margin above floor), **Customers** (with editable notes), **Calls** (transcripts).
+
+## Deploy on Render (free)
+
+1. Create a free MongoDB Atlas cluster and copy its connection string.
+2. From `backend/`, run `MONGODB_URI="<atlas uri>" npm run seed:demo` once and keep the printed admin key.
+3. In the Sarvam dashboard, check your credit balance and set an alert or limit.
+4. Render → New → Blueprint → this repo. `render.yaml` creates one free Node web service with
+   `rootDir: backend`, `npm install`, `npm start` and health check `/healthz`.
+5. Fill in the `sync: false` values: `SARVAM_API_KEY`, `MONGODB_URI`, and optionally `DEMO_VIDEO_URL`,
+   `ALLOWED_ORIGINS`, `METRICS_TOKEN`. Providers and caps are already set in `render.yaml`.
+6. Put the service URL at the top of this README.
+
+The free instance sleeps after 15 idle minutes, and the first visit after that takes about a minute; the
+call page says "Waking up the server…" whenever the server takes more than 3 s to answer. The page picks
+`ws://` or `wss://` from the page's protocol.
+
+## Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | 3000 | HTTP port (Render sets it) |
+| `MONGODB_URI` | – | required for calls and admin (`start:demo` starts an in-memory one) |
+| `REDIS_URL` | – | optional: config-cache invalidation across instances, demo counters |
+| `STT_PROVIDER` / `TTS_PROVIDER` | `echo` | `sarvam` \| `deepgram` \| `echo` |
+| `DIALOGUE_PROVIDER` | `stub` | `sarvam` \| `groq` \| `stub` (templates only) |
+| `SARVAM_API_KEY` | – | Sarvam key (STT, TTS, LLM) |
+| `SARVAM_STT_MODEL` / `_LANGUAGE` / `_MODE` | `saaras:v4` / `hi-IN` / `codemix` | realtime STT |
+| `SARVAM_TTS_MODEL` | `bulbul:v4-flash` | TTS model |
+| `SARVAM_TTS_SPEAKER_EN` / `_HI` / `_HINGLISH` | `simran_en_customer` / `shubh_enhi_ads` / `shubh_enhi_ads` | voice per reply language |
+| `SARVAM_TTS_PACE` | 1.1 | speaking pace |
+| `SARVAM_LLM_MODEL` / `SARVAM_LLM_TIMEOUT_MS` | `sarvam-105b` / 8000 | phrasing + extraction LLM |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `DEEPGRAM_*` | – | fallback providers |
+| `TRUST_PROXY` | 1 | proxy hops in front; 0 with no proxy |
+| `ALLOWED_ORIGINS` | – | extra browser origins for WS + CORS |
+| `WS_AUTH_TIMEOUT_MS` | 5000 | time allowed for the auth message |
+| `DEMO_MAX_CALL_SECONDS` | 120 | demo call length |
+| `DEMO_MAX_CONCURRENT_CALLS` | 2 | live calls allowed when a demo call starts |
+| `DEMO_CALLS_PER_IP_PER_HOUR` | 3 | demo calls per caller IP per hour |
+| `DAILY_VOICE_MINUTES_CAP` | 15 | demo voice minutes per UTC day |
+| `DEMO_VIDEO_URL` | – | link shown when the daily cap is reached |
+| `MAX_CONCURRENT_CALLS`, `…_PER_IP`, `…_PER_CLIENT`, `MAX_CALLS_PER_IP_PER_MIN` | 20, 3, 5, 6 | keyed-call caps |
+| `CLIENT_RATE_LIMIT_MAX` / `_WINDOW_MS` | 60 / 60000 | REST limit per business |
+| `AI_DISCLOSURE` | English sentence | spoken before every greeting |
+| `METRICS_TOKEN` | – | bearer token for `/metrics` (open if unset) |
+| `RETENTION_DAYS` | 30 | TTL for stored calls and turns |
+
+Full list with comments: [`backend/.env.example`](backend/.env.example).
+
+## Interfaces
+
+**WebSocket `/call/connect`**: binary frames both ways are mono Int16LE PCM at 16 kHz. Client → server
+text: the auth message (first), `{type:"mode",value:"agent"|"echo"}`, `{type:"start"}`, `{type:"stop"}`.
+Server → client: `ready` (with the AI/recording `disclosure`), `partial_transcript`, `transcript`,
+`agent_text` (its `intent` is the engine action), `negotiation` (`action`, `product`, `unit`, `qty`,
+`price`), `agent_speaking`, `interrupted`, `call_should_end` (`reason`: `escalated`, `demo_time_limit`,
+`max_duration`, `turn_limit`, `stt_error`, `stt_unavailable`, `server_shutdown`), `error` (`code`,
+`reason`, optional `limit`: `daily_limit` | `busy` | `ip_limit`). Close codes: `4401` auth failed, `4429`
+over a cap, `4503` auth lookup unavailable, `1009` frame too large. Limits: 64 KB per message, 32 KB per
+audio frame, 100 audio frames/s, 200 turns, 15 minutes per keyed call (120 s for demo calls).
+
+**REST** (all need `x-api-key`): `GET /api/clients/me`, `PATCH /api/clients/me/config` (`greeting`,
+`voicePersona`, `language`, `products`, `negotiation`, `faqKnowledgeBase`, `escalationKeywords`),
+`GET /me/calls`, `GET /me/deals`, `GET /me/customers`, `PATCH /me/customers/:id` (`name`, `phone`,
+`notes`), `GET /me/analytics`. Public: `GET /demo-config`, `/healthz`, `/readyz`, `/metrics`.
+
+## Tests
 
 ```bash
-npm run seed:client -- "Test Business"
-# prints an id and an apiKey (vd_...) — paste that key into the call demo
-# page's "API key" field, or the admin panel's login gate
+cd backend
+npm test             # 65 tests, offline: mock STT/TTS/LLM, mongodb-memory-server, no keys
+npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
+npm run lint
 ```
 
-Open <http://localhost:3000>, paste the key, pick **Echo test**, click **Call
-now**, allow the mic (use headphones). You should hear your own voice streamed
-back through the server. Switch to **Live agent** to exercise the full
-pipeline and watch the latency breakdown log in the backend console.
-
-## Auth & rate limiting
-
-Every business gets its own API key (`Client.apiKey`, generated server-side —
-see `scripts/create-client.mjs`), and every route/connection authenticates as
-exactly that business:
-
-- **REST** (`/api/clients/*`): `x-api-key` header, checked by
-  `middleware/auth.js#requireApiKey`, which attaches `req.client`. Every route
-  handler reads/writes `req.client` only — never a `:id` from the URL — so one
-  key can never touch another business's config, transcripts, or bookings.
-  There's no `GET /` (list) or `POST /` (create) anymore; creation is
-  `npm run seed:client`, an operator action, not a public endpoint.
-- **WebSocket** (`/call/connect`): the key goes in the **first message**,
-  `{"type":"auth","apiKey":"vd_..."}`, never in the URL (URLs end up in proxy
-  logs). The browser `Origin` must be same-origin or listed in
-  `ALLOWED_ORIGINS`, else the upgrade gets `403`. A wrong key, any other first
-  message, or no auth within `WS_AUTH_TIMEOUT_MS` closes the socket with
-  `4401`; `CallHandler` never sees it. See `docs/adr/0006-first-message-websocket-auth.md`.
-- **Rate limits**, all configurable via env (see `.env.example`): a per-client
-  REST limit (`CLIENT_RATE_LIMIT_MAX`, default 60/min), and three independent
-  caps on concurrent calls — global, per-IP (defense-in-depth), and per-client
-  (`MAX_CONCURRENT_CALLS_PER_CLIENT`, default 5, the primary one now that
-  every call is authenticated). Rejected calls are closed with code `4429`
-  right after auth, before any STT/TTS/LLM cost is incurred.
-
-## Admin panel
-
-Open <http://localhost:3000/admin.html>, paste a business's API key. Each key
-manages exactly that one business — there's no picker, since a key can't see
-anyone else's data. Edit greeting/persona/hours/FAQ knowledge
-base/escalation keywords, and browse that business's own call transcripts and
-bookings.
-
-To exercise real transcription, set `STT_PROVIDER=deepgram` and `DEEPGRAM_API_KEY`
-in `.env` (free tier at deepgram.com), then use the **Agent** mode in the demo.
-Without a key, `agent` mode falls back to the Phase 1 echo STT stub.
-
-To exercise real LLM replies, also set `DIALOGUE_PROVIDER=groq` and `GROQ_API_KEY`
-(free tier at console.groq.com). Escalation keywords, FAQ matches, and the
-"book an appointment" trigger are still handled without any LLM call — Groq
-only answers everything else, using `Client.config` (persona, hours, FAQs) as
-context. Without a key it falls back to the rule-based stub reply.
-
-For real spoken replies, also set `TTS_PROVIDER=deepgram` (uses the same
-`DEEPGRAM_API_KEY`). Audio is requested directly at 16kHz linear16, so it
-streams straight to the browser with no resampling step. Without a key it
-falls back to the Phase 1 tone-based TTS stub. With all three providers set,
-**Agent** mode is a full STT → LLM → TTS round trip; watch the backend
-console for the per-turn `stt_ms / llm_ms / tts_ms / total_ms` breakdown from
-`PipelineTimer` (warns if `total_ms` exceeds the 1.5s spec target).
+Covered: the number parser (Hindi / English / Hinglish / Devanagari), buyer-turn parsing, language
+detection, the engine (including the 5,000-negotiation floor property test), the floor guard and its
+templates, the LLM extraction fallback, Sarvam STT/TTS wire format against a fake socket, Sarvam/Groq chat
+requests, demo caps and the daily budget, WS and REST auth, tenant isolation, product validation,
+customer and deal persistence, barge-in, backpressure and the demo time limit. CI runs lint, coverage,
+`npm audit` and gitleaks (`.github/workflows/ci.yml`).
 
 ## Layout
 
 ```
 backend/
-  scripts/      create-client.mjs — provisions a business + prints its API key
+  scripts/   create-client.mjs, seed-demo.mjs, demo-start.mjs, eval-negotiation.mjs
+  eval/      results.md (negotiation eval), loadtest.mjs + lib.mjs (WebSocket load test)
   src/
-    ws/           WebSocket call handler, call-slot rate limiter, audio wire-format helpers
-    middleware/   auth.js — resolveApiKey (shared by REST + WS) + requireApiKey Express middleware
+    ws/          CallHandler, demo limiter, call-slot limiter, audio helpers
+    middleware/  auth.js: API-key resolution (REST + WS) and requireApiKey
     services/
-      stt/        SttProvider interface; echo stub + DeepgramSttProvider  (swap: whisper)
-      tts/        TtsProvider interface; tone stub + DeepgramTtsProvider  (swap: piper | coqui)
-      dialogue/   DialogueManager (rule-based fast paths + GroqDialogueProvider) + conversation state machine
-      booking/    availability/persistence (bookingService) + multi-turn slot-filling (BookingFlow)
-    models/       Client (incl. apiKey), CallSession, Booking (Mongoose)
-    api/          REST routes, scoped to req.client (spec audit §4 follow-up)
-    config/       env config + Mongo/Redis
-    util/         logger, PipelineTimer (per-turn latency breakdown)
-frontend/         landing page + "Call now" demo (vanilla JS + AudioWorklet)
-                  admin.html/.js/.css — one business's config editor + transcript/booking viewer
+      negotiation/  NegotiationEngine, pricing, parser, numbers, language, guard, phrasing
+      dialogue/     DialogueManager; Sarvam + Groq chat providers; conversation state
+      stt/ tts/     Sarvam (primary), Deepgram (fallback), echo stubs; provider interfaces
+      calls/        post-call persistence queue (calls, deals, customers)
+    models/       Client (products, negotiation, isPublicDemo, apiKey), CallSession, Deal, Customer
+    demo/         seed data: 20-product Indore wholesaler
+    api/          REST routes scoped to req.client
+frontend/      call page (index.html, app.js, AudioWorklet) and admin panel (admin.*)
+render.yaml    Render free blueprint
+bargain/       an earlier Python (FastAPI) prototype of the same idea; not used by this service or the Render deploy
 ```
 
-## WebSocket protocol — `/call/connect`
+## Limits and what is not verified
 
-- **Connect:** `wss://host/call/connect`, then send `{type:"auth",apiKey:"vd_..."}` first; see Auth above.
-- **Binary frames** both directions: mono PCM, Int16 little-endian, 16 kHz.
-- **Client → server text:** `{type:"mode",value:"echo"|"agent"}`, `{type:"start"}`, `{type:"stop"}`.
-- **Server → client text:** `ready` (includes the AI/recording `disclosure`), `partial_transcript`, `transcript`,
-  `agent_text`, `agent_speaking`, `interrupted`, `call_should_end`, `booking_confirmed`, `error`.
-- **Close codes:** `4401` auth failed, `4429` over capacity, `4503` auth lookup unavailable, `1009` frame too large.
-- **Limits:** 64 KB per message, 32 KB per audio frame, 100 audio frames/s, 200 turns, 15 minutes per call.
-
-## Next steps
-
-Phase 2 remaining: optionally add `WhisperSttProvider` (local, offline) alongside
-Deepgram for a free/self-hosted option — same `SttProvider` interface, register in
-`backend/src/services/stt/index.js`, select via `STT_PROVIDER=whisper`.
-
-Phase 4 remaining: optionally add a local `PiperTtsProvider` (free, offline,
-`PIPER_BIN`/`PIPER_VOICE` already in `.env.example`) alongside Deepgram Aura;
-then a latency-tuning pass against the <1.5s round-trip target using the
-`PipelineTimer` breakdown already logged per turn.
-
-Phase 5 notes: `BookingFlow` (`backend/src/services/booking/bookingFlow.js`)
-parses day/time with `chrono-node`, checks `businessHours` + existing
-`Booking`s via `checkSlot`, and persists via `createBooking` — all keyed off
-`Client.config`, nothing hardcoded per business. Booking state (`name`,
-`phone`, `slotTime`, and an `active` flag) lives on `ConversationState.booking`
-and is tracked independently of the turn-phase `state` field, since that
-reverts to `listening` after every agent utterance.
-
-All 6 spec phases now have a working implementation. What's left is the
-"optional/pending" items called out above (Whisper + Piper adapters, a real
-latency-tuning pass) plus the explicitly out-of-scope items from the spec —
-Twilio/real phone numbers, multi-language, calendar sync.
-
-## Hardening (2026-10)
-
-- Tests run offline with mock STT/TTS/LLM and an in-memory MongoDB, no API keys:
-  `cd backend && npm test` (or `npm run coverage`). CI: `.github/workflows/ci.yml`.
-- Security model and the test covering each risk: [`SECURITY.md`](SECURITY.md).
-- Architecture, latency budget, failure modes, cost estimate: [`docs/architecture.md`](docs/architecture.md);
-  decisions in [`docs/adr/`](docs/adr/). AWS Terraform in [`infra/`](infra/) (validated, never applied).
-- `make eval` and `make loadtest` regenerate the two blocks below from saved runs in `results/`.
-  All latencies below come from **mock providers**: they measure pipeline overhead only, not real
-  Deepgram/Groq latency, so they say nothing about meeting the 1.5 s budget on real calls.
-
-## Measured results
-
-<!-- RESULTS:START -->
-Run `20261027-113607-offline-eval` (`cd backend && npm run eval`). Synthetic data, mock providers; see
-[report](results/runs/20261027-113607-offline-eval/report.md) for confusion matrix, per-stage latency and limitations.
-
-| Metric | n | Value [95% CI] |
-|---|---|---|
-| Intent accuracy (4-way) | 160 | 0.594 [0.519, 0.669] |
-| faq precision / recall | 50 | 0.717 [0.583, 0.844] / 0.660 [0.525, 0.791] |
-| booking precision / recall | 45 | 0.929 [0.818, 1.000] / 0.578 [0.429, 0.723] |
-| escalation precision / recall | 35 | 1.000 [1.000, 1.000] / 0.371 [0.212, 0.538] |
-| other precision / recall | 30 | 0.315 [0.209, 0.425] / 0.767 [0.606, 0.912] |
-| Escalation recall (exact CP) | 35 | 0.371 [0.215, 0.551] |
-| Escalation precision (exact CP) | 13 | 1.000 [0.753, 1.000] |
-| Booking success (valid requests) | 40 | 0.750 [0.625, 0.875] |
-| Zero-LLM fast-path share (labelled set) | 160 | 0.556 [0.475, 0.631] |
-| Pipeline overhead total p50 / p95 / p99 ms (mock providers) | 220 | 0.18 [0.18, 0.19] / 0.46 [0.37, 0.53] / 1.86 [0.53, 3.10] |
-| Turns within 1500 ms budget (mock providers, exact CP) | 220 | 1.000 [0.983, 1.000] |
-| Zero-LLM fast-path share (scripted turns) | 220 | 0.423 [0.345, 0.505] |
-<!-- RESULTS:END -->
+- **Not yet run against the live Sarvam APIs.** The STT/TTS/LLM request shapes follow docs.sarvam.ai and
+  are tested against fakes. Three details the docs do not spell out are handled defensively: the raw JSON
+  of realtime STT `transcript.*` events (text read from `text` or `data.text`), whether `linear16` TTS audio
+  ever carries a WAV header (stripped if present), and the exact bulbul:v4-flash speaker ids (the defaults
+  are the docs' examples; set `SARVAM_TTS_SPEAKER_*` from the voices page).
+- Hinglish replies are written in Roman script and spoken with `hi-IN`; how natural Bulbul sounds on them
+  has not been checked by ear.
+- The rule parser is keyword-based: unusual phrasing falls back to the LLM extractor or a clarifying
+  question. Devanagari number words beyond the listed subset are not parsed (digits are).
+- Eval buyers are scripted bots, and eval latency comes from a mock.
+- Per-IP caps are easy to dodge with many IPs; the concurrency cap and the daily budget are the real ceiling.
+- One instance; keyed-call caps are per process.
+- [`docs/architecture.md`](docs/architecture.md) and the ADRs describe the earlier receptionist version;
+  their pipeline, auth and caching parts still apply.
 
 ## Load test
 
-Run-to-run spread: two saved runs (`20261026-161849-loadtest`, `20261027-113716-loadtest`) gave RTT p95 at
-20 calls of 82.5 ms and 107.0 ms; both admitted exactly 20 calls with 0 errors at every level. Calls in one
-level move almost in lockstep, so the bootstrap intervals understate run-to-run variation.
+`npm run loadtest` drives concurrent keyed calls over loopback WebSockets with mock providers. It measures
+session overhead and the call-admission cap, not provider latency.
 
 <!-- LOADTEST:START -->
-Run `20261027-113716-loadtest` (`cd backend && npm run loadtest`). In-process server, loopback WebSockets, mock providers:
-this measures session overhead and the 20-call admission limit, not real provider latency.
-
-| Concurrent calls | Accepted | Rejected 4429 | Errors | Turns | RTT p50 ms [95% CI] | RTT p95 ms [95% CI] | Wall s |
-|---|---|---|---|---|---|---|---|
-| 10 | 10 | 0 | 0 | 50 | 90.6 [89.6, 91.6] | 153.4 [153.2, 153.4] | 1.1 |
-| 20 | 20 | 0 | 0 | 100 | 88.4 [88.0, 88.4] | 107.0 [106.5, 107.2] | 0.5 |
-| 25 | 20 | 5 | 0 | 100 | 60.8 [60.4, 60.9] | 134.3 [134.3, 136.1] | 0.5 |
-| 30 | 20 | 10 | 0 | 100 | 77.4 [77.3, 77.4] | 142.3 [142.2, 142.3] | 0.6 |
 <!-- LOADTEST:END -->

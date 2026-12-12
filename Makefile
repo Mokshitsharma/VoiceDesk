@@ -12,9 +12,9 @@ coverage:
 lint:
 	cd backend && npm run lint
 
-# Offline eval (intent P/R, latency, booking success, fast-path share) -> results/ + README block
+# Text-only negotiation eval, 60 buyer personas, mock LLM -> backend/eval/results.md
 eval:
-	cd backend && npm run eval
+	cd backend && npm run eval:mock
 
 # WebSocket concurrency load test at/above the 20-call limit -> results/ + README block
 loadtest:

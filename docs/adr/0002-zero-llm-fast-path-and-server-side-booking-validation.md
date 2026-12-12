@@ -1,5 +1,7 @@
 # ADR 0002: Zero-LLM fast paths and server-side booking validation
 
+> **Superseded (Dec 2026):** booking was removed. Its successor idea is the same: the server decides (the negotiation engine sets every price) and the LLM only phrases it.
+
 Status: accepted (2026-10)
 
 ## Context

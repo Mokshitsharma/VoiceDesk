@@ -1,5 +1,10 @@
 # VoiceDesk architecture
 
+> **Note (Dec 2026):** written for the earlier appointment-receptionist version. The audio pipeline, auth,
+> caching, post-call queue, failure-mode and load sections still describe the code. Booking, Deepgram/Groq as
+> primary providers and the cost table do not: the agent now negotiates prices with Sarvam providers. See the
+> README for the current design.
+
 VoiceDesk is a browser-to-server voice receptionist. One Node.js process serves the static pages and the
 `/call/connect` WebSocket; each call runs STT -> dialogue -> TTS inside that process. MongoDB holds tenant
 config, calls, turns and bookings; Redis (optional) carries cross-instance cache invalidation.
