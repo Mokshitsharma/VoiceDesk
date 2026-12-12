@@ -1,5 +1,6 @@
 import { SttProvider } from './SttProvider.js';
 import { DeepgramSttProvider } from './DeepgramSttProvider.js';
+import { SarvamSttProvider } from './SarvamSttProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { breakers } from '../../util/circuitBreaker.js';
@@ -29,13 +30,16 @@ export class EchoSttProvider extends SttProvider {
 const REGISTRY = {
   echo: () => new EchoSttProvider(),
   deepgram: () => new DeepgramSttProvider(),
-  // whisper: () => new WhisperSttProvider(config.whisper),
+  sarvam: () => new SarvamSttProvider(),
 };
+
+/** Vendor key each real provider needs; without it the provider falls back to echo. */
+const KEY_OF = { deepgram: () => config.deepgram.apiKey, sarvam: () => config.sarvam.apiKey };
 
 export function createStt() {
   const key = config.providers.stt;
-  if (key === 'deepgram' && !config.deepgram.apiKey) {
-    logger.warn('STT_PROVIDER=deepgram but DEEPGRAM_API_KEY is unset — falling back to echo');
+  if (KEY_OF[key] && !KEY_OF[key]()) {
+    logger.warn(`STT_PROVIDER=${key} but its API key is unset — falling back to echo`);
     return REGISTRY.echo();
   }
   const factory = REGISTRY[key];
@@ -51,6 +55,7 @@ export function createStt() {
  * end instead of opening another doomed vendor socket. Always true for the offline stub.
  */
 export function sttAvailable() {
-  if (config.providers.stt !== 'deepgram' || !config.deepgram.apiKey) return true;
+  const key = config.providers.stt;
+  if (!KEY_OF[key] || !KEY_OF[key]()) return true;
   return breakers.stt.state !== 'open' || breakers.stt.canRequest();
 }

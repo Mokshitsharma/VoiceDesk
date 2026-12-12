@@ -1,5 +1,5 @@
 /**
- * Minimal circuit breaker per external dependency (Groq, Deepgram STT/TTS).
+ * Minimal circuit breaker per external dependency (LLM, STT, TTS).
  * closed -> (failureThreshold consecutive failures) -> open -> (resetMs) -> half_open.
  * half_open lets one trial call through: success closes, failure re-opens.
  */
@@ -69,7 +69,7 @@ export class CircuitOpenError extends Error {
 
 /** Process-wide breakers, one per external dependency. */
 export const breakers = {
-  llm: new CircuitBreaker('groq'),
-  stt: new CircuitBreaker('deepgram_stt'),
-  tts: new CircuitBreaker('deepgram_tts'),
+  llm: new CircuitBreaker('llm'),
+  stt: new CircuitBreaker('stt'),
+  tts: new CircuitBreaker('tts'),
 };

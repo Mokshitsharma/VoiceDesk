@@ -54,8 +54,20 @@ export const config = {
     language: process.env.DEEPGRAM_LANGUAGE || '',
     ttsModel: process.env.DEEPGRAM_TTS_MODEL || 'aura-asteria-en',
   },
-  whisper: { bin: process.env.WHISPER_BIN || '' },
-  piper: { bin: process.env.PIPER_BIN || '', voice: process.env.PIPER_VOICE || '' },
+  sarvam: {
+    apiKey: process.env.SARVAM_API_KEY || '',
+    sttModel: process.env.SARVAM_STT_MODEL || 'saaras:v4',
+    // hi-IN + codemix: one transcript for Hindi, English and Hinglish callers.
+    sttLanguage: process.env.SARVAM_STT_LANGUAGE || 'hi-IN',
+    sttMode: process.env.SARVAM_STT_MODE || 'codemix',
+    ttsModel: process.env.SARVAM_TTS_MODEL || 'bulbul:v4-flash',
+    ttsSpeakerEn: process.env.SARVAM_TTS_SPEAKER_EN || 'simran_en_customer',
+    ttsSpeakerHi: process.env.SARVAM_TTS_SPEAKER_HI || 'shubh_enhi_ads',
+    ttsSpeakerHinglish: process.env.SARVAM_TTS_SPEAKER_HINGLISH || 'shubh_enhi_ads',
+    ttsPace: num(process.env.SARVAM_TTS_PACE, 1.1),
+    llmModel: process.env.SARVAM_LLM_MODEL || 'sarvam-105b',
+    llmTimeoutMs: num(process.env.SARVAM_LLM_TIMEOUT_MS, 8000),
+  },
 
   // --- Hardening (2026-10) ---
   security: {
@@ -84,9 +96,6 @@ export const config = {
     maxCallDurationMs: num(process.env.MAX_CALL_DURATION_MS, 15 * 60_000),
   },
 
-  // Business time zone used for booking dates + business-hours checks when a client has none.
-  defaultTimezone: process.env.BUSINESS_TZ || 'Asia/Kolkata',
-
   // Stored call/turn data is deleted by Mongo TTL indexes after this many days.
   retentionDays: num(process.env.RETENTION_DAYS, 30),
 
@@ -96,7 +105,17 @@ export const config = {
   mongodbUri: process.env.MONGODB_URI || '',
   redisUrl: process.env.REDIS_URL || '',
 
-  // Public demo (scripts/demo-start.mjs): the demo business's key is handed to every visitor via
-  // GET /demo-config. Off unless DEMO_MODE=true, so a real deployment never exposes a key.
-  demoApiKey: process.env.DEMO_MODE === 'true' ? process.env.DEMO_API_KEY || '' : '',
+  // Express 'trust proxy' hops. Render (and most PaaS) put exactly one proxy in front, so the
+  // caller's IP is the last X-Forwarded-For entry. Set TRUST_PROXY=0 when nothing sits in front.
+  trustProxy: num(process.env.TRUST_PROXY, 1),
+
+  // Public demo: calls without an API key go to the one client flagged isPublicDemo, under
+  // these caps, so a public link cannot drain the Sarvam credits.
+  demo: {
+    maxCallSeconds: num(process.env.DEMO_MAX_CALL_SECONDS, 120),
+    maxConcurrentCalls: num(process.env.DEMO_MAX_CONCURRENT_CALLS, 2), // counts every live call
+    callsPerIpPerHour: num(process.env.DEMO_CALLS_PER_IP_PER_HOUR, 3),
+    dailyVoiceMinutesCap: num(process.env.DAILY_VOICE_MINUTES_CAP, 15),
+    videoUrl: process.env.DEMO_VIDEO_URL || '',
+  },
 };

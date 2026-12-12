@@ -1,5 +1,6 @@
 import { TtsProvider } from './TtsProvider.js';
 import { DeepgramTtsProvider } from './DeepgramTtsProvider.js';
+import { SarvamTtsProvider } from './SarvamTtsProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { float32ToPcm16 } from '../../ws/audio.js';
@@ -41,7 +42,7 @@ export class EchoTtsProvider extends TtsProvider {
 }
 
 /**
- * Fallback chain: primary (Deepgram) behind a circuit breaker, then the offline echo
+ * Fallback chain: primary (Sarvam or Deepgram) behind a circuit breaker, then the offline echo
  * tones. Falls back only if the primary fails before its first audio chunk — once
  * audio has started we never splice two voices together mid-sentence.
  */
@@ -82,14 +83,15 @@ export class FallbackTtsProvider extends TtsProvider {
 const REGISTRY = {
   echo: () => new EchoTtsProvider(),
   deepgram: () => new FallbackTtsProvider(new DeepgramTtsProvider(), new EchoTtsProvider()),
-  // piper: () => new PiperTtsProvider(config.piper),
-  // coqui: () => new CoquiTtsProvider(),
+  sarvam: () => new FallbackTtsProvider(new SarvamTtsProvider(), new EchoTtsProvider()),
 };
+
+const KEY_OF = { deepgram: () => config.deepgram.apiKey, sarvam: () => config.sarvam.apiKey };
 
 export function createTts() {
   const key = config.providers.tts;
-  if (key === 'deepgram' && !config.deepgram.apiKey) {
-    logger.warn('TTS_PROVIDER=deepgram but DEEPGRAM_API_KEY is unset — falling back to echo');
+  if (KEY_OF[key] && !KEY_OF[key]()) {
+    logger.warn(`TTS_PROVIDER=${key} but its API key is unset — falling back to echo`);
     return REGISTRY.echo();
   }
   const factory = REGISTRY[key];
