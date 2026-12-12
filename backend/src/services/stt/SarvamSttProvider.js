@@ -42,7 +42,6 @@ export class SarvamSttProvider extends SttProvider {
   #queue = [];
   #pending = [];
   #pendingBytes = 0;
-  #partial = '';
   #closed = false;
   #connectTimer;
   #log = logger.child({ svc: 'stt.sarvam' });
@@ -93,11 +92,9 @@ export class SarvamSttProvider extends SttProvider {
     const text = String(msg.text ?? msg.data?.text ?? msg.transcript ?? msg.data?.transcript ?? '').trim();
     if (event === 'transcript.partial') {
       if (text) {
-        this.#partial = text;
         this.emit('partial', { text });
       }
     } else if (event === 'transcript.final') {
-      this.#partial = '';
       if (text) this.emit('final', { text, language: msg.language ?? msg.data?.language });
     } else if (event === 'error') {
       const fatal = msg.is_fatal ?? msg.data?.is_fatal;

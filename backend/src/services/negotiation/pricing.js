@@ -30,7 +30,6 @@ const tiersOf = (p) => [...(p.bulkTiers || [])].filter((t) => t && t.minQty > 0 
 
 /** Rounding step for spoken prices. */
 const stepOf = (p) => (p.sellingPrice >= 1000 ? 10 : p.sellingPrice >= 200 ? 5 : p.sellingPrice >= 20 ? 1 : 0.5);
-const roundUp = (v, step) => Math.ceil(v / step - 1e-9) * step;
 const roundNear = (v, step) => Math.round(v / step) * step;
 /** Floor itself may sit off-step (e.g. ₹2222); the lowest sayable price is the floor exactly. */
 const atLeastFloor = (v, floor) => Math.max(floor, v);

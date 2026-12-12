@@ -26,11 +26,11 @@ export function extractPhone(text) {
 }
 
 const NAME_PATTERNS = [
-  /\b(?:mera naam|my name is|naam hai|naam)\s+([a-zऀ-ॿ]{2,20})(?:\s+([a-zऀ-ॿ]{2,20}))?/i,
-  /\b(?:this is|i am|i'm|it's)\s+([a-z]{2,20})(?:\s+(?:here|speaking|from))?/i,
-  /\b(?:main|mai|mein|hum)\s+([a-zऀ-ॿ]{2,20})\s+(?:bol raha|bol rahi|bol rahe|baat kar)/i,
-  /\b([a-zऀ-ॿ]{2,20})\s+(?:bol raha|bol rahi|bol rahe|here|speaking)\b/i,
-  /मेरा नाम\s+([ऀ-ॿ]{2,20})/,
+  /\b(?:mera naam|my name is|naam hai|naam)\s+([a-z\p{sc=Deva}]{2,20})(?:\s+([a-z\p{sc=Deva}]{2,20}))?/iu,
+  /\b(?:this is|i am|i'm|it's)\s+([a-z]{2,20})(?:\s+(?:here|speaking|from))?/iu,
+  /\b(?:main|mai|mein|hum)\s+([a-z\p{sc=Deva}]{2,20})\s+(?:bol raha|bol rahi|bol rahe|baat kar)/iu,
+  /\b([a-z\p{sc=Deva}]{2,20})\s+(?:bol raha|bol rahi|bol rahe|here|speaking)\b/iu,
+  /मेरा नाम\s+(\p{sc=Deva}{2,20})/u,
 ];
 const NOT_NAMES = new Set(['hai', 'hoon', 'hu', 'bhai', 'ji', 'sir', 'main', 'mai', 'mein', 'hum', 'ek', 'kya', 'yeh', 'woh']);
 
