@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+/**
+ * Creates (or resets) the public demo business: a fictional Indore FMCG wholesaler with
+ * 20 products, a Hinglish greeting and isPublicDemo=true, so the public call page can
+ * reach it without a key. Prints the business's admin API key.
+ *
+ * Usage: MONGODB_URI=... npm run seed:demo           (keeps admin edits to products)
+ *        MONGODB_URI=... npm run seed:demo -- --reset (overwrites config with the seed data)
+ */
+import mongoose from 'mongoose';
+import { config } from '../src/config/index.js';
+import { Client } from '../src/models/Client.js';
+import { DEMO_CLIENT } from '../src/demo/seedData.js';
+
+if (!config.mongodbUri) {
+  console.error('MONGODB_URI is not set — point it at your MongoDB (e.g. a free Atlas cluster).');
+  process.exit(1);
+}
+const reset = process.argv.includes('--reset');
+
+await mongoose.connect(config.mongodbUri);
+// Only one public demo client may exist.
+await Client.updateMany({ isPublicDemo: true, businessName: { $ne: DEMO_CLIENT.businessName } }, { $set: { isPublicDemo: false } });
+let client = await Client.findOne({ businessName: DEMO_CLIENT.businessName });
+if (!client) {
+  client = await Client.create(DEMO_CLIENT);
+  console.log('Demo business created.');
+} else {
+  client.isPublicDemo = true;
+  if (reset) client.config = DEMO_CLIENT.config;
+  await client.save();
+  console.log(reset ? 'Demo business reset to seed data.' : 'Demo business already exists (use --reset to overwrite its config).');
+}
+console.log(`  id:        ${client._id}`);
+console.log(`  name:      ${client.businessName}`);
+console.log(`  products:  ${client.config.products.length}`);
+console.log(`  apiKey:    ${client.apiKey}   (admin panel only — the public call page needs no key)`);
+await mongoose.disconnect();
+process.exit(0);

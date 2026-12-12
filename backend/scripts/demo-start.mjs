@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 /**
- * Public demo entry point (Hugging Face Space): `npm run start:demo`.
+ * One-command local demo: `npm run start:demo`.
  *
- * - No MONGODB_URI → starts an in-memory MongoDB (wiped on restart).
- * - Creates or refreshes a "Demo Clinic" business with a sample FAQ, so a visitor
- *   can call it straight away.
- * - Sets DEMO_MODE=true and DEMO_API_KEY, so GET /demo-config hands the demo key to
- *   the page. Per-IP and per-client call caps in .env still apply.
- * - Then boots the normal server (src/index.js).
+ * - No MONGODB_URI -> starts an in-memory MongoDB (wiped on exit).
+ * - Creates the public demo wholesaler (src/demo/seedData.js) if it is missing, so the
+ *   call page works straight away without a key. Admin edits survive restarts when a real
+ *   MONGODB_URI is used.
+ * - Then boots the normal server (src/index.js). Demo caps from .env apply.
  */
 import mongoose from 'mongoose';
 
@@ -22,28 +21,12 @@ if (!process.env.MONGODB_URI) {
 }
 
 const { Client } = await import('../src/models/Client.js');
+const { DEMO_CLIENT } = await import('../src/demo/seedData.js');
 
 await mongoose.connect(process.env.MONGODB_URI);
-const demo = await Client.findOneAndUpdate(
-  { businessName: 'Demo Clinic' },
-  {
-    $setOnInsert: { businessName: 'Demo Clinic', industry: 'healthcare' },
-    $set: {
-      'config.greeting': 'Hi, thanks for calling Demo Clinic. How can I help you today?',
-      'config.faqKnowledgeBase': [
-        { question: 'What are your opening hours?', answer: 'We are open Monday to Friday, 9 AM to 6 PM.' },
-        { question: 'Where are you located?', answer: 'We are at 12 MG Road, Indore, next to the City Mall.' },
-        { question: 'How much is a consultation?', answer: 'A general consultation is 500 rupees.' },
-        { question: 'Do you take walk-ins?', answer: 'Yes, but booking an appointment avoids waiting.' },
-      ],
-    },
-  },
-  { upsert: true, new: true },
-);
+let demo = await Client.findOne({ isPublicDemo: true });
+if (!demo) demo = await Client.create(DEMO_CLIENT);
 await mongoose.disconnect();
-
-process.env.DEMO_MODE = 'true';
-process.env.DEMO_API_KEY = demo.apiKey;
-console.log('[demo] Demo Clinic ready');
+console.log(`[demo] ${demo.businessName} ready (${demo.config.products.length} products). Admin key: ${demo.apiKey}`);
 
 await import('../src/index.js');

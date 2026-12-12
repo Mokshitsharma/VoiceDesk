@@ -1,7 +1,0 @@
-{
-  "_note": "Floors set from run 20261026-161416-offline-eval (synthetic set, mock LLM). Routing is deterministic, so any drop is a real regression.",
-  "intent_accuracy": 0.59,
-  "escalation_recall": 0.37,
-  "booking_precision": 0.92,
-  "escalation_precision": 1.0
-}

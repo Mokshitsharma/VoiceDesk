@@ -14,6 +14,17 @@ import { parseNumbers } from './numbers.js';
 export const fmtPrice = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, ''));
 const same = (a, b) => Math.abs(a - b) < 0.011;
 
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Removes the product's own name (and its pack size, e.g. "carton of 96") before numbers are read. */
+export function withoutProductName(text, decision) {
+  let t = String(text ?? '');
+  for (const part of [decision.name, String(decision.name || '').replace(/\s*\(.*\)\s*/, '')]) {
+    if (part && part.length > 2) t = t.replace(new RegExp(escapeRe(part), 'gi'), ' ');
+  }
+  return t;
+}
+
 /**
  * @param {string} reply LLM output
  * @param {object} decision NegotiationEngine decision
@@ -22,7 +33,7 @@ const same = (a, b) => Math.abs(a - b) < 0.011;
 export function checkReply(reply, decision) {
   const text = String(reply ?? '').trim();
   if (!text) return { ok: false, reason: 'empty', amounts: [] };
-  const nums = parseNumbers(text, { unitWords: decision.unit ? [decision.unit] : [] });
+  const nums = parseNumbers(withoutProductName(text, decision), { unitWords: decision.unit ? [decision.unit] : [] });
   const amounts = nums.map((n) => n.value);
   const prices = decision.allowedPrices || [];
   const nameNumbers = parseNumbers(`${decision.name || ''} ${decision.unit || ''}`).map((n) => n.value);

@@ -188,3 +188,9 @@ test('LLM extraction output is validated; product list validation', () => {
   assert.match(validateProducts([{ sku: 'a', name: 'A', unit: 'kg', costPrice: 10, floorPrice: 9, sellingPrice: 12 }]), /at least costPrice/);
   assert.match(validateProducts({}), /array/);
 });
+
+test('floor guard ignores numbers that are part of the product name', () => {
+  const d = { action: 'quote', name: 'Cream Biscuit (carton of 96)', unit: 'carton', qty: 1, price: 840, floor: 828, allowedPrices: [840], allowedNumbers: [1] };
+  assert.equal(checkReply('Cream Biscuit (carton of 96) ka rate ₹840 per carton hai.', d).ok, true);
+  assert.equal(checkReply('Cream Biscuit ka ₹96 hai.', d).ok, false);
+});
