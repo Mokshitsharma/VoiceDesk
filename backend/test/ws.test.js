@@ -1,26 +1,33 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
-import { createServer, isOriginAllowed } from '../src/app.js';
+import { createServer, isOriginAllowed, clientIpOf } from '../src/app.js';
+import { resetDemoLimiter, configureDemoLimiter, admitDemoCall, releaseDemoCall, demoSecondsLeft } from '../src/ws/demoLimiter.js';
+import { MemoryCounterStore } from '../src/util/counterStore.js';
 import { config } from '../src/config/index.js';
 import { resetCallLimiter } from '../src/ws/callLimiter.js';
 import { ScriptedStt, MockTts, MockLlm, makeClient, waitFor } from './helpers/mocks.js';
 
 const tenantA = makeClient();
 const tenantB = makeClient({ greeting: 'Hello from B.' });
+const tenantDemo = makeClient({ greeting: 'Demo shop here.' });
 const KEYS = { vd_keyA: tenantA, vd_keyB: tenantB };
+let demoEnabled = true;
+let sttCreated = 0;
 const persisted = [];
 
 let srv;
 let base;
 const savedLimits = { ...config.limits };
+const savedDemo = { ...config.demo };
 
 before(async () => {
   config.security.wsAuthTimeoutMs = 300;
   srv = createServer({
     resolveApiKey: async (k) => KEYS[k] || null,
+    resolveDemoClient: async () => (demoEnabled ? tenantDemo : null),
     mongoReady: () => true,
-    handlerDeps: { createStt: () => new ScriptedStt(), tts: new MockTts(), llm: new MockLlm(), persist: (r) => persisted.push(r) },
+    handlerDeps: { createStt: () => (sttCreated++, new ScriptedStt()), tts: new MockTts(), llm: new MockLlm(), persist: (r) => persisted.push(r) },
   });
   await new Promise((r) => srv.server.listen(0, '127.0.0.1', r));
   base = `127.0.0.1:${srv.server.address().port}`;
@@ -28,17 +35,22 @@ before(async () => {
 
 after(async () => {
   Object.assign(config.limits, savedLimits);
+  Object.assign(config.demo, savedDemo);
   await srv.shutdown({ graceMs: 500 });
 });
 
 beforeEach(() => {
   resetCallLimiter();
+  resetDemoLimiter();
+  demoEnabled = true;
+  Object.assign(config.demo, { maxCallSeconds: 120, maxConcurrentCalls: 2, callsPerIpPerHour: 3, dailyVoiceMinutesCap: 15 });
   Object.assign(config.limits, { maxConcurrentCalls: 20, maxConcurrentCallsPerIp: 1000, maxCallsPerIpPerMinute: 1000, maxConcurrentCallsPerClient: 1000 });
 });
 
 /** Opens a socket, optionally authenticates; resolves with { ws, msgs, closed } helpers. */
-function connect({ key, origin, path = '/call/connect', first, extra = [] } = {}) {
-  const ws = new WebSocket(`ws://${base}${path}`, origin ? { headers: { Origin: origin } } : {});
+function connect({ key, demo, origin, ip, path = '/call/connect', first, extra = [] } = {}) {
+  const headers = { ...(origin ? { Origin: origin } : {}), ...(ip ? { 'X-Forwarded-For': `6.6.6.6, ${ip}` } : {}) };
+  const ws = new WebSocket(`ws://${base}${path}`, { headers });
   const msgs = [];
   const state = { ws, msgs, close: null, httpStatus: null };
   ws.on('message', (d, bin) => {
@@ -52,6 +64,7 @@ function connect({ key, origin, path = '/call/connect', first, extra = [] } = {}
   ws.on('error', () => {});
   ws.on('open', () => {
     if (first !== undefined) ws.send(first);
+    else if (demo) ws.send(JSON.stringify({ type: 'auth', demo: true }));
     else if (key) ws.send(JSON.stringify({ type: 'auth', apiKey: key }));
     for (const m of extra) ws.send(JSON.stringify(m));
   });
@@ -174,6 +187,84 @@ test('per-tenant cap: one tenant at its cap does not block another tenant', asyn
   await Promise.all([...a, b].map(closed));
 });
 
+test('public demo: no key needed, reaches only the isPublicDemo client', async () => {
+  const s = connect({ demo: true, ip: '10.0.0.1', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
+  const greet = await waitFor(() => s.msgs.find((m) => m.type === 'agent_text'));
+  assert.ok(greet.text.endsWith('Demo shop here.'));
+  s.ws.close();
+  await closed(s);
+  demoEnabled = false;
+  const none = connect({ demo: true, ip: '10.0.0.2' });
+  assert.equal((await closed(none)).code, 4401);
+  // a demo flag never upgrades a wrong key
+  const mixed = connect({ first: JSON.stringify({ type: 'auth', demo: true, apiKey: 'vd_wrong' }) });
+  assert.equal((await closed(mixed)).code, 4401);
+});
+
+test('demo caps: 2 concurrent calls globally, 3 calls per IP per hour (from X-Forwarded-For)', async () => {
+  const a = connect({ demo: true, ip: '10.0.0.1' });
+  const b = connect({ demo: true, ip: '10.0.0.2' });
+  await Promise.all([a, b].map(ready));
+  const c = connect({ demo: true, ip: '10.0.0.3' });
+  assert.equal((await closed(c)).code, 4429);
+  assert.equal(c.msgs.find((m) => m.type === 'error').limit, 'busy');
+  for (const x of [a, b]) x.ws.close();
+  await Promise.all([a, b].map(closed));
+  for (let i = 0; i < 2; i++) {
+    const again = connect({ demo: true, ip: '10.0.0.1' });
+    assert.equal((await ready(again)).type, 'ready');
+    again.ws.close();
+    await closed(again);
+  }
+  const fourth = connect({ demo: true, ip: '10.0.0.1' });
+  assert.equal((await closed(fourth)).code, 4429);
+  assert.equal(fourth.msgs.find((m) => m.type === 'error').limit, 'ip_limit');
+  const other = connect({ demo: true, ip: '10.0.0.9' });
+  assert.equal((await ready(other)).type, 'ready', 'other networks unaffected');
+  other.ws.close();
+  await closed(other);
+});
+
+test('demo daily voice cap: once used up, calls are refused before any STT starts and the page is told', async () => {
+  config.demo.dailyVoiceMinutesCap = 0.1; // 6 s < the 15 s minimum
+  const before = sttCreated;
+  const s = connect({ demo: true, ip: '10.0.0.5', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
+  assert.equal((await closed(s)).code, 4429);
+  assert.equal(s.msgs.find((m) => m.type === 'error').limit, 'daily_limit');
+  assert.equal(sttCreated, before, 'no STT/TTS/LLM for a refused call');
+  const dc = await (await fetch(`http://${base}/demo-config`)).json();
+  assert.equal(dc.enabled, true);
+  assert.equal(dc.limitReached, true);
+  assert.ok(!('apiKey' in dc), 'never hands out a key');
+});
+
+test('demo limiter: reserves the call length up front, refunds the unused part', async () => {
+  let t = Date.parse('2026-12-12T10:00:00Z');
+  configureDemoLimiter({ store: new MemoryCounterStore({ now: () => t }), now: () => t });
+  config.demo.dailyVoiceMinutesCap = 4; // 240 s
+  const a = await admitDemoCall('1.1.1.1', 0);
+  assert.equal(a.maxCallSeconds, 120);
+  assert.equal(await demoSecondsLeft(), 120);
+  await releaseDemoCall(a, 30);
+  assert.equal(await demoSecondsLeft(), 210);
+  const b = await admitDemoCall('1.1.1.2', 0);
+  const c = await admitDemoCall('1.1.1.3', 1);
+  assert.equal(b.maxCallSeconds, 120);
+  assert.equal(c.maxCallSeconds, 90, 'last call is shortened to what is left');
+  assert.equal((await admitDemoCall('1.1.1.4', 0)).code, 'daily_limit');
+  t += 24 * 3600_000; // next day
+  assert.equal(await demoSecondsLeft(), 240);
+  resetDemoLimiter();
+});
+
+test('client IP: last X-Forwarded-For entry behind one trusted proxy; socket address otherwise', () => {
+  const req = { socket: { remoteAddress: '10.1.1.1' }, headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' } };
+  assert.equal(clientIpOf(req, 1), '5.6.7.8');
+  assert.equal(clientIpOf(req, 2), '1.2.3.4');
+  assert.equal(clientIpOf(req, 0), '10.1.1.1');
+  assert.equal(clientIpOf({ socket: { remoteAddress: '10.1.1.1' }, headers: {} }, 1), '10.1.1.1');
+});
+
 test('REST: security headers, strict CORS, health, readiness, metrics', async () => {
   const r = await fetch(`http://${base}/healthz`, { headers: { Origin: 'https://evil.example' } });
   assert.equal(r.status, 200);
@@ -201,8 +292,9 @@ test('REST: security headers, strict CORS, health, readiness, metrics', async ()
 test('graceful shutdown tells live callers and refuses new ones', async () => {
   const local = createServer({
     resolveApiKey: async (k) => KEYS[k] || null,
+    resolveDemoClient: async () => (demoEnabled ? tenantDemo : null),
     mongoReady: () => true,
-    handlerDeps: { createStt: () => new ScriptedStt(), tts: new MockTts(), llm: new MockLlm(), persist: () => {} },
+    handlerDeps: { createStt: () => (sttCreated++, new ScriptedStt()), tts: new MockTts(), llm: new MockLlm(), persist: () => {} },
   });
   await new Promise((r) => local.server.listen(0, '127.0.0.1', r));
   const port = local.server.address().port;
