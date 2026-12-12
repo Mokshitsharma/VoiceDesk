@@ -7,4 +7,4 @@ process.env.GROQ_API_KEY = '';
 process.env.DEEPGRAM_API_KEY = '';
 process.env.MONGODB_URI = '';
 process.env.REDIS_URL = '';
-process.env.BUSINESS_TZ = 'Asia/Kolkata';
+process.env.SARVAM_API_KEY = '';

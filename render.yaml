@@ -1,16 +1,50 @@
-# Render Blueprint: public demo of VoiceDesk on the free plan.
-# Render → New → Blueprint → pick this repo. Add the two keys when asked (both optional:
-# without them calls run in echo mode). Set a usage limit in the Deepgram console first.
+# Render Blueprint: public demo of the VoiceDesk bargaining agent on the free plan.
+# Render -> New -> Blueprint -> pick this repo, then fill in the values marked sync:false.
+# Before going public: set a spending limit / alert in the Sarvam dashboard as well.
 services:
   - type: web
+    runtime: node
     name: voicedesk
-    runtime: docker
     plan: free
-    dockerfilePath: ./deploy/container/Dockerfile
-    dockerContext: .
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
     healthCheckPath: /healthz
+    # The server also serves ../frontend; redeploy when either folder changes.
+    buildFilter:
+      paths:
+        - backend/**
+        - frontend/**
     envVars:
-      - key: DEEPGRAM_API_KEY
+      - key: NODE_ENV
+        value: production
+      - key: MONGOMS_DISABLE_POSTINSTALL # skip the in-memory MongoDB binary download (tests only)
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: STT_PROVIDER
+        value: sarvam
+      - key: TTS_PROVIDER
+        value: sarvam
+      - key: DIALOGUE_PROVIDER
+        value: sarvam
+      - key: AI_DISCLOSURE
+        value: "Yeh ek AI demo call hai, aur call record ho sakti hai."
+      - key: DEMO_MAX_CALL_SECONDS
+        value: "120"
+      - key: DEMO_MAX_CONCURRENT_CALLS
+        value: "2"
+      - key: DEMO_CALLS_PER_IP_PER_HOUR
+        value: "3"
+      - key: DAILY_VOICE_MINUTES_CAP
+        value: "15"
+      - key: SARVAM_API_KEY
         sync: false
-      - key: GROQ_API_KEY
+      - key: MONGODB_URI # e.g. a free MongoDB Atlas M0 cluster; run `npm run seed:demo` against it once
+        sync: false
+      - key: DEMO_VIDEO_URL # shown when today's demo minutes are used up (optional)
+        sync: false
+      - key: ALLOWED_ORIGINS # only if another site embeds the call page (optional)
+        sync: false
+      - key: METRICS_TOKEN # protects /metrics (optional; leave empty to keep /metrics open)
         sync: false

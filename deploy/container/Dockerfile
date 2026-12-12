@@ -2,8 +2,9 @@
 # WebSocket call pipeline from one container. Build context is the repo root, staged by
 # E:\Career\deploy\deploy_hf.py.
 #
-# Demo mode: an in-memory MongoDB with a seeded "Demo Clinic" whose key is prefilled on the page.
-# Space secrets: DEEPGRAM_API_KEY and GROQ_API_KEY (without them calls run in echo mode).
+# Demo mode: an in-memory MongoDB (wiped on restart) with the seeded demo wholesaler, reachable
+# from the call page without a key. Secret: SARVAM_API_KEY (without it calls use echo STT/TTS and
+# template replies). Demo caps apply (DEMO_* / DAILY_VOICE_MINUTES_CAP).
 # Debian (not Alpine) because the in-memory MongoDB binary needs glibc.
 FROM node:20-slim
 
@@ -19,9 +20,9 @@ COPY frontend ./frontend
 RUN cd backend && node -e "import('mongodb-memory-server').then(async (m) => { const s = await m.MongoMemoryServer.create(); await s.stop(); })" \
     && chown -R node /app
 
-# Providers switch to Deepgram/Groq when their keys are set as secrets; otherwise each falls back to echo/stub.
-ENV NODE_ENV=production PORT=7860 \
-    STT_PROVIDER=deepgram TTS_PROVIDER=deepgram DIALOGUE_PROVIDER=groq \
+# Providers use Sarvam when SARVAM_API_KEY is set as a secret; otherwise each falls back to echo/stub.
+ENV NODE_ENV=production PORT=7860 TRUST_PROXY=1 \
+    STT_PROVIDER=sarvam TTS_PROVIDER=sarvam DIALOGUE_PROVIDER=sarvam \
     MAX_CONCURRENT_CALLS=3 MAX_CONCURRENT_CALLS_PER_IP=1 MAX_CALLS_PER_IP_PER_MIN=3 \
     MAX_CONCURRENT_CALLS_PER_CLIENT=3
 # The node image's "node" user is uid 1000, which Spaces expect.

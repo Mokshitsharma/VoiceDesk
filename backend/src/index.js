@@ -5,7 +5,8 @@ import { connectMongo, getRedis } from './config/db.js';
 import { createServer } from './app.js';
 import { attachInvalidationBus } from './middleware/auth.js';
 import { configureDemoLimiter } from './ws/demoLimiter.js';
-import { RedisCounterStore } from './util/counterStore.js';
+import mongoose from 'mongoose';
+import { RedisCounterStore, MongoCounterStore } from './util/counterStore.js';
 
 async function main() {
   await connectMongo();
@@ -17,6 +18,9 @@ async function main() {
     attachInvalidationBus(redis, sub);
     // Demo rate limits survive restarts / span instances when Redis is there; memory otherwise.
     configureDemoLimiter({ store: new RedisCounterStore(redis) });
+  } else if (mongoose.connection.readyState === 1) {
+    // No Redis: keep demo counters in MongoDB so a sleeping/restarted instance keeps today's usage.
+    configureDemoLimiter({ store: new MongoCounterStore(mongoose.connection.db) });
   }
 
   const { server, shutdown } = createServer();

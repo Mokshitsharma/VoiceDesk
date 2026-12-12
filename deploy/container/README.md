@@ -1,26 +1,29 @@
 ---
-title: VoiceDesk AI Receptionist
+title: VoiceDesk Bargaining Agent
 emoji: 📞
 colorFrom: purple
 colorTo: pink
 sdk: docker
 app_port: 7860
 pinned: false
-short_description: Real-time AI voice receptionist that answers and books
+short_description: Voice agent that haggles like an Indian wholesaler
 ---
 
-# VoiceDesk: AI voice receptionist
+# VoiceDesk: price-negotiation voice agent
 
-Talk to "Demo Clinic" from your browser. VoiceDesk can:
+Call "Malwa Wholesale Traders (demo)", a fictional Indore wholesaler, from your browser and
+bargain over rice, atta, oil, sugar or dal in Hindi, English or Hinglish. The agent:
 
-- answer questions from the clinic's FAQ
-- book an appointment from natural phrases like "next Tuesday at 4"
-- hand off to a human when you ask for one
+- quotes, counters in shrinking steps, offers bulk rates ("take 50 and I can do X")
+- never goes below the floor price: a fixed engine sets every price, the AI only says it
+- hands off to the owner when you ask for one
 
 You can interrupt it mid-sentence, just like a real call.
 
-**How it works:** your browser streams audio over a WebSocket. Deepgram turns speech into text, Groq generates the reply, and Deepgram Aura speaks it back.
+**How it works:** your browser streams audio over a WebSocket. Sarvam saaras:v4 turns speech into
+text, the negotiation engine decides the price, sarvam-105b phrases it, and Bulbul v4 Flash speaks it.
 
-Allow microphone access, then press **Call**. Headphones work best. Calls are rate-limited per visitor.
+Allow microphone access, then press **Call now**. Headphones work best. Calls are capped at
+2 minutes, 3 calls per network per hour, and a daily total.
 
 **Code:** [github.com/Mokshitsharma/VoiceDesk---AI-Voice-calling-agent](https://github.com/Mokshitsharma/VoiceDesk---AI-Voice-calling-agent)

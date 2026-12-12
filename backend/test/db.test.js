@@ -10,6 +10,7 @@ import { Customer } from '../src/models/Customer.js';
 import { CallSession, CallTurn } from '../src/models/CallSession.js';
 import { persistCall, enqueuePersistCall } from '../src/services/calls/postCall.js';
 import { findCustomer } from '../src/services/customers.js';
+import { MongoCounterStore } from '../src/util/counterStore.js';
 import { resolveApiKey, cacheStats, clearClientCache, attachInvalidationBus, invalidateClient } from '../src/middleware/auth.js';
 import { JobQueue } from '../src/util/jobQueue.js';
 import { makeClientConfig, DEMO_PRODUCTS } from './helpers/mocks.js';
@@ -213,4 +214,16 @@ test('customers: created after a call, found again by phone or by name, purchase
   assert.equal(after.lastPurchases.length, 2, 'only closed deals are purchases');
   assert.equal(after.typicalQty, 10);
   assert.equal(await Customer.countDocuments({ clientId: A._id, nameKey: 'suresh' }), 1);
+});
+
+test('demo counters in MongoDB survive a restart and expire', async () => {
+  let t = Date.parse('2026-12-12T10:00:00Z');
+  const a = new MongoCounterStore(mongoose.connection.db, { now: () => t });
+  assert.equal(await a.incrBy('demo:k', 120, 60_000), 120);
+  assert.equal(await a.incrBy('demo:k', -90, 60_000), 30);
+  const b = new MongoCounterStore(mongoose.connection.db, { now: () => t }); // "new process"
+  assert.equal(await b.get('demo:k'), 30);
+  t += 61_000;
+  assert.equal(await b.get('demo:k'), 0);
+  assert.equal(await b.incrBy('demo:k', 5, 60_000), 5, 'expired window starts over');
 });
