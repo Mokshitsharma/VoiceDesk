@@ -10,6 +10,7 @@ import { config } from '../config/index.js';
 import mongoose from 'mongoose';
 import { requireApiKey, invalidateClient } from '../middleware/auth.js';
 import { CallTurn } from '../models/CallSession.js';
+import { quotaSnapshot } from '../services/groq/quota.js';
 
 /**
  * REST surface from spec §7 — now entirely scoped to the authenticated
@@ -69,6 +70,16 @@ clientsRouter.patch('/me/config', async (req, res, next) => {
     const client = await Client.findByIdAndUpdate(req.client._id, { $set: set }, { new: true, runValidators: true });
     invalidateClient(req.client._id); // business config + FAQ cache, all instances
     res.json(client);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Groq free-tier limits as the last response headers reported them, plus today's usage
+// (the limits can change; this is what the admin page shows).
+clientsRouter.get('/me/limits', async (_req, res, next) => {
+  try {
+    res.json(await quotaSnapshot());
   } catch (err) {
     next(err);
   }

@@ -21,9 +21,9 @@ export const config = {
   },
 
   providers: {
-    stt: process.env.STT_PROVIDER || 'echo',
-    tts: process.env.TTS_PROVIDER || 'echo',
-    dialogue: process.env.DIALOGUE_PROVIDER || 'stub',
+    stt: process.env.STT_PROVIDER || 'echo', // groq | echo
+    tts: process.env.TTS_PROVIDER || 'echo', // echo (test tones); live calls speak in the browser
+    dialogue: process.env.DIALOGUE_PROVIDER || 'stub', // groq | stub
   },
 
   // Caps on /call/connect — each call opens a paid STT websocket + per-turn
@@ -44,29 +44,29 @@ export const config = {
     max: num(process.env.CLIENT_RATE_LIMIT_MAX, 60),
   },
 
+  // Groq free tier only. Model ids and limits: console.groq.com/docs/models, /rate-limits.
   groq: {
     apiKey: process.env.GROQ_API_KEY || '',
-    model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
-  },
-  deepgram: {
-    apiKey: process.env.DEEPGRAM_API_KEY || '',
-    model: process.env.DEEPGRAM_MODEL || 'nova-2',
-    language: process.env.DEEPGRAM_LANGUAGE || '',
-    ttsModel: process.env.DEEPGRAM_TTS_MODEL || 'aura-asteria-en',
-  },
-  sarvam: {
-    apiKey: process.env.SARVAM_API_KEY || '',
-    sttModel: process.env.SARVAM_STT_MODEL || 'saaras:v4',
-    // hi-IN + codemix: one transcript for Hindi, English and Hinglish callers.
-    sttLanguage: process.env.SARVAM_STT_LANGUAGE || 'hi-IN',
-    sttMode: process.env.SARVAM_STT_MODE || 'codemix',
-    ttsModel: process.env.SARVAM_TTS_MODEL || 'bulbul:v4-flash',
-    ttsSpeakerEn: process.env.SARVAM_TTS_SPEAKER_EN || 'simran_en_customer',
-    ttsSpeakerHi: process.env.SARVAM_TTS_SPEAKER_HI || 'shubh_enhi_ads',
-    ttsSpeakerHinglish: process.env.SARVAM_TTS_SPEAKER_HINGLISH || 'shubh_enhi_ads',
-    ttsPace: num(process.env.SARVAM_TTS_PACE, 1.1),
-    llmModel: process.env.SARVAM_LLM_MODEL || 'sarvam-105b',
-    llmTimeoutMs: num(process.env.SARVAM_LLM_TIMEOUT_MS, 8000),
+    llmModel: process.env.GROQ_LLM_MODEL || 'openai/gpt-oss-20b', // live calls
+    // A different model for the eval, so test runs draw on a separate per-model daily quota.
+    evalModel: process.env.GROQ_EVAL_MODEL || 'qwen/qwen3.8-27b',
+    sttModel: process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo',
+    timeoutMs: num(process.env.GROQ_TIMEOUT_MS, 8000),
+    sttTimeoutMs: num(process.env.GROQ_STT_TIMEOUT_MS, 10000),
+    // Stop new demo calls once any daily quota (requests or tokens / audio) reaches this share.
+    budgetFraction: num(process.env.GROQ_BUDGET_FRACTION, 0.8),
+    // Not reported in Groq's headers, so taken from the free-tier table and counted locally.
+    tokensPerDay: num(process.env.GROQ_TPD_LIMIT, 200_000),
+    sttAudioSecondsPerDay: num(process.env.GROQ_STT_ASD_LIMIT, 28_800),
+    // Optional overrides for requests/day; by default the value Groq's headers report is used.
+    llmRequestBudget: num(process.env.DAILY_LLM_REQUEST_BUDGET, 0),
+    sttRequestBudget: num(process.env.DAILY_STT_REQUEST_BUDGET, 0),
+    // Engine actions whose reply goes through the LLM; the rest (first quote, clarify) use the
+    // fixed template, which costs no tokens. "all" sends every action to the LLM.
+    phraseActions: (process.env.LLM_PHRASE_ACTIONS || 'counter,hold,accept,final_offer,walk_away_ok')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   },
 
   // --- Hardening (2026-10) ---
@@ -110,11 +110,11 @@ export const config = {
   trustProxy: num(process.env.TRUST_PROXY, 1),
 
   // Public demo: calls without an API key go to the one client flagged isPublicDemo, under
-  // these caps, so a public link cannot drain the Sarvam credits.
+  // these caps, so a public link cannot use up the Groq free-tier quota.
   demo: {
-    maxCallSeconds: num(process.env.DEMO_MAX_CALL_SECONDS, 120),
-    maxConcurrentCalls: num(process.env.DEMO_MAX_CONCURRENT_CALLS, 2), // counts every live call
-    callsPerIpPerHour: num(process.env.DEMO_CALLS_PER_IP_PER_HOUR, 3),
+    maxCallSeconds: num(process.env.DEMO_MAX_CALL_SECONDS, 90),
+    maxConcurrentCalls: num(process.env.DEMO_MAX_CONCURRENT_CALLS, 1), // counts every live call
+    callsPerIpPerHour: num(process.env.DEMO_CALLS_PER_IP_PER_HOUR, 2),
     dailyVoiceMinutesCap: num(process.env.DAILY_VOICE_MINUTES_CAP, 15),
     videoUrl: process.env.DEMO_VIDEO_URL || '',
   },

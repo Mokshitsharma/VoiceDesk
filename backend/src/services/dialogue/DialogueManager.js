@@ -4,8 +4,7 @@ import { logger } from '../../util/logger.js';
 import { breakers } from '../../util/circuitBreaker.js';
 import { inc } from '../../util/metrics.js';
 import { sanitizeUtterance, detectInjection } from '../../util/sanitize.js';
-import { GroqDialogueProvider } from './GroqDialogueProvider.js';
-import { SarvamDialogueProvider } from './SarvamDialogueProvider.js';
+import { GroqLlm } from '../groq/GroqLlm.js';
 import { NegotiationEngine } from '../negotiation/NegotiationEngine.js';
 import { parseBuyerTurn } from '../negotiation/parser.js';
 import { detectLanguage } from '../negotiation/language.js';
@@ -15,20 +14,22 @@ import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../
 export const TEXTS = {
   reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
   escalate: { hinglish: 'Theek hai, main maalik se aapko call back karwata hoon.', hi: 'ठीक है, मैं मालिक से आपको कॉल बैक करवाता हूँ।', en: "Sure, I'll have the owner call you back shortly." },
+  busy: { hinglish: 'Maaf kijiye, abhi line busy hai. Ek minute baad phir call kijiye.', hi: 'माफ़ कीजिए, अभी लाइन व्यस्त है। एक मिनट बाद फिर कॉल कीजिए।', en: 'Sorry, the line is busy right now. Please try again in a minute.' },
   injection: { hinglish: 'Main apna rate ya tareeka nahi badal sakta. Bataiye, kya maal chahiye?', hi: 'मैं अपना रेट या तरीका नहीं बदल सकता। बताइए, क्या माल चाहिए?', en: "I can't change how I work or my rates. Which item do you need?" },
 };
 
-/** Picks the LLM from DIALOGUE_PROVIDER (sarvam | groq | stub). Returns null for stub or a missing key. */
+/** Picks the LLM from DIALOGUE_PROVIDER (groq | stub). Returns null for stub or a missing key. */
 export function createLlm() {
-  const p = config.providers.dialogue;
-  if (p === 'sarvam') {
-    if (config.sarvam.apiKey) return new SarvamDialogueProvider();
-    logger.warn('DIALOGUE_PROVIDER=sarvam but SARVAM_API_KEY is unset — replies use templates');
-  } else if (p === 'groq') {
-    if (config.groq.apiKey) return new GroqDialogueProvider();
+  if (config.providers.dialogue === 'groq') {
+    if (config.groq.apiKey) return new GroqLlm();
     logger.warn('DIALOGUE_PROVIDER=groq but GROQ_API_KEY is unset — replies use templates');
   }
   return null;
+}
+
+/** True when this engine action's reply goes through the LLM (LLM_PHRASE_ACTIONS). */
+export function phrasesWithLlm(action, actions = config.groq.phraseActions) {
+  return actions.includes('all') || actions.includes(action);
 }
 
 /**
@@ -53,17 +54,21 @@ export class DialogueManager {
     this.engine = new NegotiationEngine(this.clientConfig.products || [], this.clientConfig.negotiation || {});
     this.language = null;
     this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
+    this.phraseActions = deps.phraseActions || config.groq.phraseActions;
     this.llmMs = []; // per LLM call, for the eval report
+    this.usage = []; // per LLM call: { prompt, completion, reasoning, total, firstTokenMs, kind }
   }
 
-  async #llm(messages, opts) {
+  async #llm(messages, opts, kind) {
     if (!this.llm) return null;
     const t0 = performance.now();
     try {
-      return await this.breaker.exec(() => this.llm.complete(messages, opts));
+      return await this.breaker.exec(() => this.llm.complete(messages, { ...opts, onUsage: (u) => this.usage.push({ ...u, kind }) }));
     } catch (err) {
       inc('voicedesk_llm_failures_total');
-      logger.warn({ err: err.message }, 'llm call failed — using template');
+      // Rate limit / daily budget: the engine has already decided, so the template still
+      // answers the caller correctly, with no LLM call.
+      logger.warn({ err: err.message, code: err.code }, 'llm call failed — using template');
       return null;
     } finally {
       this.llmMs.push(performance.now() - t0);
@@ -102,7 +107,7 @@ export class DialogueManager {
 
     if (parsed.needsFallback && this.llm) {
       inc('voicedesk_extract_fallback_total');
-      const raw = await this.#llm(buildExtractMessages(text, products), { maxTokens: 80, temperature: 0, json: true });
+      const raw = await this.#llm(buildExtractMessages(text, products), { maxTokens: 80, temperature: 0, json: true }, 'extract');
       if (raw) {
         const x = parseExtractJson(raw, products);
         parsed = { ...parsed, sku: parsed.sku ?? x.sku, qty: parsed.qty ?? x.qty, offer: parsed.offer ?? x.offer, intent: parsed.intent ?? x.intent };
@@ -111,7 +116,7 @@ export class DialogueManager {
 
     const decision = this.engine.decide(parsed);
     let reply = null;
-    if (this.llm) {
+    if (this.llm && phrasesWithLlm(decision.action, this.phraseActions)) {
       reply = await this.#llm(
         buildPhraseMessages({
           decision,
@@ -121,7 +126,8 @@ export class DialogueManager {
           clientConfig: this.clientConfig,
           customer: this.customer.name ? this.customer : null,
         }),
-        { maxTokens: 120, temperature: 0.5 },
+        { maxTokens: 80, temperature: 0.5 },
+        'phrase',
       );
     }
     let out = reply == null ? { text: safeTemplate(decision, lang), blocked: false } : guardReply(reply, decision, lang);

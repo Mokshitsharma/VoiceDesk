@@ -12,7 +12,7 @@ Buyers are scripted bots, not people, so close rate and margins describe this en
 | Avg final price above floor (closed deals) | ₹19.1 per unit, 1.12% |
 | Floor violations (replies + deals) | **0** |
 | Avg concession rounds | 1.83 |
-| LLM replies replaced by the guard | 31 of 255 LLM calls |
+| LLM replies replaced by the guard | 23 of 192 LLM calls |
 | Avg LLM latency | 0.0 ms (p95 0.0 ms) — mock, not a real model |
 
 ## By archetype
@@ -37,7 +37,7 @@ Floor ₹2300, opening ₹2350, buyer's walk-away price ₹2318.
 - **buyer:** Ramesh bol raha hoon
 - **agent:** Namaste Ramesh ji! Bataiye, kya chahiye?  [customer_identified]
 - **buyer:** bhai basmati rice ka rate kya hai, 8 bori chahiye
-- **agent:** Dekhiye, ₹2350 per bori. sahi rate hai.  [quote ₹2350]
+- **agent:** Basmati Chawal 25 kg ka rate ₹2350 per bori hai.  [quote ₹2350]
 - **buyer:** 1927 mein do na bhai
 - **agent:** Dekhiye, ₹2330 per bori, sahi rate hai.  [counter ₹2330]
 - **buyer:** ₹2066 final karo

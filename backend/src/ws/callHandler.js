@@ -5,7 +5,7 @@ import { PipelineTimer } from '../util/pipelineTimer.js';
 import { rms, frameDurationMs } from './audio.js';
 import { createStt, sttAvailable } from '../services/stt/index.js';
 import { createTts } from '../services/tts/index.js';
-import { DialogueManager } from '../services/dialogue/DialogueManager.js';
+import { DialogueManager, TEXTS } from '../services/dialogue/DialogueManager.js';
 import { ConversationState, State } from '../services/dialogue/conversationState.js';
 import { findCustomer } from '../services/customers.js';
 import { Client } from '../models/Client.js';
@@ -167,10 +167,17 @@ export class CallHandler {
         this.log.error({ err: err.message }, 'caller utterance handling failed'),
       );
     });
-    // SttProvider extends EventEmitter and DeepgramSttProvider emits 'error' on
-    // websocket failures — Node treats an unlistened 'error' event as fatal
+    // SttProvider extends EventEmitter and a real provider emits 'error' on
+    // request failures — Node treats an unlistened 'error' event as fatal
     // (throws and crashes the process), so this listener isn't optional.
     this.stt.on('error', (err) => {
+      // Free-tier limit (429 after one retry, or today's budget used up): say so, then end.
+      if (err.code === 'RATE_LIMITED' || err.code === 'BUDGET_EXHAUSTED') {
+        this.log.warn({ err: err.message }, 'stt over its limit — busy line, ending call');
+        const lang = this.dialogue.language || this.clientConfig.language || 'hinglish';
+        this.#speak(TEXTS.busy[lang] || TEXTS.busy.hinglish, 'busy').finally(() => this.#endCall(err.code === 'BUDGET_EXHAUSTED' ? 'daily_limit' : 'busy'));
+        return;
+      }
       this.log.warn({ err: err.message }, 'stt error — ending call');
       this.#endCall('stt_error');
     });

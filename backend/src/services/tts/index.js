@@ -1,6 +1,4 @@
 import { TtsProvider } from './TtsProvider.js';
-import { DeepgramTtsProvider } from './DeepgramTtsProvider.js';
-import { SarvamTtsProvider } from './SarvamTtsProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { float32ToPcm16 } from '../../ws/audio.js';
@@ -42,7 +40,7 @@ export class EchoTtsProvider extends TtsProvider {
 }
 
 /**
- * Fallback chain: primary (Sarvam or Deepgram) behind a circuit breaker, then the offline echo
+ * Fallback chain: a primary server voice behind a circuit breaker, then the offline echo
  * tones. Falls back only if the primary fails before its first audio chunk — once
  * audio has started we never splice two voices together mid-sentence.
  */
@@ -80,13 +78,13 @@ export class FallbackTtsProvider extends TtsProvider {
   }
 }
 
+// No server-side voice: live calls are spoken by the browser (speechSynthesis). The interface
+// and the fallback chain stay so a server voice can be added later behind them.
 const REGISTRY = {
   echo: () => new EchoTtsProvider(),
-  deepgram: () => new FallbackTtsProvider(new DeepgramTtsProvider(), new EchoTtsProvider()),
-  sarvam: () => new FallbackTtsProvider(new SarvamTtsProvider(), new EchoTtsProvider()),
 };
 
-const KEY_OF = { deepgram: () => config.deepgram.apiKey, sarvam: () => config.sarvam.apiKey };
+const KEY_OF = {};
 
 export function createTts() {
   const key = config.providers.tts;

@@ -19,6 +19,7 @@ import { inc, renderMetrics } from './util/metrics.js';
 import { breakers } from './util/circuitBreaker.js';
 import { postCallQueue } from './services/calls/postCall.js';
 import { admitDemoCall, releaseDemoCall, demoSecondsLeft } from './ws/demoLimiter.js';
+import { liveBudgetOk } from './services/groq/quota.js';
 import { Client } from './models/Client.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -120,11 +121,12 @@ export function createServer({
       demo = null;
     }
     const secondsLeft = demo ? await demoSecondsLeft() : 0;
+    const budget = await liveBudgetOk();
     res.json({
       enabled: !!demo,
       businessName: demo?.businessName || null,
       maxCallSeconds: config.demo.maxCallSeconds,
-      limitReached: !!demo && secondsLeft < 15,
+      limitReached: !!demo && (secondsLeft < 15 || !budget.ok),
       minutesLeftToday: Math.floor(secondsLeft / 60),
       videoUrl: config.demo.videoUrl || null,
     });
@@ -265,6 +267,11 @@ export function createServer({
       // checked before any STT/TTS/LLM work starts.
       let admission = null;
       if (isDemo) {
+        // Groq free tier: no new demo call once today's LLM or Whisper budget is used up.
+        if (!(await liveBudgetOk()).ok) {
+          logger.warn('demo call rejected — groq daily budget used up');
+          return fail(429, 'demo limit reached for today', 'daily_limit');
+        }
         admission = await admitDemoCall(ip, activeCalls());
         if (!admission.ok) {
           logger.warn({ reason: admission.code }, 'demo call rejected');

@@ -1,6 +1,6 @@
 # Render Blueprint: public demo of the VoiceDesk bargaining agent on the free plan.
 # Render -> New -> Blueprint -> pick this repo, then fill in the values marked sync:false.
-# Before going public: set a spending limit / alert in the Sarvam dashboard as well.
+# Groq free tier only: no billing set up on the Groq account means no charges.
 services:
   - type: web
     runtime: node
@@ -23,22 +23,26 @@ services:
       - key: TRUST_PROXY
         value: "1"
       - key: STT_PROVIDER
-        value: sarvam
+        value: groq
       - key: TTS_PROVIDER
-        value: sarvam
+        value: echo # replies are spoken by the caller's browser
       - key: DIALOGUE_PROVIDER
-        value: sarvam
+        value: groq
+      - key: GROQ_LLM_MODEL
+        value: openai/gpt-oss-20b
+      - key: GROQ_STT_MODEL
+        value: whisper-large-v3-turbo
       - key: AI_DISCLOSURE
         value: "Yeh ek AI demo call hai, aur call record ho sakti hai."
       - key: DEMO_MAX_CALL_SECONDS
-        value: "120"
+        value: "90"
       - key: DEMO_MAX_CONCURRENT_CALLS
-        value: "2"
+        value: "1"
       - key: DEMO_CALLS_PER_IP_PER_HOUR
-        value: "3"
+        value: "2"
       - key: DAILY_VOICE_MINUTES_CAP
         value: "15"
-      - key: SARVAM_API_KEY
+      - key: GROQ_API_KEY
         sync: false
       - key: MONGODB_URI # e.g. a free MongoDB Atlas M0 cluster; run `npm run seed:demo` against it once
         sync: false

@@ -1,6 +1,5 @@
 import { SttProvider } from './SttProvider.js';
-import { DeepgramSttProvider } from './DeepgramSttProvider.js';
-import { SarvamSttProvider } from './SarvamSttProvider.js';
+import { GroqWhisperSttProvider } from './GroqWhisperSttProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { breakers } from '../../util/circuitBreaker.js';
@@ -29,12 +28,11 @@ export class EchoSttProvider extends SttProvider {
 
 const REGISTRY = {
   echo: () => new EchoSttProvider(),
-  deepgram: () => new DeepgramSttProvider(),
-  sarvam: () => new SarvamSttProvider(),
+  groq: () => new GroqWhisperSttProvider(),
 };
 
 /** Vendor key each real provider needs; without it the provider falls back to echo. */
-const KEY_OF = { deepgram: () => config.deepgram.apiKey, sarvam: () => config.sarvam.apiKey };
+const KEY_OF = { groq: () => config.groq.apiKey };
 
 export function createStt() {
   const key = config.providers.stt;

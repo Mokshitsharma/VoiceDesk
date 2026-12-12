@@ -1,6 +1,6 @@
 /**
  * Streaming speech-to-text interface. Keep vendors behind this so latency /
- * quality tuning can swap Whisper <-> Deepgram <-> others without touching the
+ * quality tuning can swap vendors without touching the
  * call pipeline (spec §10.2).
  *
  * Lifecycle per call:
