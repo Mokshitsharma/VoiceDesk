@@ -4,6 +4,8 @@ import { logger } from './util/logger.js';
 import { connectMongo, getRedis } from './config/db.js';
 import { createServer } from './app.js';
 import { attachInvalidationBus } from './middleware/auth.js';
+import { configureDemoLimiter } from './ws/demoLimiter.js';
+import { RedisCounterStore } from './util/counterStore.js';
 
 async function main() {
   await connectMongo();
@@ -13,6 +15,8 @@ async function main() {
     const sub = new Redis(config.redisUrl, { lazyConnect: false, maxRetriesPerRequest: 1 });
     sub.on('error', (err) => logger.warn({ err: err.message }, 'redis sub error'));
     attachInvalidationBus(redis, sub);
+    // Demo rate limits survive restarts / span instances when Redis is there; memory otherwise.
+    configureDemoLimiter({ store: new RedisCounterStore(redis) });
   }
 
   const { server, shutdown } = createServer();

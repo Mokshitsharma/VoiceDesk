@@ -18,6 +18,8 @@ import { resolveApiKey as defaultResolveApiKey, cacheStats } from './middleware/
 import { inc, renderMetrics } from './util/metrics.js';
 import { breakers } from './util/circuitBreaker.js';
 import { postCallQueue } from './services/calls/postCall.js';
+import { admitDemoCall, releaseDemoCall, demoSecondsLeft } from './ws/demoLimiter.js';
+import { Client } from './models/Client.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(__dirname, '../../frontend');
@@ -39,11 +41,37 @@ export function isOriginAllowed(origin, host, allowed = config.security.allowedO
 }
 
 /**
+ * Caller IP for the WebSocket upgrade. Behind TRUST_PROXY trusted hops (Render: 1) the
+ * client is the entry that many places from the end of X-Forwarded-For; entries before it
+ * are client-supplied and ignored. With TRUST_PROXY=0 the socket address is used.
+ */
+export function clientIpOf(req, hops = config.trustProxy) {
+  const direct = req.socket?.remoteAddress || 'unknown';
+  if (!hops) return direct;
+  const xff = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!xff.length) return direct;
+  return xff[Math.max(0, xff.length - hops)];
+}
+
+let demoCache = { client: null, expires: 0 };
+/** The one client flagged isPublicDemo (cached briefly). Null if none or no DB. */
+export async function defaultResolveDemoClient() {
+  if (demoCache.expires > Date.now()) return demoCache.client;
+  const client = await Client.findOne({ isPublicDemo: true });
+  demoCache = { client, expires: Date.now() + config.clientCacheTtlMs };
+  return client;
+}
+
+/**
  * Builds the HTTP + WebSocket server without listening. Dependencies are injectable so
  * the integration tests run offline with mocked STT/TTS/LLM and no MongoDB.
  */
 export function createServer({
   resolveApiKey = defaultResolveApiKey,
+  resolveDemoClient = defaultResolveDemoClient,
   mongoReady = defaultMongoReady,
   handlerDeps = {},
 } = {}) {
@@ -52,6 +80,7 @@ export function createServer({
 
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
   app.use((req, res, next) => {
     req.id = randomUUID();
     res.setHeader('x-request-id', req.id);
@@ -81,8 +110,25 @@ export function createServer({
   );
   app.use(express.json({ limit: '100kb' }));
 
-  // Lets the public demo page prefill the demo business's key. Returns null outside demo mode.
-  app.get('/demo-config', (_req, res) => res.json({ apiKey: config.demoApiKey || null }));
+  // Public call page: is there a demo business, and is today's voice budget used up?
+  // Never returns an API key — demo calls authenticate as {type:"auth",demo:true}.
+  app.get('/demo-config', async (_req, res) => {
+    let demo = null;
+    try {
+      demo = mongoReady() ? await resolveDemoClient() : null;
+    } catch {
+      demo = null;
+    }
+    const secondsLeft = demo ? await demoSecondsLeft() : 0;
+    res.json({
+      enabled: !!demo,
+      businessName: demo?.businessName || null,
+      maxCallSeconds: config.demo.maxCallSeconds,
+      limitReached: !!demo && secondsLeft < 15,
+      minutesLeftToday: Math.floor(secondsLeft / 60),
+      videoUrl: config.demo.videoUrl || null,
+    });
+  });
 
   // Liveness: the process is up.
   app.get('/healthz', (_req, res) =>
@@ -153,7 +199,8 @@ export function createServer({
 
   /**
    * Auth happens in the FIRST WebSocket message — {"type":"auth","apiKey":"..."} — so the
-   * key never appears in a URL, proxy access log or browser history. Anything else first,
+   * key never appears in a URL, proxy access log or browser history. The public call page
+   * sends {"type":"auth","demo":true} instead and reaches the isPublicDemo client only. Anything else first,
    * or nothing within WS_AUTH_TIMEOUT_MS, closes the socket with 4401.
    */
   function authenticate(ws, req) {
@@ -165,11 +212,11 @@ export function createServer({
         state.pendingAuth--;
       }
     };
-    const fail = (code, reason) => {
+    const fail = (code, reason, limit) => {
       finish();
-      inc('voicedesk_ws_rejected_total', { reason });
+      inc('voicedesk_ws_rejected_total', { reason: limit || reason });
       if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify({ type: 'error', code, reason }));
+        ws.send(JSON.stringify({ type: 'error', code, reason, ...(limit ? { limit } : {}) }));
         ws.close(code === 429 ? 4429 : code === 503 ? 4503 : 4401, reason);
       }
     };
@@ -197,31 +244,57 @@ export function createServer({
           msg = null;
         }
       }
-      if (!msg || msg.type !== 'auth' || typeof msg.apiKey !== 'string') return fail(401, 'auth required');
+      const isDemo = msg?.type === 'auth' && msg.demo === true && msg.apiKey == null;
+      if (!msg || msg.type !== 'auth' || (!isDemo && typeof msg.apiKey !== 'string')) return fail(401, 'auth required');
 
       let client;
       try {
-        client = await resolveApiKey(msg.apiKey);
+        client = isDemo ? await resolveDemoClient() : await resolveApiKey(msg.apiKey);
       } catch (err) {
-        logger.error({ err: err.message }, 'api key lookup failed during ws auth');
+        logger.error({ err: err.message }, 'client lookup failed during ws auth');
         return fail(503, 'auth unavailable');
       }
-      if (!client) return fail(401, 'invalid api key');
+      if (!client) return fail(401, isDemo ? 'no public demo configured' : 'invalid api key');
       if (ws.readyState !== ws.OPEN) return finish();
 
-      // Direct remote address only — NOT X-Forwarded-For, which a client can spoof.
-      // (Behind a trusted load balancer, set the per-IP cap accordingly; see docs/architecture.md.)
-      const ip = req.socket.remoteAddress || 'unknown';
+      // X-Forwarded-For only from TRUST_PROXY trusted hops (see clientIpOf).
+      const ip = clientIpOf(req);
       const clientId = client._id.toString();
+
+      // Public demo: daily voice budget, 2 concurrent calls, N calls per IP per hour —
+      // checked before any STT/TTS/LLM work starts.
+      let admission = null;
+      if (isDemo) {
+        admission = await admitDemoCall(ip, activeCalls());
+        if (!admission.ok) {
+          logger.warn({ reason: admission.code }, 'demo call rejected');
+          return fail(429, admission.reason, admission.code);
+        }
+      }
       const slot = await tryAcquireCallSlot(ip, clientId);
       if (!slot.ok) {
+        await releaseDemoCall(admission, 0);
         logger.warn({ clientId, reason: slot.reason }, 'call rejected — rate limited');
         return fail(429, slot.reason);
       }
       finish();
-      if (ws.readyState !== ws.OPEN) return releaseCallSlot(ip, clientId);
+      if (ws.readyState !== ws.OPEN) {
+        await releaseDemoCall(admission, 0);
+        return releaseCallSlot(ip, clientId);
+      }
       ws.off('message', buffer);
-      const handler = new CallHandler(ws, client, handlerDeps);
+      const handler = new CallHandler(
+        ws,
+        client,
+        handlerDeps,
+        isDemo
+          ? {
+              isPublicDemo: true,
+              maxCallMs: admission.maxCallSeconds * 1000,
+              onEnd: ({ durationSec }) => releaseDemoCall(admission, durationSec).catch(() => {}),
+            }
+          : {},
+      );
       handlers.add(handler);
       for (const [d, b] of early.splice(0)) ws.emit('message', d, b);
       ws.on('close', () => {
