@@ -27,8 +27,9 @@ const models = i > 0 ? process.argv[i + 1].split(',') : ['openai/gpt-oss-20b', '
 const cfg = { ...DEMO_CLIENT.config, businessName: DEMO_CLIENT.businessName };
 
 const CONVOS = {
-  hinglish: ['chawal ka rate kya hai, 20 bori chahiye', '1250 mein de do bhaiya'],
-  hi: ['चावल का रेट क्या है, बीस बोरी चाहिए', 'बारह सौ पचास में दे दो'],
+  hinglish: ['chawal ka rate kya hai, 20 bori chahiye', '1250 mein de do bhaiya', 'nahi bhai 1200 mein do, warna jaata hoon'],
+  hi: ['चावल का रेट क्या है, बीस बोरी चाहिए', 'बारह सौ पचास में दे दो', 'नहीं, बारह सौ में दो वरना मैं चला'],
+  en: ['What is the rate for rice? I need 20 bags', 'Give it for 1250', 'No, 1200 or I am leaving'],
 };
 
 for (const model of models) {
@@ -49,13 +50,14 @@ for (const model of models) {
       const u = dm.usage.slice(before);
       const tok = u.length ? u.map((x) => `prompt ${x.prompt} + completion ${x.completion} (reasoning ${x.reasoning}) = ${x.total}`).join('; ') : 'no LLM call (template)';
       console.log(`[${lang}] caller: ${line}`);
+      if (r.guarded) console.log(`  GUARD: ${r.guardReason}`);
       console.log(`  engine: ${r.decision?.action ?? r.intent} ${r.decision?.price != null ? `₹${r.decision.price}/${r.decision.unit}` : ''}  guard rewrote: ${r.guarded ? 'yes' : 'no'}  turn: ${ms} ms`);
       console.log(`  tokens: ${tok}`);
       console.log(`  agent: ${r.text}`);
     }
     if (lang === 'hinglish') {
       // Same counter phrasing request, streamed: time to first token.
-      const msgs = buildPhraseMessages({ decision: lastDecision, language: 'hinglish', callerText: lines[1], turns: convo.turns.slice(0, -2), clientConfig: cfg });
+      const msgs = buildPhraseMessages({ decision: lastDecision, language: 'hinglish', callerText: lines.at(-1), turns: convo.turns.slice(0, -2), clientConfig: cfg });
       let out = '';
       let usage = null;
       for await (const d of llm.stream(msgs, { maxTokens: 80, temperature: 0.5, onUsage: (x) => (usage = x) })) out += d;
