@@ -41,6 +41,13 @@ export function isEchoOf(text, agentTexts) {
 }
 const round = (v) => (v == null ? null : Math.round(v));
 
+/** A typed profile name made safe to speak and to put in a prompt: letters only, two words. */
+export function spokenName(name) {
+  const words = String(name ?? '').normalize('NFKC').replace(/[^\p{L}\p{M}\s]/gu, ' ').trim().split(/\s+/).filter((w) => w.length >= 2);
+  const out = words.slice(0, 2).map((w) => w.slice(0, 20)).join(' ');
+  return out.length >= 2 ? out : null;
+}
+
 const DEFAULT_CONFIG = new Client().config.toObject();
 
 const TIME_UP = {
@@ -71,7 +78,8 @@ export class CallHandler {
    *   constructor does no lookup and trusts nothing from the connection itself —
    *   the identity of the call is whatever was authenticated before it got here.
    * @param {object} [deps] test seams: { createStt, tts, llm, onTurn, persist, customerLookup }
-   * @param {{ isPublicDemo?: boolean, maxCallMs?: number, onEnd?: (info: { durationSec: number }) => void }} [opts]
+   * @param {{ isPublicDemo?: boolean, maxCallMs?: number, onEnd?: (info: { durationSec: number }) => void,
+   *   customer?: { name?: string, phone?: string } | null }} [opts]
    *   public demo calls get a shorter time limit and report their duration for the daily cap
    */
   constructor(ws, client, deps = {}, opts = {}) {
@@ -98,6 +106,11 @@ export class CallHandler {
       ...(deps.llm !== undefined ? { llm: deps.llm } : {}),
       customerLookup: deps.customerLookup || ((q) => findCustomer(this.clientId, q)),
     });
+    // Demo visitor with a profile: name and number are known before the call starts.
+    const known = opts.customer || null;
+    const knownName = spokenName(known?.name);
+    if (knownName) this.dialogue.customer.name = knownName;
+    if (known?.phone && /^[6-9]\d{9}$/.test(known.phone)) this.dialogue.customer.phone = known.phone;
     this.timings = []; // per-turn { stt_ms, llm_ms, tts_ms, total_ms, intent }
     this.frameWindowStart = Date.now();
     this.framesInWindow = 0;
@@ -182,7 +195,9 @@ export class CallHandler {
           // requests skip the TLS handshake (no tokens, no request quota used).
           if (!this.deps.createStt && !this.deps.llm) prewarmGroq().then((ms) => ms != null && this.log.debug({ ms }, 'groq prewarmed'));
           // AI + recording disclosure is always spoken first (cannot be disabled per client).
-          const intro = [config.security.aiDisclosure, this.clientConfig.greeting].filter(Boolean).join(' ');
+          const name = this.dialogue.customer.name;
+          const greeting = name && this.clientConfig.greetingKnown ? this.clientConfig.greetingKnown.replace('{name}', name) : this.clientConfig.greeting;
+          const intro = [config.security.aiDisclosure, greeting].filter(Boolean).join(' ');
           this.#speak(intro, 'greeting');
         }
         break;

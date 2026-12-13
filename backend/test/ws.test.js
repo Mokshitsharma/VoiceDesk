@@ -27,7 +27,7 @@ before(async () => {
   config.demo.requireProfile = false; // turned on in the profile test only
   srv = createServer({
     resolveApiKey: async (k) => KEYS[k] || null,
-    findLead: async (t) => (t === 'lead-token-for-the-ws-tests-1234' ? { _id: 'lead1', name: 'Asha' } : null),
+    findLead: async (t) => (t === 'lead-token-for-the-ws-tests-1234' ? { _id: 'lead1', name: 'Asha <b>Verma', phone: '9876543210' } : null),
     takeAccountCall: async () => (accountCalls++ < 1),
     resolveDemoClient: async () => (demoEnabled ? tenantDemo : null),
     mongoReady: () => true,
@@ -321,8 +321,11 @@ test('demo profile: without a valid profile token a demo call is refused with no
     const c = await closed(none);
     assert.equal(c.code, 4401);
     assert.equal(none.msgs.find((m) => m.type === 'error')?.limit, 'no_profile');
-    const ok = connect({ first: JSON.stringify({ type: 'auth', demo: true, lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.2', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
-    await waitFor(() => ok.msgs.find((m) => m.type === 'agent_text'));
+    const ok = connect({ first: JSON.stringify({ type: 'auth', demo: true, shop: 'kirana', lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.2', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
+    const greet = await waitFor(() => ok.msgs.find((m) => m.type === 'agent_text'));
+    // The profile's name is used (made safe to speak), and the agent does not ask for it again.
+    assert.match(greet.text, /Namaste Asha Verma ji/);
+    assert.doesNotMatch(greet.text, /naam/i);
     ok.ws.close();
     await closed(ok);
     // the same account again today: try again tomorrow

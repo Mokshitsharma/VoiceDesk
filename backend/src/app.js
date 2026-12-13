@@ -406,6 +406,8 @@ export function createServer({
               callConfig,
               shopId,
               leadId: lead?._id ?? null,
+              // The profile's name and number: the agent greets by name and does not ask again.
+              customer: lead ? { name: lead.name, phone: lead.phone } : null,
               maxCallMs: admission.maxCallSeconds * 1000,
               onEnd: ({ durationSec }) => releaseDemoCall(admission, durationSec).catch(() => {}),
             }
