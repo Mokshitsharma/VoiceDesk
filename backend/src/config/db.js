@@ -17,13 +17,40 @@ export async function connectMongo() {
     return null;
   }
   try {
-    await mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 3000 });
+    await mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 10_000 });
     logger.info('MongoDB connected');
     return mongoose.connection;
   } catch (err) {
-    logger.warn({ err: err.message }, 'MongoDB unavailable — continuing without it');
+    logger.warn({ err: err.message }, 'MongoDB unavailable — continuing without it, retrying in the background');
+    retryMongo();
     return null;
   }
+}
+
+/**
+ * Keeps trying to connect after a failed start (Atlas access list changed, a slow first DNS /
+ * TLS handshake on a cold host), so the server does not stay without its database until the
+ * next restart. Backs off from 5 s to 60 s.
+ */
+let retrying = false;
+function retryMongo(delayMs = 5000) {
+  if (retrying) return;
+  retrying = true;
+  const attempt = (wait) => {
+    const t = setTimeout(async () => {
+      if (mongoose.connection.readyState === 1) return void (retrying = false);
+      try {
+        await mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 10_000 });
+        retrying = false;
+        logger.info('MongoDB connected (after retry)');
+      } catch (err) {
+        logger.warn({ err: err.message, nextRetryMs: Math.min(wait * 2, 60_000) }, 'MongoDB still unavailable');
+        attempt(Math.min(wait * 2, 60_000));
+      }
+    }, wait);
+    t.unref?.();
+  };
+  attempt(delayMs);
 }
 
 export function getRedis() {
