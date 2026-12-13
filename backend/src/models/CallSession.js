@@ -47,6 +47,7 @@ const CallTurnSchema = new Schema({
   llmMs: Number,
   ttsMs: Number,
   totalMs: Number,
+  firstSentenceMs: Number, // browser voice: transcript -> first guarded sentence sent
   createdAt: { type: Date, default: Date.now },
 });
 CallTurnSchema.index({ callId: 1, index: 1 }, { unique: true });

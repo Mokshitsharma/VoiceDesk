@@ -18,6 +18,11 @@ export const config = {
     // sustained voiced duration required to treat it as real barge-in, not a
     // single-frame mic pop or speaker-bleed blip while the agent is talking
     vadBargeInMs: num(process.env.VAD_BARGE_IN_MS, 200),
+    // Browser voice: the agent's speech comes out of the speakers outside the page's echo
+    // cancellation, so barge-in needs a louder and longer run of speech to tell the caller
+    // apart from the agent's own voice in the mic.
+    browserBargeInMs: num(process.env.VAD_BROWSER_BARGE_IN_MS, 400),
+    browserBargeInEnergyFactor: num(process.env.VAD_BROWSER_BARGE_IN_ENERGY_FACTOR, 2.5),
   },
 
   providers: {

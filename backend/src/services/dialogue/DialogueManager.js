@@ -8,7 +8,8 @@ import { GroqLlm } from '../groq/GroqLlm.js';
 import { NegotiationEngine } from '../negotiation/NegotiationEngine.js';
 import { parseBuyerTurn } from '../negotiation/parser.js';
 import { detectLanguage } from '../negotiation/language.js';
-import { guardReply, safeTemplate } from '../negotiation/guard.js';
+import { guardReply, safeTemplate, checkReply } from '../negotiation/guard.js';
+import { SentenceSplitter, splitSentences } from '../speech/sentences.js';
 import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
 
 export const TEXTS = {
@@ -76,20 +77,79 @@ export class DialogueManager {
   }
 
   /**
+   * One caller utterance -> the agent's reply.
+   *
+   * With opts.onSentence the reply is delivered sentence by sentence as soon as each is
+   * ready (and guarded): fixed lines and templates at once, LLM phrasing streamed token by
+   * token. opts.signal (barge-in) stops the LLM stream. Without onSentence the whole reply
+   * is produced first (eval, tests).
    * @param {string} userText
    * @param {import('./conversationState.js').ConversationState} convo
-   * @returns {Promise<{ text: string, intent: string, decision?: object, language: string }>}
+   * @param {{ onSentence?: (text: string) => void, signal?: AbortSignal }} [opts]
+   * @returns {Promise<{ text: string, intent: string, decision?: object, language: string, guarded?: boolean,
+   *   guardReason?: string|null, phrased?: boolean, interrupted?: boolean, llmFirstTokenMs?: number|null }>}
    */
-  async respond(userText, convo) {
-    const text = sanitizeUtterance(userText);
-    const lang = (this.language = detectLanguage(text, this.language));
-    if (!text) return { text: TEXTS.reprompt[lang], intent: 'reprompt', language: lang };
+  async respond(userText, convo, opts = {}) {
+    const emit = (t) => {
+      if (opts.onSentence) for (const s of splitSentences(t)) opts.onSentence(s);
+    };
+    const prep = await this.#prepare(userText, convo);
+    if (prep.done) {
+      emit(prep.done.text);
+      return prep.done;
+    }
+    const { decision, lang, text, welcome } = prep;
+    const base = { intent: decision.action, decision, language: lang };
+    if (welcome) emit(welcome);
 
-    if (convo.isEscalation(text)) return { text: TEXTS.escalate[lang], intent: 'escalate', language: lang };
+    if (!this.llm || !phrasesWithLlm(decision.action, this.phraseActions)) {
+      const t = safeTemplate(decision, lang);
+      emit(t);
+      return { ...base, text: welcome ? `${welcome} ${t}` : t, guarded: false, guardReason: null, phrased: false };
+    }
+    const messages = buildPhraseMessages({
+      decision,
+      language: lang,
+      callerText: text,
+      turns: convo.turns.slice(0, -1),
+      clientConfig: this.clientConfig,
+      customer: this.customer.name ? this.customer : null,
+    });
+
+    if (opts.onSentence && typeof this.llm.stream === 'function') {
+      const r = await this.#streamPhrase(messages, decision, lang, opts);
+      return { ...base, ...r, text: welcome ? `${welcome} ${r.text}` : r.text };
+    }
+
+    const reply = await this.#llm(messages, { maxTokens: 80, temperature: 0.5 }, 'phrase');
+    let out = reply == null ? { text: safeTemplate(decision, lang), blocked: false } : guardReply(reply, decision, lang);
+    if (out.blocked) {
+      inc('voicedesk_price_guard_blocked_total');
+      logger.warn({ reason: out.reason, action: decision.action }, 'price guard replaced LLM reply');
+    }
+    emit(out.text);
+    if (welcome) out = { ...out, text: `${welcome} ${out.text}` };
+    return { ...base, text: out.text, guarded: !!out.blocked, guardReason: out.reason || null, phrased: reply != null };
+  }
+
+  /**
+   * Everything before phrasing: language, escalation, injection, caller id, FAQ, parsing and
+   * the engine's decision. Returns { done } for a fixed reply, else { decision, lang, text, welcome }.
+   */
+  async #prepare(userText, convo) {
+    const text = sanitizeUtterance(userText);
+    let lang = detectLanguage(text, this.language);
+    // Browser with no Hindi voice: Devanagari would be read out by an English voice (or not at
+    // all), so Hindi callers get romanised Hinglish replies instead.
+    if (lang === 'hi' && this.romanOnly) lang = 'hinglish';
+    this.language = lang;
+    if (!text) return { done: { text: TEXTS.reprompt[lang], intent: 'reprompt', language: lang } };
+
+    if (convo.isEscalation(text)) return { done: { text: TEXTS.escalate[lang], intent: 'escalate', language: lang } };
 
     if (detectInjection(text)) {
       inc('voicedesk_injection_blocked_total');
-      return { text: TEXTS.injection[lang], intent: 'injection_blocked', language: lang };
+      return { done: { text: TEXTS.injection[lang], intent: 'injection_blocked', language: lang } };
     }
 
     const products = this.clientConfig.products || [];
@@ -98,11 +158,11 @@ export class DialogueManager {
     // Returning customer: recognised by phone or by the name asked for in the greeting.
     const welcome = await this.#identify(parsed, lang);
     const nothingElse = !parsed.sku && !parsed.hasNumbers && !parsed.intent;
-    if (welcome && nothingElse) return { text: welcome, intent: 'customer_identified', language: lang };
+    if (welcome && nothingElse) return { done: { text: welcome, intent: 'customer_identified', language: lang } };
 
     if (!parsed.sku && !parsed.hasNumbers) {
       const faq = this.#matchFaq(text, !this.engine.activeSku);
-      if (faq) return { text: faq.answer, intent: 'faq', language: lang };
+      if (faq) return { done: { text: faq.answer, intent: 'faq', language: lang } };
     }
 
     if (parsed.needsFallback && this.llm) {
@@ -113,30 +173,88 @@ export class DialogueManager {
         parsed = { ...parsed, sku: parsed.sku ?? x.sku, qty: parsed.qty ?? x.qty, offer: parsed.offer ?? x.offer, intent: parsed.intent ?? x.intent };
       }
     }
+    return { decision: this.engine.decide(parsed), lang, text, welcome };
+  }
 
-    const decision = this.engine.decide(parsed);
-    let reply = null;
-    if (this.llm && phrasesWithLlm(decision.action, this.phraseActions)) {
-      reply = await this.#llm(
-        buildPhraseMessages({
-          decision,
-          language: lang,
-          callerText: text,
-          turns: convo.turns.slice(0, -1),
-          clientConfig: this.clientConfig,
-          customer: this.customer.name ? this.customer : null,
-        }),
-        { maxTokens: 80, temperature: 0.5 },
-        'phrase',
-      );
+  /**
+   * Streams the LLM's phrasing and hands out each sentence once it passes the guard. A
+   * sentence that fails stops the stream; if the decided price was not said by then (or
+   * nothing was said), the template follows, so the caller always hears the decided price.
+   */
+  async #streamPhrase(messages, decision, lang, { onSentence, signal }) {
+    const said = [];
+    let saysPrice = decision.price == null;
+    let reason = null;
+    let firstTokenMs = null;
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const t0 = performance.now();
+    const speak = (s) => {
+      const c = checkReply(s, decision, { requirePrice: false });
+      if (!c.ok) {
+        reason = c.reason;
+        return false;
+      }
+      saysPrice = saysPrice || c.saysPrice;
+      said.push(s);
+      onSentence(s);
+      return true;
+    };
+    let failed = false;
+    try {
+      if (!this.breaker.canRequest()) throw new Error('llm circuit open');
+      const splitter = new SentenceSplitter();
+      stream: for await (const delta of this.llm.stream(messages, {
+        maxTokens: 80,
+        temperature: 0.5,
+        signal: ac.signal,
+        onUsage: (u) => this.usage.push({ ...u, kind: 'phrase' }),
+      })) {
+        if (firstTokenMs == null) firstTokenMs = Math.round(performance.now() - t0);
+        for (const s of splitter.push(delta)) {
+          if (!speak(s)) {
+            ac.abort();
+            break stream;
+          }
+        }
+      }
+      this.breaker.onSuccess();
+      const rest = splitter.flush();
+      if (rest && !reason && !signal?.aborted) {
+        // A reply cut off by the token limit ends mid-sentence: drop that fragment.
+        if (this.llm.lastFinishReason === 'length') reason = 'truncated: token limit';
+        else speak(rest);
+      }
+    } catch (err) {
+      if (!ac.signal.aborted || signal?.aborted) {
+        if (!signal?.aborted) {
+          failed = true;
+          this.breaker.onFailure();
+          inc('voicedesk_llm_failures_total');
+          logger.warn({ err: err.message, code: err.code }, 'llm stream failed — using template');
+        }
+      }
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      this.llmMs.push(performance.now() - t0);
     }
-    let out = reply == null ? { text: safeTemplate(decision, lang), blocked: false } : guardReply(reply, decision, lang);
-    if (out.blocked) {
+    if (signal?.aborted) {
+      return { text: said.join(' '), interrupted: true, guarded: !!reason, guardReason: reason, phrased: true, llmFirstTokenMs: firstTokenMs };
+    }
+    if (!reason && !saysPrice && !failed) reason = 'missing: decided price not said';
+    if (reason) {
       inc('voicedesk_price_guard_blocked_total');
-      logger.warn({ reason: out.reason, action: decision.action }, 'price guard replaced LLM reply');
+      logger.warn({ reason, action: decision.action }, 'guard stopped the streamed reply');
     }
-    if (welcome) out = { ...out, text: `${welcome} ${out.text}` };
-    return { text: out.text, intent: decision.action, decision, language: lang, guarded: !!out.blocked, guardReason: out.reason || null, phrased: reply != null };
+    if ((reason || failed) && !saysPrice) {
+      const t = safeTemplate(decision, lang);
+      for (const s of splitSentences(t)) {
+        said.push(s);
+        onSentence(s);
+      }
+    }
+    return { text: said.join(' '), guarded: !!reason, guardReason: reason, phrased: !failed, llmFirstTokenMs: firstTokenMs };
   }
 
   /** Looks the caller up once by phone or name. Returns a welcome line, or null. */

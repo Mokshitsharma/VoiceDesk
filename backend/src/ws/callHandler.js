@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { config } from '../config/index.js';
 import { childLogger } from '../util/logger.js';
 import { PipelineTimer } from '../util/pipelineTimer.js';
@@ -12,6 +13,12 @@ import { Client } from '../models/Client.js';
 import { enqueuePersistCall } from '../services/calls/postCall.js';
 import { inc } from '../util/metrics.js';
 import { prewarmGroq } from '../services/groq/client.js';
+import { splitSentences } from '../services/speech/sentences.js';
+import { observe } from '../util/metrics.js';
+
+/** Mic frames kept while the agent talks (browser voice), handed to STT if the caller barges in. */
+const BARGE_KEEP_MS = 600;
+const round = (v) => (v == null ? null : Math.round(v));
 
 const DEFAULT_CONFIG = new Client().config.toObject();
 
@@ -28,6 +35,12 @@ const TIME_UP = {
  *              hardest infra piece (browser mic -> WS -> browser playback) is
  *              validated with zero AI in the loop (spec §10.1).
  * mode "agent" — full STT -> negotiation dialogue -> TTS loop with barge-in.
+ *
+ * voice "server"  (default) — the server's TTS provider streams PCM back (tests, mock TTS).
+ * voice "browser" — the reply is sent as text sentence by sentence (agent_sentence) as the
+ *              LLM streams it, and the browser speaks each with speechSynthesis. The client
+ *              reports speech_start / speech_end; barge-in cancels both the browser's speech
+ *              and the LLM stream.
  */
 export class CallHandler {
   /**
@@ -74,6 +87,9 @@ export class CallHandler {
     this.bargeMs = 0;
     this.hadSpeech = false;
     this.turn = null; // current PipelineTimer
+    this.browserVoice = false;
+    this.speech = null; // browser voice: { id, done, resolve, timer, sentAt, metrics }
+    this.bargeBuffer = []; // browser voice: recent mic frames while the agent talks
 
     ws.on('message', (data, isBinary) => this.#onMessage(data, isBinary));
     ws.on('close', () => this.#onClose());
@@ -143,6 +159,20 @@ export class CallHandler {
       case 'stop':
         this.#endUtterance();
         break;
+      case 'voice':
+        // Sent before 'start'. hindiVoice false: this browser cannot speak Devanagari, so
+        // replies that would be in Hindi script come in romanised Hinglish instead.
+        if (msg.value === 'browser') {
+          this.browserVoice = true;
+          this.dialogue.romanOnly = msg.hindiVoice === false;
+        }
+        break;
+      case 'speech_start':
+        this.#onSpeechStart(msg);
+        break;
+      case 'speech_end':
+        if (this.speech && msg.id === this.speech.id) this.#finishSpeech();
+        break;
       case 'mode':
         if (msg.value === 'echo' || msg.value === 'agent') {
           this.mode = msg.value;
@@ -166,8 +196,8 @@ export class CallHandler {
     }
     this.stt = (this.deps.createStt || createStt)();
     this.stt.on('partial', ({ text }) => this.#send({ type: 'partial_transcript', text }));
-    this.stt.on('final', ({ text }) => {
-      this.#onCallerUtterance(text).catch((err) =>
+    this.stt.on('final', (meta) => {
+      this.#onCallerUtterance(meta.text, meta).catch((err) =>
         this.log.error({ err: err.message }, 'caller utterance handling failed'),
       );
     });
@@ -195,6 +225,31 @@ export class CallHandler {
     // but require a short sustained run of voiced frames first so a single
     // mic pop or speaker-bleed blip (no headphones) doesn't self-interrupt
     // the agent the instant it starts talking.
+    if (this.agentSpeaking && this.browserVoice && this.mode === 'agent') {
+      // The browser's own speech reaches the mic, so nothing goes to STT while the agent talks
+      // (it would transcribe itself). Only a loud, sustained run of speech counts as barge-in;
+      // the frames of that run are then handed to STT so the caller's first words are kept.
+      const loud = energy >= config.audio.vadEnergyThreshold * config.audio.browserBargeInEnergyFactor;
+      this.bargeBuffer.push(buf);
+      let keep = 0;
+      for (let i = this.bargeBuffer.length - 1; i >= 0; i--) {
+        keep += frameDurationMs(this.bargeBuffer[i], config.audio.sampleRate);
+        if (keep > BARGE_KEEP_MS) {
+          this.bargeBuffer = this.bargeBuffer.slice(i + 1);
+          break;
+        }
+      }
+      this.bargeMs = loud ? this.bargeMs + frameDurationMs(buf, config.audio.sampleRate) : 0;
+      if (this.bargeMs < config.audio.browserBargeInMs) return;
+      this.#stopAgent('barge-in');
+      if (!this.stt) this.#attachStt();
+      this.hadSpeech = true;
+      this.silenceMs = 0;
+      this.turn = new PipelineTimer(this.log, randomUUID().slice(0, 8));
+      for (const b of this.bargeBuffer) this.stt.pushAudio(b);
+      this.bargeBuffer = [];
+      return;
+    }
     if (this.agentSpeaking) {
       if (voiced) {
         this.bargeMs += frameDurationMs(buf, config.audio.sampleRate);
@@ -237,7 +292,7 @@ export class CallHandler {
     this.stt?.endUtterance();
   }
 
-  async #onCallerUtterance(text) {
+  async #onCallerUtterance(text, meta = {}) {
     if (this.closed) return;
     if (this.convo.turns.length >= config.callLimits.maxTurnsPerCall) {
       this.#endCall('turn_limit');
@@ -245,7 +300,8 @@ export class CallHandler {
     }
     this.convo.addTurn('caller', text);
     this.convo.transition(State.THINKING);
-    this.#send({ type: 'transcript', speaker: 'caller', text });
+    this.#send({ type: 'transcript', speaker: 'caller', text, ...(meta.language ? { language: meta.language } : {}) });
+    if (this.browserVoice) return this.#browserTurn(text, meta);
 
     const { text: reply, intent, decision } = await this.dialogue.respond(text, this.convo);
     this.turn?.mark('llm_done');
@@ -263,6 +319,138 @@ export class CallHandler {
 
     // Check the local `intent`, not `this.convo.state`: #speak() resets state to LISTENING.
     if (intent === 'escalate') this.#endCall('escalated');
+  }
+
+  /**
+   * Browser voice: stream the reply sentence by sentence while the LLM generates it. The
+   * speech state exists from the first sentence on, so barge-in (#stopAgent) aborts the LLM
+   * stream as well as the browser's speech.
+   */
+  async #browserTurn(text, meta) {
+    const turn = this.turn;
+    this.turn = null;
+    const tFinal = performance.now();
+    turn?.mark('stt_final');
+    const sp = this.#beginSpeech('reply');
+    let firstSentenceMs = null;
+    const r = await this.dialogue.respond(text, this.convo, {
+      signal: sp.abort.signal,
+      onSentence: (s) => {
+        if (firstSentenceMs == null) firstSentenceMs = round(performance.now() - tFinal);
+        this.#sendSentence(sp, s);
+      },
+    });
+    if (r.intent === 'escalate') {
+      this.escalated = true;
+      this.convo.transition(State.ESCALATED);
+    }
+    if (r.text) this.convo.addTurn('agent', r.text);
+    if (r.decision?.price != null) {
+      const d = r.decision;
+      this.#send({ type: 'negotiation', action: d.action, product: d.name, unit: d.unit, qty: d.qty, price: d.price });
+    }
+    // Whisper's own request time when the provider reports it; else end of speech -> transcript.
+    const sttMs = meta.sttMs ?? (turn ? round(turn.delta('stt_final', 'stt_done')) : null);
+    sp.metrics = {
+      turnId: turn?.turnId ?? sp.id.slice(0, 8),
+      intent: r.intent,
+      stt_ms: sttMs,
+      llm_first_token_ms: r.llmFirstTokenMs ?? null,
+      first_sentence_ready_ms: firstSentenceMs,
+      speech_start_ms: null,
+      total_ms: null,
+      guarded: !!r.guarded,
+      endOfSpeechAt: turn?.marks.get('stt_done') ?? null,
+    };
+    if (r.interrupted || sp.abort.signal.aborted) {
+      this.#recordMetrics(sp);
+      return;
+    }
+    this.#send({ type: 'agent_text', text: r.text, intent: r.intent, id: sp.id, final: true });
+    this.#armSpeechTimeout(sp);
+    await sp.done;
+    if (r.intent === 'escalate') this.#endCall('escalated');
+  }
+
+  /** Starts one browser-voice reply; ends whatever the agent was saying. */
+  #beginSpeech(intent) {
+    this.#stopAgent('superseded');
+    this.agentAbort = new AbortController();
+    const sp = { id: randomUUID(), intent, abort: this.agentAbort, sentences: [], chars: 0, metrics: null };
+    sp.done = new Promise((r) => (sp.resolve = r));
+    this.speech = sp;
+    return sp;
+  }
+
+  #sendSentence(sp, text) {
+    if (sp.abort.signal.aborted || this.speech !== sp) return;
+    if (!sp.sentences.length) {
+      this.agentSpeaking = true;
+      this.bargeMs = 0;
+      this.bargeBuffer = [];
+      this.convo?.transition(State.SPEAKING);
+      this.#send({ type: 'agent_speaking', value: true });
+    }
+    sp.sentences.push(text);
+    sp.chars += text.length;
+    this.#send({ type: 'agent_sentence', id: sp.id, index: sp.sentences.length - 1, text, language: this.dialogue.language || this.clientConfig.language || 'hinglish' });
+  }
+
+  /** If the browser never reports speech_end (tab hidden, no voices), stop waiting after a while. */
+  #armSpeechTimeout(sp) {
+    if (!sp.sentences.length) return this.#finishSpeech(sp);
+    const ms = Math.max(2000, sp.chars * 90) + 3000;
+    sp.timer = setTimeout(() => this.#finishSpeech(sp), ms);
+    sp.timer.unref?.();
+  }
+
+  #onSpeechStart(msg) {
+    const sp = this.speech;
+    if (!sp || msg.id !== sp.id || sp.started) return;
+    sp.started = true;
+    sp.speechStartMs = Number.isFinite(msg.ms) ? Math.max(0, Math.round(msg.ms)) : null;
+    sp.speechStartAt = performance.now();
+    if (sp.metrics) this.#completeMetrics(sp);
+  }
+
+  #completeMetrics(sp) {
+    const m = sp.metrics;
+    m.speech_start_ms = sp.speechStartMs ?? null;
+    if (m.endOfSpeechAt != null && sp.speechStartAt != null) m.total_ms = round(sp.speechStartAt - m.endOfSpeechAt);
+  }
+
+  /** One row per caller turn: sent to the page's "Behind the scenes" panel and stored. */
+  #recordMetrics(sp) {
+    const m = sp.metrics;
+    if (!m || m.recorded) return;
+    m.recorded = true;
+    if (sp.started) this.#completeMetrics(sp);
+    const { endOfSpeechAt: _end, recorded: _rec, ...row } = m;
+    this.#send({ type: 'turn_metrics', ...row, interrupted: sp.abort.signal.aborted });
+    for (const k of ['stt_ms', 'llm_first_token_ms', 'first_sentence_ready_ms', 'speech_start_ms', 'total_ms']) {
+      if (row[k] != null) observe(`voicedesk_turn_${k}`, row[k]);
+    }
+    this.log.info(row, 'turn complete');
+    const s = { turnId: row.turnId, intent: row.intent, stt_ms: row.stt_ms, llm_ms: row.llm_first_token_ms, tts_ms: row.speech_start_ms, total_ms: row.total_ms, first_sentence_ms: row.first_sentence_ready_ms };
+    this.timings.push(s);
+    this.deps.onTurn?.(s);
+  }
+
+  /** The browser finished speaking (or barge-in, or the timeout): back to listening. */
+  #finishSpeech(sp = this.speech) {
+    if (!sp || sp.finished) return;
+    sp.finished = true;
+    clearTimeout(sp.timer);
+    this.#recordMetrics(sp);
+    if (this.speech === sp) {
+      this.speech = null;
+      if (this.agentSpeaking) {
+        this.agentSpeaking = false;
+        this.#send({ type: 'agent_speaking', value: false });
+        if (this.convo?.state !== State.ESCALATED) this.convo?.transition(State.LISTENING);
+      }
+    }
+    sp.resolve();
   }
 
   /** Call time limit reached: public demo calls say goodbye first; others just end. */
@@ -291,6 +479,15 @@ export class CallHandler {
 
   async #speak(text, intent = 'reply') {
     if (!text) return;
+    if (this.browserVoice) {
+      // Fixed lines (greeting, busy, time up): no LLM, sent whole, spoken by the browser.
+      const sp = this.#beginSpeech(intent);
+      this.convo?.addTurn('agent', text);
+      for (const s of splitSentences(text)) this.#sendSentence(sp, s);
+      this.#send({ type: 'agent_text', text, intent, id: sp.id, final: true });
+      this.#armSpeechTimeout(sp);
+      return sp.done;
+    }
     this.#stopAgent('superseded');
     this.agentAbort = new AbortController();
     this.agentSpeaking = true;
@@ -340,8 +537,29 @@ export class CallHandler {
   }
 
   #stopAgent(reason) {
+    // Browser voice: a reply still being generated (nothing said yet) is cancelled too.
+    if (this.speech && !this.agentSpeaking) {
+      const sp = this.speech;
+      sp.abort.abort();
+      this.#finishSpeech(sp);
+      return;
+    }
     if (!this.agentSpeaking) return;
     this.agentAbort?.abort();
+    if (this.speech) {
+      const sp = this.speech;
+      this.speech = null;
+      this.agentSpeaking = false;
+      this.#send({ type: 'agent_speaking', value: false });
+      this.#send({ type: 'interrupted', reason, id: sp.id });
+      this.convo?.transition(State.LISTENING);
+      this.log.info({ reason }, 'agent interrupted');
+      sp.finished = true;
+      clearTimeout(sp.timer);
+      this.#recordMetrics(sp);
+      sp.resolve();
+      return;
+    }
     this.agentSpeaking = false;
     this.#send({ type: 'agent_speaking', value: false });
     this.#send({ type: 'interrupted', reason });

@@ -120,3 +120,36 @@ export async function waitFor(fn, timeoutMs = 2000) {
   }
   throw new Error('waitFor timeout');
 }
+
+/**
+ * Offline streaming LLM: stream() yields `chunks` (or chunks(messages)) one by one, `delayMs`
+ * apart, and records whether it was aborted. complete() joins the same chunks.
+ */
+export class MockStreamLlm {
+  constructor({ chunks, delayMs = 0 } = {}) {
+    Object.assign(this, { chunks, delayMs });
+    this.aborted = false;
+    this.streams = 0;
+  }
+  #parts(messages) {
+    if (typeof this.chunks === 'function') return this.chunks(messages);
+    if (this.chunks) return this.chunks;
+    const m = messages[0].content.match(/ONLY price you may say is (₹[\d.]+ per [^\s,.]+)/);
+    return m ? ['Theek hai ', `bhai, ${m[1]}.`, ' Aur kuch?'] : ['Bataiye.'];
+  }
+  async complete(messages) {
+    return this.#parts(messages).join('');
+  }
+  async *stream(messages, { signal, onUsage } = {}) {
+    this.streams++;
+    for (const c of this.#parts(messages)) {
+      if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+      if (signal?.aborted) {
+        this.aborted = true;
+        return;
+      }
+      yield c;
+    }
+    onUsage?.({ prompt: 300, completion: 20, reasoning: 0, total: 320, firstTokenMs: 1, model: 'mock' });
+  }
+}

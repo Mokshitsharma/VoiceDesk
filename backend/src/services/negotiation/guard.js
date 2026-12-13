@@ -36,11 +36,13 @@ export function withoutProductName(text, decision) {
 }
 
 /**
- * @param {string} reply LLM output
+ * @param {string} reply LLM output (a whole reply, or one streamed sentence)
  * @param {object} decision NegotiationEngine decision
- * @returns {{ ok: boolean, reason?: string, amounts: number[] }}
+ * @param {{ requirePrice?: boolean }} [opts] requirePrice false: one sentence of a streamed
+ *   reply, which need not contain the price itself (the stream checks that at the end)
+ * @returns {{ ok: boolean, reason?: string, amounts: number[], saysPrice?: boolean }}
  */
-export function checkReply(reply, decision) {
+export function checkReply(reply, decision, { requirePrice = true } = {}) {
   const text = String(reply ?? '').trim();
   if (!text) return { ok: false, reason: 'empty', amounts: [] };
   const bare = withoutProductName(text, decision);
@@ -60,13 +62,14 @@ export function checkReply(reply, decision) {
       return { ok: false, reason: `number: unexpected ${n.value}`, amounts };
     }
   }
+  const saysPrice = amounts.some((a) => prices.some((p) => same(p, a)));
   // The decided price must be said when there is one (except a plain clarify).
-  if (decision.price != null && !amounts.some((a) => prices.some((p) => same(p, a)))) {
+  if (requirePrice && decision.price != null && !saysPrice) {
     return { ok: false, reason: 'missing: decided price not said', amounts };
   }
   const c = findCommitment(bare, decision.action);
   if (c) return { ok: false, reason: `${c.kind}: "${c.term}"`, amounts };
-  return { ok: true, amounts };
+  return { ok: true, amounts, saysPrice };
 }
 
 const U = (d, l) => unitIn(d, l);
