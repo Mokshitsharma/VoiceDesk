@@ -74,7 +74,9 @@ export class GroqWhisperSttProvider extends SttProvider {
     this.#chunks = [];
     this.#bytes = 0;
     const ms = (pcm.length / 2 / config.audio.sampleRate) * 1000;
-    if (ms < MIN_UTTERANCE_MS) return;
+    // 'skip': this utterance will not produce a transcript (the call handler keeps per-utterance
+    // timers in order and drops the one for it).
+    if (ms < MIN_UTTERANCE_MS) return void this.emit('skip', { reason: 'too_short' });
     const p = this.#transcribe(pcm, ms / 1000).finally(() => this.#inflight.delete(p));
     this.#inflight.add(p);
   }
@@ -97,12 +99,13 @@ export class GroqWhisperSttProvider extends SttProvider {
       await recordUsage(this.model, { audioSeconds: Math.max(MIN_BILLED_SECONDS, audioSec) });
       if (this.#closed) return;
       const text = String(data.text ?? '').trim();
-      if (!text || HALLUCINATIONS.has(text.toLowerCase())) return;
+      if (!text || HALLUCINATIONS.has(text.toLowerCase())) return void this.emit('skip', { reason: text ? 'hallucination' : 'empty' });
       const lang = whisperLanguage(data.language);
       this.emit('final', { text, language: lang.code, languageRaw: lang.raw, sttMs: Math.round(performance.now() - t0), audioSec: +audioSec.toFixed(2) });
     } catch (err) {
       if (this.#closed) return;
       this.#log.warn({ err: err.message, code: err.code }, 'whisper request failed');
+      this.emit('skip', { reason: 'error' });
       this.emit('error', err);
     }
   }

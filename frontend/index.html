@@ -47,6 +47,18 @@
               </select>
             </label>
 
+            <div class="voice-pick" id="voicePick">
+              <label class="field">
+                Agent voice: Hindi
+                <select id="voiceHi"></select>
+              </label>
+              <label class="field">
+                Agent voice: English / Hinglish
+                <select id="voiceEn"></select>
+              </label>
+              <p class="field-note" id="voiceNote"></p>
+            </div>
+
             <details class="own-key">
               <summary>Use your own business's API key instead</summary>
               <label class="field">
@@ -89,9 +101,20 @@
           <p class="partial" id="partial"></p>
           <p class="log-empty" id="logEmpty">Nothing on the line yet — start a call to see the live transcript here.</p>
           <div class="log" id="log"></div>
+
+          <details class="behind" id="behind">
+            <summary>Behind the scenes</summary>
+            <table class="metrics mono">
+              <thead><tr><th>turn</th><th>stt_ms</th><th>llm_first_token_ms</th><th>first_sentence_ready_ms</th><th>speech_start_ms</th><th>total_ms</th></tr></thead>
+              <tbody id="metricsBody"></tbody>
+            </table>
+            <p class="field-note">stt: Whisper request. llm first token: Groq stream. first sentence: transcript to first checked sentence. speech start: your browser, sentence received to voice starting. total: end of your speech to the agent's voice starting.</p>
+          </details>
+          <p class="credit">Powered by Groq (Whisper + <span id="creditModel">LLM</span>) · voice by your browser</p>
         </section>
       </main>
     </div>
+    <script src="voice.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

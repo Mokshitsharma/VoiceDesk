@@ -90,6 +90,7 @@ export class CallHandler {
     this.browserVoice = false;
     this.speech = null; // browser voice: { id, done, resolve, timer, sentAt, metrics }
     this.bargeBuffer = []; // browser voice: recent mic frames while the agent talks
+    this.endedTurns = []; // browser voice: timers of utterances sent to STT, oldest first
 
     ws.on('message', (data, isBinary) => this.#onMessage(data, isBinary));
     ws.on('close', () => this.#onClose());
@@ -196,6 +197,7 @@ export class CallHandler {
     }
     this.stt = (this.deps.createStt || createStt)();
     this.stt.on('partial', ({ text }) => this.#send({ type: 'partial_transcript', text }));
+    this.stt.on('skip', () => this.endedTurns.shift());
     this.stt.on('final', (meta) => {
       this.#onCallerUtterance(meta.text, meta).catch((err) =>
         this.log.error({ err: err.message }, 'caller utterance handling failed'),
@@ -239,7 +241,10 @@ export class CallHandler {
           break;
         }
       }
-      this.bargeMs = loud ? this.bargeMs + frameDurationMs(buf, config.audio.sampleRate) : 0;
+      // Speech has short gaps between syllables: a quiet frame takes back half a frame
+      // instead of resetting the run, so continuous talk adds up and a single blip does not.
+      const ms = frameDurationMs(buf, config.audio.sampleRate);
+      this.bargeMs = loud ? this.bargeMs + ms : Math.max(0, this.bargeMs - ms / 2);
       if (this.bargeMs < config.audio.browserBargeInMs) return;
       this.#stopAgent('barge-in');
       if (!this.stt) this.#attachStt();
@@ -289,6 +294,12 @@ export class CallHandler {
     this.hadSpeech = false;
     this.silenceMs = 0;
     this.turn?.mark('stt_done');
+    // The caller may start talking again before Whisper answers; that starts a new timer, so
+    // the transcript is matched with the timer of the utterance it came from.
+    if (this.browserVoice && this.turn) {
+      this.endedTurns.push(this.turn);
+      this.turn = null;
+    }
     this.stt?.endUtterance();
   }
 
@@ -327,8 +338,7 @@ export class CallHandler {
    * stream as well as the browser's speech.
    */
   async #browserTurn(text, meta) {
-    const turn = this.turn;
-    this.turn = null;
+    const turn = this.endedTurns.shift() ?? null;
     const tFinal = performance.now();
     turn?.mark('stt_final');
     const sp = this.#beginSpeech('reply');

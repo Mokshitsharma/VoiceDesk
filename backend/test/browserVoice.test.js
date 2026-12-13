@@ -40,8 +40,8 @@ test('sentence splitter: streamed deltas, danda, decimals and abbreviations', ()
   const sp = new SentenceSplitter();
   const out = [];
   for (const d of ['Mushkil ', 'hai, par ₹12', '80 per bori laga', ' dunga. Aur', ' kuch?']) out.push(...sp.push(d));
-  assert.deepEqual(out, ['Mushkil hai, par ₹1280 per bori laga dunga.']);
-  assert.equal(sp.flush(), 'Aur kuch?');
+  assert.deepEqual(out, ['Mushkil hai, par ₹1280 per bori laga dunga.', 'Aur kuch?']);
+  assert.equal(sp.flush(), null);
   assert.deepEqual(splitSentences('चावल का रेट ₹1300 प्रति बोरी है। कितना चाहिए?'), ['चावल का रेट ₹1300 प्रति बोरी है।', 'कितना चाहिए?']);
   assert.deepEqual(splitSentences('Rs. 12.50 per kg is fine! Done.'), ['Rs. 12.50 per kg is fine!', 'Done.']);
 });
@@ -161,4 +161,21 @@ test('browser voice: a speech_end with a stale id is ignored; closing the call e
   assert.ok(call.handler.agentSpeaking, 'a stale id is ignored');
   call.ws.close();
   await waitFor(() => !call.handler.agentSpeaking);
+});
+
+test('sentence splitter hands out a sentence at its mark, but waits on "₹12." (may be ₹12.50)', () => {
+  const sp = new SentenceSplitter();
+  assert.deepEqual(sp.push('Theek hai, ₹1280 per bori.'), ['Theek hai, ₹1280 per bori.']);
+  assert.deepEqual(sp.push('Rate ₹12.'), []);
+  assert.deepEqual(sp.push('50 per kg hai!'), ['Rate ₹12.50 per kg hai!']);
+  assert.deepEqual(sp.push('...'), [], 'punctuation alone is not a sentence');
+});
+
+test('browser voice: caller keeps talking while the agent speaks -> barge-in counts speech with gaps', async () => {
+  const call = browserCall({ autoSpeak: false });
+  await waitFor(() => call.handler.agentSpeaking);
+  for (let i = 0; i < 40; i++) call.ws.emit('message', pcmFrame(20, i % 4 === 3 ? 0 : 0.5), true); // syllables with gaps
+  await waitFor(() => call.ws.events('interrupted').length);
+  assert.ok(call.stt.frames > 0, 'the barge-in frames went to STT');
+  call.ws.close();
 });

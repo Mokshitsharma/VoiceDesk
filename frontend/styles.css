@@ -233,3 +233,12 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .deal-price { font-size: 18px; color: var(--signal, var(--wire)); }
 .deal-action { margin-left: auto; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--paper-faint); }
 .deal-card.accept .deal-action { color: var(--ok, var(--wire)); }
+
+/* agent voice pickers, behind-the-scenes metrics, credit */
+.voice-pick { margin-top: 20px; }
+.behind { margin-top: 18px; font-size: 13px; }
+.behind summary { cursor: pointer; color: var(--muted, #8a8f98); }
+.metrics { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.metrics th, .metrics td { text-align: right; padding: 4px 6px; border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
+.metrics th:first-child, .metrics td:first-child { text-align: left; }
+.credit { margin-top: 14px; font-size: 12px; opacity: 0.7; }

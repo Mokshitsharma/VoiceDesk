@@ -43,8 +43,18 @@ export const COMMITMENT_TERMS = {
 export const CONCESSION_ACTIONS = new Set(['counter', 'final_offer']);
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const termRe = (t) => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc(t).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
-const COMPILED = Object.fromEntries(Object.entries(COMMITMENT_TERMS).map(([k, list]) => [k, list.map((t) => [t, termRe(t)])]));
+const termSrc = (t) => esc(t).replace(/\s+/g, '\\s+');
+// One regex per kind (alternation of all its terms, longest first) instead of one per term:
+// V8 compiles a Unicode-property regex lazily on first use, and ~100 separate ones cost
+// ~150 ms on the first streamed sentence of a fresh process (measured 13 Dec).
+const COMPILED = Object.fromEntries(
+  Object.entries(COMMITMENT_TERMS).map(([k, list]) => {
+    const terms = [...list].sort((a, b) => b.length - a.length);
+    const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${terms.map(termSrc).join('|')})(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
+    return [k, { re, terms }];
+  }),
+);
+const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ');
 
 /**
  * @param {string} text reply with the product name already removed
@@ -55,7 +65,14 @@ export function findCommitment(text, action) {
   const t = String(text ?? '');
   for (const kind of ['topic', 'offer', 'concession']) {
     if (kind === 'concession' && CONCESSION_ACTIONS.has(action)) continue;
-    for (const [term, re] of COMPILED[kind]) if (re.test(t)) return { kind, term };
+    const m = COMPILED[kind].re.exec(t);
+    if (m) {
+      const hit = norm(m[0]);
+      return { kind, term: COMPILED[kind].terms.find((x) => norm(x) === hit) ?? m[0] };
+    }
   }
   return null;
 }
+
+// Compile and tier up the regexes at load time, not on a caller's first turn.
+for (let i = 0; i < 3; i++) findCommitment('warm up text ₹100 bhai', 'hold');

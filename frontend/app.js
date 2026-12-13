@@ -26,7 +26,13 @@ const els = {
   dealProduct: document.getElementById('dealProduct'),
   dealPrice: document.getElementById('dealPrice'),
   dealAction: document.getElementById('dealAction'),
+  voiceHi: document.getElementById('voiceHi'),
+  voiceEn: document.getElementById('voiceEn'),
+  voiceNote: document.getElementById('voiceNote'),
+  metricsBody: document.getElementById('metricsBody'),
+  creditModel: document.getElementById('creditModel'),
 };
+const voice = window.VoiceDesk.voice;
 
 let demo = { enabled: false, limitReached: false };
 let timerHandle = null;
@@ -58,6 +64,73 @@ function logLine(who, text) {
   div.append(dot, label, body);
   els.log.prepend(div);
   els.logEmpty.hidden = true;
+}
+
+/* ---------- the agent's voice: pick per language, warn when Hindi is missing ---------- */
+
+function fillVoices() {
+  voice.loadVoices();
+  const fill = (sel, list, kind) => {
+    const current = voice.voiceFor(kind);
+    sel.innerHTML = '';
+    if (!list.length) {
+      const o = document.createElement('option');
+      o.textContent = 'none in this browser';
+      o.value = '';
+      sel.append(o);
+      sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    for (const v of list) {
+      const o = document.createElement('option');
+      o.value = v.voiceURI;
+      o.textContent = `${v.name} (${v.lang})`;
+      if (current && v.voiceURI === current.voiceURI) o.selected = true;
+      sel.append(o);
+    }
+  };
+  fill(els.voiceHi, voice.hindiVoices(), 'hi');
+  fill(els.voiceEn, voice.englishVoices(), 'en');
+  if (!voice.supported) {
+    els.voiceNote.textContent = 'This browser cannot speak (no speechSynthesis). You will see the replies as text only.';
+  } else if (!voice.hasHindiVoice()) {
+    els.voiceNote.textContent = 'This browser has no Hindi voice, so the agent will reply in Hinglish (Roman script) with an Indian English voice. Chrome or Edge have Hindi voices.';
+  } else {
+    els.voiceNote.textContent = '';
+  }
+}
+if (voice.supported) {
+  fillVoices();
+  speechSynthesis.addEventListener?.('voiceschanged', fillVoices);
+} else {
+  fillVoices();
+}
+els.voiceHi.addEventListener('change', () => voice.setChoice('hi', els.voiceHi.value));
+els.voiceEn.addEventListener('change', () => voice.setChoice('en', els.voiceEn.value));
+let browserTalking = false; // speechSynthesis gives no audio levels: the waveform is animated instead
+voice.onSpeaking = (on) => {
+  browserTalking = on;
+  agentSpeaking = on;
+  els.speaking.hidden = !on;
+};
+
+function showMetrics(m) {
+  const tr = document.createElement('tr');
+  const cell = (v) => {
+    const td = document.createElement('td');
+    td.textContent = v == null ? '–' : String(v);
+    return td;
+  };
+  tr.append(
+    cell(`${m.intent}${m.interrupted ? ' (cut)' : ''}`),
+    cell(m.stt_ms),
+    cell(m.llm_first_token_ms),
+    cell(m.first_sentence_ready_ms),
+    cell(m.speech_start_ms),
+    cell(m.total_ms),
+  );
+  els.metricsBody.prepend(tr);
 }
 
 /* ---------- who to call: the public demo, or your own business's key ---------- */
@@ -95,6 +168,7 @@ async function loadDemoConfig() {
   } finally {
     clearTimeout(slow);
   }
+  if (demo.llmModel) els.creditModel.textContent = demo.llmModel;
   if (!demo.enabled) els.demoInfo.textContent = 'No public demo on this server. Use your own API key below.';
   else if (demo.limitReached) {
     els.demoInfo.textContent = `Calling ${demo.businessName}.`;
@@ -130,6 +204,7 @@ function rms(float32) {
 (function tick(t) {
   micLevel *= 0.86;
   playLevel *= 0.86;
+  if (browserTalking) playLevel = Math.max(playLevel, 0.04 + 0.05 * Math.abs(Math.sin(t / 130)));
   const active = agentSpeaking ? playLevel : micLevel;
   els.waveform.className = 'waveform' + (active > 0.01 ? (agentSpeaking ? ' signal' : ' wire') : '');
   for (let i = 0; i < BAR_COUNT; i++) {
@@ -222,6 +297,8 @@ async function startCall() {
   if (!canCall()) return;
 
   els.call.disabled = true;
+  voice.unlock(); // inside the click: browsers only allow speech after a user gesture
+  els.metricsBody.innerHTML = '';
   setStatus('requesting mic…');
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
@@ -246,12 +323,16 @@ async function startCall() {
   const wake = setTimeout(() => setStatus('waking up the server…'), WAKE_HINT_MS);
   ws = new WebSocket(`${proto}://${location.host}/call/connect`);
   ws.binaryType = 'arraybuffer';
+  const sock = ws;
+  voice.setSender((m) => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify(m)));
   let rejection = null;
 
   ws.onopen = () => {
     clearTimeout(wake);
     // Public demo: no key, the server picks the demo business and applies the demo caps.
     ws.send(JSON.stringify(apiKey ? { type: 'auth', apiKey } : { type: 'auth', demo: true }));
+    // The agent's replies come as text sentences; this browser speaks them.
+    ws.send(JSON.stringify({ type: 'voice', value: 'browser', hindiVoice: voice.supported && voice.hasHindiVoice() }));
     ws.send(JSON.stringify({ type: 'mode', value: els.mode.value }));
     ws.send(JSON.stringify({ type: 'start' }));
     wireMic();
@@ -345,16 +426,27 @@ function handleEvent(msg) {
       els.partial.textContent = '';
       logLine('caller', msg.text);
       break;
+    case 'agent_sentence':
+      voice.speak(msg);
+      break;
     case 'agent_text':
-      logLine('agent', msg.text);
+      if (msg.text) logLine('agent', msg.text);
+      if (msg.final && msg.id) voice.replyComplete(msg.id);
       break;
     case 'agent_speaking':
+      // Browser voice: the indicator follows the browser's own speech (voice.onSpeaking);
+      // the server's flag only matters for echo mode audio.
+      if (!msg.value && voice.supported) break;
       agentSpeaking = msg.value;
       els.speaking.hidden = !msg.value;
       break;
     case 'interrupted':
       playCursor = 0;
+      voice.cancel();
       logLine('info', `interrupted — ${msg.reason}`);
+      break;
+    case 'turn_metrics':
+      showMetrics(msg);
       break;
     case 'call_should_end':
       logLine('info', `call ending: ${msg.reason}`);
@@ -366,6 +458,8 @@ function handleEvent(msg) {
 }
 
 function endCall(fromServer = false) {
+  voice.cancel();
+  browserTalking = false;
   try { workletNode?.port && (workletNode.port.onmessage = null); } catch {}
   try { sourceNode?.disconnect(); } catch {}
   try { workletNode?.disconnect(); } catch {}

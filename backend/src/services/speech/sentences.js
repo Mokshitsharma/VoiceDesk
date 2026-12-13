@@ -2,11 +2,12 @@
  * Splits streamed LLM text into speakable sentences as the tokens arrive, so the browser can
  * start speaking the first sentence while the rest is still being generated.
  *
- * A sentence ends at . ! ? । (Devanagari danda) or a newline, followed by whitespace or the
- * end of the stream. A dot between digits ("₹12.50") or in a short abbreviation ("Rs.") does
- * not end a sentence.
+ * A sentence ends at . ! ? । (Devanagari danda) or a newline. It is handed out as soon as the
+ * mark arrives, without waiting for the next token, except a dot right after a digit at the
+ * end of what has arrived so far ("₹12." may become "₹12.50"). A dot in a short abbreviation
+ * ("Rs.") does not end a sentence.
  */
-const END = /([.!?।]+|\n)(?=\s)/g;
+const END = /([.!?।]+|\n)(?=\s|$)/g;
 const ABBREV = /(?:^|\s)(?:rs|mr|mrs|dr|no|nos|approx|etc|kg|ltr)\.$/i;
 
 export class SentenceSplitter {
@@ -23,8 +24,9 @@ export class SentenceSplitter {
       const end = m.index + m[0].length;
       const candidate = this.#buf.slice(start, end);
       if (m[0] === '.' && ABBREV.test(candidate)) continue;
+      if (end === this.#buf.length && m[0] === '.' && /\d/.test(this.#buf[m.index - 1] ?? '')) break;
       const s = candidate.trim();
-      if (s) out.push(s);
+      if (/[\p{L}\p{N}]/u.test(s)) out.push(s);
       start = end;
     }
     this.#buf = this.#buf.slice(start);

@@ -18,7 +18,7 @@ export class ScriptedStt extends EventEmitter {
   endUtterance() {
     const text = this.script.shift();
     this.frames = 0;
-    if (text != null) queueMicrotask(() => this.emit('final', { text }));
+    queueMicrotask(() => (text != null ? this.emit('final', { text }) : this.emit('skip', { reason: 'empty' })));
   }
   async close() {}
 }

@@ -129,6 +129,8 @@ export function createServer({
       limitReached: !!demo && (secondsLeft < 15 || !budget.ok),
       minutesLeftToday: Math.floor(secondsLeft / 60),
       videoUrl: config.demo.videoUrl || null,
+      // For the page's credit line only; no keys or limits.
+      llmModel: config.groq.llmModel.replace(/^.*\//, ''),
     });
   });
 
