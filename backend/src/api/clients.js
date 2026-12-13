@@ -120,7 +120,16 @@ clientsRouter.get('/me/analytics', async (req, res, next) => {
 clientsRouter.get('/me/calls', async (req, res, next) => {
   try {
     const calls = await CallSession.find({ clientId: req.client._id }).sort({ startedAt: -1 }).limit(100).lean();
-    res.json(calls);
+    // Per-turn timings (no text) for the calls listed, in turn order.
+    const ids = calls.map((c) => c.callId).filter(Boolean);
+    const turns = ids.length
+      ? await CallTurn.find({ clientId: req.client._id, callId: { $in: ids } }, { _id: 0, callId: 1, index: 1, intent: 1, sttMs: 1, llmMs: 1, firstSentenceMs: 1, ttsMs: 1, totalMs: 1 })
+          .sort({ index: 1 })
+          .lean()
+      : [];
+    const byCall = new Map();
+    for (const t of turns) (byCall.get(t.callId) ?? byCall.set(t.callId, []).get(t.callId)).push(t);
+    res.json(calls.map((c) => ({ ...c, timings: byCall.get(c.callId) ?? [] })));
   } catch (err) {
     next(err);
   }

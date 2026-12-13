@@ -315,6 +315,18 @@ async function loadCalls() {
       t.innerHTML = `<span class="who">${esc(turn.speaker)}</span>${esc(turn.text)}`;
       transcriptEl.appendChild(t);
     }
+    if (call.timings?.length) {
+      const ms = (v) => (v == null ? '–' : `${Math.round(v)} ms`);
+      const t = document.createElement('div');
+      t.className = 'turn timings';
+      t.innerHTML =
+        '<span class="who">timings</span>' +
+        call.timings
+          .map((x) => `${x.intent}: stt ${ms(x.sttMs)}, llm first token ${ms(x.llmMs)}, first sentence ${ms(x.firstSentenceMs)}, speech start ${ms(x.ttsMs)}, total ${ms(x.totalMs)}`)
+          .map(esc)
+          .join('<br>');
+      transcriptEl.appendChild(t);
+    }
     row.querySelector('.call-head').addEventListener('click', () => transcriptEl.classList.toggle('open'));
     els.callsList.appendChild(row);
   }
