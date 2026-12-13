@@ -5,7 +5,7 @@ import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';
 import { groqPost, GroqBudgetError } from '../groq/client.js';
 import { quotaStatus, recordUsage } from '../groq/quota.js';
-import { whisperLanguage, whisperHint } from '../groq/languages.js';
+import { whisperLanguage, whisperHint, plausibleLanguage, readableScript } from '../groq/languages.js';
 
 // Groq bills every transcription as at least 10 s of audio (console.groq.com/docs/speech-to-text).
 export const MIN_BILLED_SECONDS = 10;
@@ -100,6 +100,16 @@ export class GroqWhisperSttProvider extends SttProvider {
       if (this.#closed) return;
       const text = String(data.text ?? '').trim();
       if (!text || HALLUCINATIONS.has(text.toLowerCase())) return void this.emit('skip', { reason: text ? 'hallucination' : 'empty' });
+      // Noise or the agent's own voice from the speakers: another language, another script, or
+      // segments Whisper itself rates as no speech.
+      if (!plausibleLanguage(data.language) || !readableScript(text)) {
+        this.#log.info({ language: data.language ?? null }, 'whisper: not the caller (other language or script), skipped');
+        return void this.emit('skip', { reason: 'other_language' });
+      }
+      const segs = Array.isArray(data.segments) ? data.segments : [];
+      if (segs.length && segs.every((s) => s.no_speech_prob > 0.6 && s.avg_logprob < -0.7)) {
+        return void this.emit('skip', { reason: 'no_speech' });
+      }
       const lang = whisperLanguage(data.language);
       this.emit('final', { text, language: lang.code, languageRaw: lang.raw, sttMs: Math.round(performance.now() - t0), audioSec: +audioSec.toFixed(2) });
     } catch (err) {

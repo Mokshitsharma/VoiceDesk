@@ -325,7 +325,7 @@ page says "Waking up the server…".
 | `DEMO_REQUIRE_PROFILE` | true | visitors fill in the profile before a demo call |
 | `DEMO_CALLS_PER_ACCOUNT_PER_DAY` | 3 | demo calls per mobile number per India day |
 | `VAD_SILENCE_MS` | 700 | silence that ends an utterance |
-| `VAD_BROWSER_BARGE_IN_MS` / `_ENERGY_FACTOR` | 300 / 2.5 | loud speech within 1 s that interrupts the agent |
+| `VAD_BROWSER_BARGE_IN_MS` / `_ENERGY_FACTOR` | 400 / 2.5 | loud speech within 1 s that interrupts the agent (and at least twice the agent's own echo, measured at the start of each reply) |
 | `TRUST_PROXY` | 1 | proxy hops in front; 0 with no proxy |
 | `ALLOWED_ORIGINS` | – | extra browser origins for WS + CORS |
 | `AI_DISCLOSURE` | English sentence | spoken before every greeting |

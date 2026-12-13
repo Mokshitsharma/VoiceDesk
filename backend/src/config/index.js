@@ -22,7 +22,7 @@ export const config = {
     // cancellation, so barge-in needs a louder and longer run of speech to tell the caller
     // apart from the agent's own voice in the mic.
     // ms of loud frames within the last second (speech has gaps; a gap-free run is too slow).
-    browserBargeInMs: num(process.env.VAD_BROWSER_BARGE_IN_MS, 300),
+    browserBargeInMs: num(process.env.VAD_BROWSER_BARGE_IN_MS, 400),
     browserBargeInEnergyFactor: num(process.env.VAD_BROWSER_BARGE_IN_ENERGY_FACTOR, 2.5),
   },
 

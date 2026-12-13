@@ -21,6 +21,24 @@ import { observe } from '../util/metrics.js';
 
 /** Mic frames kept while the agent talks (browser voice): the barge-in window, handed to STT if the caller cuts in. */
 const BARGE_KEEP_MS = 1000;
+// After the browser starts speaking, this much of the mic is used to measure how loud the
+// agent's own voice comes back through the speakers; barge-in must be clearly louder.
+const ECHO_CALIBRATION_MS = 600;
+const ECHO_MARGIN = 2;
+// A transcript this close to what the agent said in the last few seconds is its own voice.
+const ECHO_WINDOW_MS = 12_000;
+
+const words = (t) => String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+/** True when most words of the transcript were just said by the agent. */
+export function isEchoOf(text, agentTexts) {
+  const w = words(text);
+  if (!w.length) return false;
+  const said = new Set(agentTexts.flatMap(words));
+  const hit = w.filter((x) => said.has(x)).length;
+  // A one-word reply ("haan", "theek") is the caller's, even if the agent said that word.
+  if (w.length < 2) return false;
+  return w.length === 2 ? hit === 2 : hit / w.length >= 0.6;
+}
 const round = (v) => (v == null ? null : Math.round(v));
 
 const DEFAULT_CONFIG = new Client().config.toObject();
@@ -100,6 +118,8 @@ export class CallHandler {
     this.bargeBuffer = []; // browser voice: recent mic frames while the agent talks
     this.endedTurns = []; // browser voice: timers of utterances sent to STT, oldest first
     this.bargeStats = { peak: 0, run: 0 };
+    this.echoLevel = 0; // browser voice: mic energy of the agent's own voice coming back
+    this.recentAgent = []; // { text, at } said by the agent, for the echo check
 
     ws.on('message', (data, isBinary) => this.#onMessage(data, isBinary));
     ws.on('close', () => this.#onClose());
@@ -223,6 +243,14 @@ export class CallHandler {
     this.stt.on('partial', ({ text }) => this.#send({ type: 'partial_transcript', text }));
     this.stt.on('skip', () => this.endedTurns.shift());
     this.stt.on('final', (meta) => {
+      // The agent's own words heard back through the speakers: not the caller.
+      const now = Date.now();
+      this.recentAgent = this.recentAgent.filter((r) => now - r.at < ECHO_WINDOW_MS);
+      if (this.browserVoice && isEchoOf(meta.text, this.recentAgent.map((r) => r.text))) {
+        this.endedTurns.shift();
+        this.log.info({ words: words(meta.text).length }, 'transcript is the agent\'s own voice, ignored');
+        return;
+      }
       this.#onCallerUtterance(meta.text, meta).catch((err) =>
         this.log.error({ err: err.message }, 'caller utterance handling failed'),
       );
@@ -255,8 +283,22 @@ export class CallHandler {
       // The browser's own speech reaches the mic, so nothing goes to STT while the agent talks
       // (it would transcribe itself). Only a loud, sustained run of speech counts as barge-in;
       // the frames of that run are then handed to STT so the caller's first words are kept.
-      const loud = energy >= config.audio.vadEnergyThreshold * config.audio.browserBargeInEnergyFactor;
       const ms = frameDurationMs(buf, config.audio.sampleRate);
+      // Measure the echo of the agent's voice right after the browser starts speaking; no
+      // barge-in during that short window (a caller rarely cuts in within half a second).
+      const sp = this.speech;
+      if (sp?.started && (sp.heardMs ?? 0) < ECHO_CALIBRATION_MS) {
+        sp.heardMs = (sp.heardMs ?? 0) + ms;
+        (sp.cal ??= []).push(energy);
+        if (sp.heardMs >= ECHO_CALIBRATION_MS) {
+          const sorted = [...sp.cal].sort((a, b) => a - b);
+          const p90 = sorted[Math.floor(sorted.length * 0.9)] ?? 0;
+          this.echoLevel = Math.max(p90, this.echoLevel * 0.5);
+        }
+        return;
+      }
+      const threshold = Math.max(config.audio.vadEnergyThreshold * config.audio.browserBargeInEnergyFactor, this.echoLevel * ECHO_MARGIN);
+      const loud = energy >= threshold;
       // Barge-in = enough loud frames within the last second. Speech has gaps between
       // syllables (only ~40% of frames are loud), so a run with no gaps would take seconds.
       this.bargeBuffer.push({ buf, ms, loud });
@@ -469,6 +511,7 @@ export class CallHandler {
     }
     sp.sentences.push(text);
     sp.chars += text.length;
+    this.recentAgent.push({ text, at: Date.now() });
     this.#send({ type: 'agent_sentence', id: sp.id, index: sp.sentences.length - 1, text, language: this.dialogue.language || this.clientConfig.language || 'hinglish' });
   }
 

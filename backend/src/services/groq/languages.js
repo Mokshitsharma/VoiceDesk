@@ -9,6 +9,22 @@ const WHISPER_NAME_TO_CODE = {
   urdu: 'hi',
 };
 
+/**
+ * Languages a caller of an Indian shop plausibly speaks, as Whisper names them. Hindi is often
+ * labelled as one of its neighbours; anything else (Japanese, Spanish, Russian, Arabic...) on
+ * this line is noise or the agent's own voice heard back, not the caller.
+ */
+const PLAUSIBLE = new Set(['english', 'hindi', 'urdu', 'marathi', 'punjabi', 'nepali', 'gujarati', 'bengali', 'sanskrit', 'en', 'hi', 'ur', 'mr', 'pa', 'ne', 'gu', 'bn', 'sa']);
+export const plausibleLanguage = (name) => !name || PLAUSIBLE.has(String(name).trim().toLowerCase());
+
+/** Most letters in Roman or Devanagari script (what the parser reads). */
+export function readableScript(text) {
+  const letters = String(text).match(/\p{L}/gu) || [];
+  if (!letters.length) return false;
+  const ok = letters.filter((c) => /[\p{Script=Latin}\p{Script=Devanagari}]/u.test(c)).length;
+  return ok / letters.length >= 0.6;
+}
+
 /** @returns {{ code: 'hi'|'en'|null, raw: string|null }} */
 export function whisperLanguage(name) {
   const raw = name ? String(name) : null;
