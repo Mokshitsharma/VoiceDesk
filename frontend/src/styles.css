@@ -126,6 +126,8 @@ h1 { font: 400 var(--step-3) / 1.1 var(--display); margin: 0 0 1rem; max-width: 
 .rates .bulk { display: block; font-size: var(--step--1); color: var(--ink-soft); }
 .rates .num { text-align: right; }
 .rates .price { color: var(--alta); font-family: var(--display); font-size: var(--step-1); white-space: nowrap; border-left: 1.5px solid var(--alta); }
+.rates .section th { padding-top: 1.1rem; border-bottom: 1.5px solid var(--ink); }
+.rates .section-name { font: 400 var(--step-1) / 1.3 var(--display); }
 
 /* ---------- first visit: the profile ---------- */
 .profile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 6vw, 5rem); align-items: start; }
@@ -140,15 +142,12 @@ h1 { font: 400 var(--step-3) / 1.1 var(--display); margin: 0 0 1rem; max-width: 
 button.link { font: inherit; background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 button.link:hover { color: var(--alta); }
 
-/* Shop picker: three ledger lines, the chosen one ruled in red. */
-.shops { border: 0; padding: 0; margin: 0 0 1.25rem; }
-.shops legend { padding: 0; margin-bottom: 0.25rem; }
-.shop { display: grid; position: relative; padding: 0.6rem 0 0.6rem 1rem; border-bottom: 1px solid var(--rule); border-left: 3px solid transparent; cursor: pointer; }
-.shop input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
-.shop-name { font: 400 var(--step-1) / 1.3 var(--display); }
-.shop-desc { margin: 0; }
-.shop:has(input:checked) { border-left-color: var(--alta); background: var(--paper-2); }
-.shop:has(input:focus-visible) { outline: 3px solid var(--haldi); outline-offset: 2px; }
+/* How the call works: numbered ledger lines; the challenge underlined in turmeric. */
+.steps { margin: 0 0 1.25rem; padding-left: 1.4rem; max-width: 46ch; }
+.steps li { margin: 0.35rem 0; padding-left: 0.25rem; }
+.steps li::marker { color: var(--alta); font-family: var(--display); }
+.steps strong { font-weight: 600; }
+.goal { margin: 0 0 1.5rem; padding: 0.6rem 0.9rem; max-width: 46ch; border-left: 3px solid var(--haldi); background: var(--paper-2); }
 
 /* The seller's price editor: one ledger line per item. */
 .rate-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
@@ -158,6 +157,7 @@ button.link:hover { color: var(--alta); }
 .edit-row.changed { border-left: 3px solid var(--haldi); padding-left: 0.5rem; }
 .edit-row.bad { border-left: 3px solid var(--alta); padding-left: 0.5rem; }
 .edit-name { grid-column: 1 / -1; margin: 0; font-size: var(--step-0); }
+.edit-section { font: 400 var(--step-1) / 1.3 var(--display); margin: 1rem 0 0; padding-bottom: 0.2rem; border-bottom: 1.5px solid var(--ink); }
 .edit-row label { display: grid; gap: 0.1rem; color: var(--ink-soft); }
 .edit-row input:not([type='checkbox']) { font: inherit; font-size: var(--step-0); color: var(--ink); background: transparent; border: 0; border-bottom: 1.5px solid var(--ink); padding: 0.15rem 0; width: 100%; }
 .edit-row .check { grid-column: 1 / -1; margin: 0.2rem 0 0; display: flex; color: var(--ink); }

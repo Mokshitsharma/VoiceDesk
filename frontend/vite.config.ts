@@ -15,7 +15,6 @@ export default defineConfig({
       '/demo-config': backend,
       '/eval': backend,
       '/api': backend,
-      '/admin': backend,
       '/call': { target: backend, ws: true },
     },
   },

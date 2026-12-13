@@ -194,7 +194,7 @@ test('per-tenant cap: one tenant at its cap does not block another tenant', asyn
 test('public demo: no key needed, reaches only the isPublicDemo client', async () => {
   const s = connect({ demo: true, ip: '10.0.0.1', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
   const greet = await waitFor(() => s.msgs.find((m) => m.type === 'agent_text'));
-  assert.ok(greet.text.endsWith('Demo shop here.'));
+  assert.match(greet.text, /Malwa Mart/, 'a demo call runs the demo store');
   s.ws.close();
   await closed(s);
   demoEnabled = false;
@@ -321,7 +321,7 @@ test('demo profile: without a valid profile token a demo call is refused with no
     const c = await closed(none);
     assert.equal(c.code, 4401);
     assert.equal(none.msgs.find((m) => m.type === 'error')?.limit, 'no_profile');
-    const ok = connect({ first: JSON.stringify({ type: 'auth', demo: true, shop: 'kirana', lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.2', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
+    const ok = connect({ first: JSON.stringify({ type: 'auth', demo: true, shop: 'store', lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.2', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
     const greet = await waitFor(() => ok.msgs.find((m) => m.type === 'agent_text'));
     // The profile's name is used (made safe to speak), and the agent does not ask for it again.
     assert.match(greet.text, /Namaste Asha Verma ji/);
@@ -337,14 +337,14 @@ test('demo profile: without a valid profile token a demo call is refused with no
   }
 });
 
-test('demo shop: the picked shop answers; price edits apply mid-call; invalid edits are refused', async () => {
+test('demo store: an old shop id gets the store; price edits apply mid-call; invalid edits are refused', async () => {
   const s = connect({
     first: JSON.stringify({ type: 'auth', demo: true, shop: 'electronics', products: [{ sku: 'EL-FAN', sellingPrice: 2500 }] }),
     ip: '10.0.2.1',
     extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }],
   });
   const greet = await waitFor(() => s.msgs.find((m) => m.type === 'agent_text'));
-  assert.match(greet.text, /Rajwada Electronics/);
+  assert.match(greet.text, /Malwa Mart/);
   s.ws.send(JSON.stringify({ type: 'prices', products: [{ sku: 'EL-FAN', floorPrice: 100 }] }));
   const bad = await waitFor(() => s.msgs.find((m) => m.type === 'prices_rejected'));
   assert.match(bad.error, /floorPrice must be at least costPrice/);
@@ -353,8 +353,8 @@ test('demo shop: the picked shop answers; price edits apply mid-call; invalid ed
   assert.deepEqual(ok.restarted, []);
   s.ws.close();
   await closed(s);
-  const rec = await waitFor(() => persisted.find((r) => r.shop === 'electronics'), 3000).catch(() => null);
-  if (rec) assert.equal(rec.shop, 'electronics');
+  const rec = await waitFor(() => persisted.find((r) => r.shop === 'store'), 3000).catch(() => null);
+  if (rec) assert.equal(rec.shop, 'store');
 });
 
 test('demo callers with a profile are not held to the per-network hourly cap (their account limit applies)', async () => {

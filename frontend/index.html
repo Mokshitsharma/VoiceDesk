@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>VoiceDesk: a voice agent that bargains for your shop</title>
-    <meta name="description" content="Call a kirana wholesaler, a supermarket or an electronics store and bargain in Hindi, English or Hinglish. Change the shop's prices while you talk." />
+    <meta name="description" content="Call Malwa Mart, a wholesale-and-retail store in Indore, and bargain in Hindi, English or Hinglish. Change the shop's prices while you talk." />
     <meta name="theme-color" content="#9b1c23" />
   </head>
   <body>
@@ -14,7 +14,6 @@
       <nav aria-label="Pages">
         <a href="/" aria-current="page">Call</a>
         <a href="/how.html">How it works</a>
-        <a href="/admin.html">Seller admin</a>
       </nav>
     </header>
 
@@ -24,8 +23,8 @@
         <div class="pitch">
           <h1 id="profileTitle">A voice agent that bargains for your shop.</h1>
           <p class="lede">
-            Call a kirana wholesaler, a supermarket or an electronics store and haggle in Hindi, English or Hinglish.
-            Then play the seller: change a price while you talk and hear the agent use it on the next reply.
+            Call Malwa Mart, a store in Indore that sells rice by the bori, packaged goods and electronics, and haggle in
+            Hindi, English or Hinglish. Then play the seller: change a price while you talk and hear the agent use it on the next reply.
           </p>
           <p class="small">Fixed rules decide every price and never go below the seller's lowest price. The AI only says it.</p>
         </div>
@@ -52,14 +51,17 @@
       <!-- Before the call: pick a shop, see (and change) its rates -->
       <section class="intro" id="intro" hidden>
         <div class="pitch">
-          <h1 id="hello">Pick a shop and call it.</h1>
-          <fieldset class="shops" id="shops">
-            <legend class="small">Which shop?</legend>
-          </fieldset>
-          <p class="lede">
-            Call <span id="shopName">the shop</span>, ask for a rate and haggle. Open "Change prices" any time,
-            even during the call, to play the seller.
-          </p>
+          <h1 id="hello">Call Malwa Mart and bargain.</h1>
+          <p class="lede" id="shopDesc">A wholesale-and-retail store in Indore: staples by the bori, packaged goods, and electronics.</p>
+
+          <ol class="steps" aria-label="How this call works">
+            <li><strong>You are a buyer.</strong> Ask for any item on the rate list and say how many you need.</li>
+            <li><strong>Haggle.</strong> Offer a lower price. Fixed rules pick every counter-offer and never go below the shop's lowest price; the AI only says it.</li>
+            <li><strong>Agree, then book.</strong> Say "theek hai" or "done" and the agent reads the order back to you.</li>
+            <li><strong>Play the seller.</strong> Open "Change prices", even during the call, and hear the next reply use your price.</li>
+          </ol>
+
+          <p class="goal" id="goal" hidden></p>
 
           <div class="notice" id="notice" role="status" hidden></div>
 
@@ -100,10 +102,6 @@
                 <option value="agent">Bargain with the agent</option>
                 <option value="echo">Mic test: hear yourself back</option>
               </select>
-            </label>
-            <label class="field">
-              Your business's API key (leave empty for the demo shop)
-              <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_…" />
             </label>
             <p class="small"><button type="button" class="link" id="notMe">Not you? Fill in the profile again</button></p>
           </details>

@@ -10,6 +10,7 @@ export interface Tier {
 }
 export interface ShopProduct {
   sku: string;
+  category?: string;
   name: string;
   unit: string;
   mrp: number | null;
@@ -25,7 +26,31 @@ export interface Shop {
   description: string;
   businessName: string;
   tryLines: Record<'hinglish' | 'hi' | 'en', [string, string]>;
+  goal?: { sku: string; qty: number };
+  categories?: { id: string; label: string; rule: string }[];
   products: ShopProduct[];
+}
+
+/** Products in their sections, in the shop's order (one untitled section if it has none). */
+function sections(book: PriceBook, products: ShopProduct[]) {
+  const cats = book.shop?.categories || [];
+  if (!cats.length) return [{ label: '', rule: '', items: products }];
+  return cats.map((c) => ({ label: c.label, rule: c.rule, items: products.filter((p) => p.category === c.id) })).filter((x) => x.items.length);
+}
+
+/**
+ * The page's challenge price for `qty` of a product: halfway from its rate at that quantity
+ * down to its lowest price there (the same floor rule as the server), rounded to a sayable step.
+ */
+export function goalTarget(p: ShopProduct, qty: number) {
+  const tiers = [...p.bulkTiers].sort((a, b) => a.minQty - b.minQty);
+  const tier = tiers.filter((t) => qty >= t.minQty).at(-1);
+  const list = tier ? Math.min(tier.pricePerUnit, p.sellingPrice) : p.sellingPrice;
+  const retail = !tiers.length || qty < tiers[0].minQty;
+  const floor = !p.retailBargain && retail ? p.sellingPrice : retail && tiers.length ? Math.max(p.floorPrice, tiers[0].pricePerUnit) : p.floorPrice;
+  const step = list >= 1000 ? 10 : list >= 200 ? 5 : 1;
+  const target = Math.max(floor, Math.round((list - (list - floor) / 2) / step) * step);
+  return { list, floor, target };
 }
 export type Edit = Pick<ShopProduct, 'sku' | 'sellingPrice' | 'floorPrice' | 'retailBargain' | 'bulkTiers'>;
 
@@ -133,66 +158,96 @@ export class PriceBook {
 /** The caller's view: rate, bulk rates, and whether the retail rate is fixed. */
 export function renderRateList(tbody: HTMLElement, book: PriceBook) {
   tbody.replaceChildren();
-  for (const p of book.products()) {
-    const tr = document.createElement('tr');
-    const name = document.createElement('th');
-    name.scope = 'row';
-    name.textContent = p.name;
-    const lines: string[] = [];
-    if (!p.retailBargain) lines.push(p.bulkTiers.length ? `Fixed rate below ${p.bulkTiers[0].minQty} ${p.unit}` : 'Fixed rate');
-    if (p.bulkTiers.length) lines.push(p.bulkTiers.map((t) => `${t.minQty} ${p.unit} or more: ${rupees(t.pricePerUnit)}`).join('; '));
-    for (const l of lines) {
-      const s = document.createElement('span');
-      s.className = 'bulk';
-      s.textContent = l;
-      name.append(s);
+  for (const sec of sections(book, book.products())) {
+    if (sec.label) {
+      const head = document.createElement('tr');
+      head.className = 'section';
+      const th = document.createElement('th');
+      th.scope = 'rowgroup';
+      th.colSpan = 2;
+      const name = document.createElement('span');
+      name.className = 'section-name';
+      name.textContent = sec.label;
+      const rule = document.createElement('span');
+      rule.className = 'bulk';
+      rule.textContent = sec.rule;
+      th.append(name, rule);
+      head.append(th);
+      tbody.append(head);
     }
-    const rate = document.createElement('td');
-    rate.className = 'num price';
-    rate.textContent = `${rupees(p.sellingPrice)} / ${p.unit}`;
-    if (book.edits[p.sku]) rate.classList.add('edited');
-    tr.append(name, rate);
-    tbody.append(tr);
+    for (const p of sec.items) renderRateRow(tbody, book, p);
   }
+}
+
+function renderRateRow(tbody: HTMLElement, book: PriceBook, p: ShopProduct) {
+  const tr = document.createElement('tr');
+  const name = document.createElement('th');
+  name.scope = 'row';
+  name.textContent = p.name;
+  const lines: string[] = [];
+  if (!p.retailBargain) lines.push(p.bulkTiers.length ? `Fixed rate below ${p.bulkTiers[0].minQty} ${p.unit}` : 'Fixed rate');
+  if (p.bulkTiers.length) lines.push(p.bulkTiers.map((t) => `${t.minQty} ${p.unit} or more: ${rupees(t.pricePerUnit)}`).join('; '));
+  for (const l of lines) {
+    const s = document.createElement('span');
+    s.className = 'bulk';
+    s.textContent = l;
+    name.append(s);
+  }
+  const rate = document.createElement('td');
+  rate.className = 'num price';
+  rate.textContent = `${rupees(p.sellingPrice)} / ${p.unit}`;
+  if (book.edits[p.sku]) rate.classList.add('edited');
+  tr.append(name, rate);
+  tbody.append(tr);
 }
 
 /** The seller's view: every price editable, checked as it is typed. */
 export function renderEditor(host: HTMLElement, book: PriceBook, idPrefix: string) {
   host.replaceChildren();
-  for (const base of book.shop?.products || []) {
-    const p = effective(base, book.edits);
-    const row = document.createElement('div');
-    row.className = 'edit-row';
-    const id = (k: string) => `${idPrefix}-${base.sku}-${k}`;
-    row.innerHTML = `
-      <p class="edit-name">${escapeHtml(base.name)} <span class="small">per ${escapeHtml(base.unit)}, cost ${rupees(base.costPrice)}${base.mrp ? `, MRP ${rupees(base.mrp)}` : ''}</span></p>
-      <label for="${id('rate')}">Rate ₹<input id="${id('rate')}" inputmode="decimal" value="${p.sellingPrice}" /></label>
-      <label for="${id('floor')}">Lowest ₹<input id="${id('floor')}" inputmode="decimal" value="${p.floorPrice}" /></label>
-      <label for="${id('tiers')}" class="wide">Bulk (qty@₹)<input id="${id('tiers')}" value="${tiersText(p.bulkTiers)}" placeholder="10@1300, 40@1270" /></label>
-      <label class="check"><input id="${id('fixed')}" type="checkbox" ${p.retailBargain ? '' : 'checked'} /> Fixed retail rate</label>
-      <p class="edit-error" role="alert" hidden></p>`;
-    const get = (k: string) => row.querySelector<HTMLInputElement>(`#${CSS.escape(id(k))}`)!;
-    const err = row.querySelector<HTMLElement>('.edit-error')!;
-    const apply = () => {
-      const tiers = parseTiers(get('tiers').value);
-      const problem = tiers
-        ? book.update(base.sku, {
-            sellingPrice: Number(get('rate').value),
-            floorPrice: Number(get('floor').value),
-            retailBargain: !get('fixed').checked,
-            bulkTiers: tiers,
-          })
-        : 'Write bulk rates as quantity@price, for example 10@1300, 40@1270.';
-      err.textContent = problem || '';
-      err.hidden = !problem;
-      row.classList.toggle('bad', !!problem);
-      row.classList.toggle('changed', !problem && !!book.edits[base.sku]);
-    };
-    row.classList.toggle('changed', !!book.edits[base.sku]);
-    for (const k of ['rate', 'floor', 'tiers']) get(k).addEventListener('change', apply);
-    get('fixed').addEventListener('change', apply);
-    host.append(row);
+  for (const sec of sections(book, book.shop?.products || [])) {
+    if (sec.label) {
+      const h = document.createElement('h3');
+      h.className = 'edit-section';
+      h.textContent = sec.label;
+      host.append(h);
+    }
+    for (const base of sec.items) renderEditRow(host, book, idPrefix, base);
   }
+}
+
+function renderEditRow(host: HTMLElement, book: PriceBook, idPrefix: string, base: ShopProduct) {
+  const p = effective(base, book.edits);
+  const row = document.createElement('div');
+  row.className = 'edit-row';
+  const id = (k: string) => `${idPrefix}-${base.sku}-${k}`;
+  row.innerHTML = `
+    <p class="edit-name">${escapeHtml(base.name)} <span class="small">per ${escapeHtml(base.unit)}, cost ${rupees(base.costPrice)}${base.mrp ? `, MRP ${rupees(base.mrp)}` : ''}</span></p>
+    <label for="${id('rate')}">Rate ₹<input id="${id('rate')}" inputmode="decimal" value="${p.sellingPrice}" /></label>
+    <label for="${id('floor')}">Lowest ₹<input id="${id('floor')}" inputmode="decimal" value="${p.floorPrice}" /></label>
+    <label for="${id('tiers')}" class="wide">Bulk (qty@₹)<input id="${id('tiers')}" value="${tiersText(p.bulkTiers)}" placeholder="10@1300, 40@1270" /></label>
+    <label class="check"><input id="${id('fixed')}" type="checkbox" ${p.retailBargain ? '' : 'checked'} /> Fixed retail rate</label>
+    <p class="edit-error" role="alert" hidden></p>`;
+  const get = (k: string) => row.querySelector<HTMLInputElement>(`#${CSS.escape(id(k))}`)!;
+  const err = row.querySelector<HTMLElement>('.edit-error')!;
+  const apply = () => {
+    const tiers = parseTiers(get('tiers').value);
+    const problem = tiers
+      ? book.update(base.sku, {
+          sellingPrice: Number(get('rate').value),
+          floorPrice: Number(get('floor').value),
+          retailBargain: !get('fixed').checked,
+          bulkTiers: tiers,
+        })
+      : 'Write bulk rates as quantity@price, for example 10@1300, 40@1270.';
+    err.textContent = problem || '';
+    err.hidden = !problem;
+    row.classList.toggle('bad', !!problem);
+    row.classList.toggle('changed', !problem && !!book.edits[base.sku]);
+  };
+  row.classList.toggle('changed', !!book.edits[base.sku]);
+  for (const k of ['rate', 'floor', 'tiers']) get(k).addEventListener('change', apply);
+  get('fixed').addEventListener('change', apply);
+  host.append(row);
 }
 
 function escapeHtml(s: string) {

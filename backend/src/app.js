@@ -22,7 +22,7 @@ import { postCallQueue } from './services/calls/postCall.js';
 import { admitDemoCall, releaseDemoCall, demoSecondsLeft } from './ws/demoLimiter.js';
 import { liveBudgetOk } from './services/groq/quota.js';
 import { prewarmGroq } from './services/groq/client.js';
-import { publicShops, shopConfig, SHOP_IDS } from './demo/shops.js';
+import { publicShops, shopConfig, SHOP_IDS, DEFAULT_SHOP } from './demo/shops.js';
 import { validateProducts } from './services/negotiation/pricing.js';
 import { extractPhone } from './services/negotiation/parser.js';
 import { Lead, LEAD_ROLES, newLeadToken, hashLeadToken, findLeadByToken as defaultFindLead, takeAccountCall as defaultTakeAccountCall } from './models/Lead.js';
@@ -149,18 +149,10 @@ export function createServer({
       minutesLeftToday: Math.floor(secondsLeft / 60),
       videoUrl: config.demo.videoUrl || null,
       requireProfile: config.demo.requireProfile,
-      // The three demo shop types with their editable prices (the visitor plays the seller).
+      // The demo store with its editable prices (the visitor plays the seller).
       shops: demo ? publicShops() : [],
       // For the page's credit line only; no keys or limits.
       llmModel: config.groq.llmModel.replace(/^.*\//, ''),
-      // The rate list a caller can bargain on: list and bulk prices only, never floor or cost.
-      products: (demo?.config?.products || []).map((p) => ({
-        name: p.name,
-        unit: p.unit,
-        price: p.sellingPrice,
-        mrp: p.mrp || null,
-        tiers: (p.bulkTiers || []).map((t) => ({ minQty: t.minQty, price: t.pricePerUnit })),
-      })),
     });
   });
 
@@ -387,13 +379,14 @@ export function createServer({
         return releaseCallSlot(ip, clientId);
       }
       ws.off('message', buffer);
-      // A demo call with a shop picked runs that shop, with the visitor's own price edits.
+      // A demo call runs the demo store (an unknown or old shop id gets the default one),
+      // with the visitor's own price edits; edits that break a rule are dropped.
       let callConfig = null;
       let shopId = null;
-      if (isDemo && typeof msg.shop === 'string' && SHOP_IDS.includes(msg.shop)) {
-        shopId = msg.shop;
+      if (isDemo) {
+        shopId = typeof msg.shop === 'string' && SHOP_IDS.includes(msg.shop) ? msg.shop : DEFAULT_SHOP;
         const r = shopConfig(shopId, msg.products, validateProducts);
-        callConfig = (r.config ?? shopConfig(shopId, [], validateProducts).config);
+        callConfig = r.config ?? shopConfig(shopId, [], validateProducts).config;
       }
       if (lead?._id && shopId && mongoReady()) Lead.updateOne({ _id: lead._id }, { $addToSet: { shopsTried: shopId } }).catch(() => {});
       const handler = new CallHandler(

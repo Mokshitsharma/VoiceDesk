@@ -1,7 +1,8 @@
 # VoiceDesk: a voice agent that bargains like a wholesaler
 
-Call a shop from your browser and haggle over the price, in Hindi, English or Hinglish: a kirana
-wholesaler, a supermarket or an electronics store. Then play the seller and change a price mid-call.
+Call a shop from your browser and haggle over the price, in Hindi, English or Hinglish: Malwa Mart,
+a fictional Indore store with staples by the bori, packaged goods and electronics. Then play the seller
+and change a price mid-call.
 Fixed rules decide every rupee; an LLM only says it; a guard checks every sentence before it is spoken.
 
 Live demo: **[DEMO LINK — add after deploying]** · Demo video: **[VIDEO LINK — add after recording]**
@@ -132,18 +133,21 @@ which becomes Whisper's language hint. Units are said per language ("₹1300 प
 The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised Hindi 1–99 plus sau /
 hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a Devanagari subset.
 
-### The demo: profile, three shops, live prices
+### The demo: profile, one store, live prices
 
 - **Profile first.** A visitor gives name, mobile number, email and what they do (recruiter, CEO or
   founder, business owner, other), plus an optional company. One account per mobile number: filling
   it in again updates the same account. The page keeps a random token; the server stores only its
-  hash. The seller sees visitors in the admin **Demo visitors** tab (public demo business only).
+  hash. The agent greets the visitor by that name and books orders with that number, so it does not
+  ask for either again. Visitors are listed by `GET /api/clients/me/leads` (public demo business only).
 - **A daily limit per account, not per profile.** Each mobile number gets
   `DEMO_CALLS_PER_ACCOUNT_PER_DAY` (3) calls per day (India time); then the page says to try again
   tomorrow. A call is counted only once it is let through, so a busy line costs nothing.
-- **Three shop types** (`backend/src/demo/shops.js`, fictional Indore shops): Malwa Wholesale
-  Traders (kirana wholesale, 20 items), Narmada Supermart (12 packs and packets), Rajwada Electronics
-  (12 appliances and gadgets). Each has its own items, units, greeting and bargaining style.
+- **One store, three sections** (`backend/src/demo/shops.js`): Malwa Mart, 12 items. Staples by the
+  bori (bargain at any quantity), packaged goods (fixed shelf price, bargainable case rate) and
+  electronics (a little room on one piece, dealer rates from 5). The page shows the rate list by
+  section, a short "how this call works" list and a challenge ("buy 20 bori of basmati for ₹2,260 or
+  less") worked out from the current prices. "What do you sell?" gets a one-line summary of the stock.
 - **Retail and bulk prices.** Below a product's first bulk quantity the retail rate applies; with
   `retailBargain: false` it is fixed (the agent says there is no bargaining at that quantity and
   offers the bulk rate). Bulk rates are lower and always open to bargaining down to the lowest price.
@@ -151,7 +155,7 @@ hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and 
   bulk rates and the fixed-retail switch. Edits stay in the visitor's browser, go to the server with
   each call and again mid-call (`{type:"prices"}`); the next reply uses them, an item still being
   bargained starts again from the new rate, and Behind the scenes notes the change. The server
-  checks every edit with the same rules as the admin panel (lowest price at least cost, bulk rates
+  checks every edit with the same rules as the REST API (lowest price at least cost, bulk rates
   between lowest and rate), so no edit can make the agent sell below cost.
 
 ### Orders, customers and deals
@@ -160,8 +164,8 @@ When a price is agreed, the agent books the order: it asks for the caller's name
 mobile number (unless it has them; digits or spoken digit words in Hindi, English or Hinglish),
 reads the order back with the total and the number digit by digit, and books it when the caller says
 yes. "No" lets the caller correct the name or number, "cancel" drops it, and after three unanswered
-asks the agent gives up and ends the call. A booked order ends the call and appears in the admin
-**Orders** tab, where the seller marks it done or cancelled. The number is not verified (that would
+asks the agent gives up and ends the call. A booked order ends the call and is stored for the seller
+(`GET /api/clients/me/orders`; `PATCH` marks it done or cancelled). The number is not verified (that would
 need a paid SMS OTP), so the seller should call back before sending goods. Orders from the public
 demo expire after `RETENTION_DAYS`.
 
@@ -275,22 +279,21 @@ cd frontend && npm install && npm run build && cd ..   # the page, into frontend
 cd backend
 cp .env.example .env        # set GROQ_API_KEY; without it: echo STT + template replies
 npm install
-npm run start:demo          # no MONGODB_URI -> in-memory MongoDB, demo wholesaler seeded, admin key printed
+npm run start:demo          # no MONGODB_URI -> in-memory MongoDB, demo business seeded, API key printed
 ```
 
 Open <http://localhost:3000> in Chrome or Edge, press **Call the shop**, allow the mic (headphones help),
-and try "Chawal ka rate kya hai, 20 bori chahiye", then offer less. For page work, `npm run dev` in
+and try "Basmati chawal ka rate kya hai, 20 bori chahiye", then offer less. For page work, `npm run dev` in
 `frontend/` serves it with hot reload and proxies the API and WebSocket to `:3000`.
 
-With a real MongoDB: set `MONGODB_URI`, run `npm run seed:demo` once (it prints the demo business's admin
-key), then `npm start`. Admin panel: <http://localhost:3000/admin.html>, paste the key. Tabs: Products
-(prices, bulk tiers, per-language unit words), Negotiation & voice, Orders, Deals, Customers, Calls (transcripts
-and per-turn timings).
+With a real MongoDB: set `MONGODB_URI`, run `npm run seed:demo` once (it prints the demo business's API
+key), then `npm start`. There is no admin page; the seller's data (orders, deals, customers, calls, demo
+visitors) is read through the REST API below with that key.
 
 ## Deploy on Render (free)
 
 1. Create a free MongoDB Atlas cluster and copy its connection string.
-2. From `backend/`, run `MONGODB_URI="<atlas uri>" npm run seed:demo` once and keep the printed admin key.
+2. From `backend/`, run `MONGODB_URI="<atlas uri>" npm run seed:demo` once and keep the printed API key.
 3. Create a Groq API key (free tier; no billing set up means no charges).
 4. Render → New → Blueprint → this repo. `render.yaml` creates one free Node web service (`rootDir:
    backend`); its build installs the backend and builds the page; health check `/healthz` (reports
@@ -350,7 +353,7 @@ Whisper's `language`), `agent_sentence` (`id`, `index`, `text`, `language`), `ag
 **REST** (all need `x-api-key`): `GET /api/clients/me`, `PATCH /api/clients/me/config`, `GET /me/calls`
 (with per-turn timings), `GET /me/deals`, `GET /me/customers`, `PATCH /me/customers/:id`,
 `GET /me/orders`, `PATCH /me/orders/:id` (`status`: `confirmed` | `done` | `cancelled`), `GET /me/analytics`, `GET /me/limits`, `GET /me/leads` (public demo business only) (Groq limits and today's usage). Public: `POST /demo/lead` (the visitor's
-profile; returns the call token), `GET /demo-config` (the three shops with their editable prices), `/eval/results`, `/healthz`, `/readyz`, `/metrics`.
+profile; returns the call token), `GET /demo-config` (the demo store with its editable prices), `/eval/results`, `/healthz`, `/readyz`, `/metrics`.
 
 ## Tests
 
@@ -392,9 +395,9 @@ backend/
       stt/ tts/     Groq Whisper, echo stubs; provider interfaces (TTS: mock only, the browser speaks)
       calls/        post-call persistence queue (calls, deals, customers)
     models/       Client, CallSession + CallTurn, Deal, Customer
-    demo/         seed data: 20-product Indore wholesaler
-frontend/    Vite + TypeScript: index.html (call), how.html, src/; public/ has the admin panel and the
-             AudioWorklet; built to dist/
+    demo/         the demo store (shops.js) and the seed business (seedData.js)
+frontend/    Vite + TypeScript: index.html (call), how.html, src/; public/ has the AudioWorklet;
+             built to dist/
 render.yaml  Render free blueprint
 bargain/     an earlier Python (FastAPI) prototype; not used by this service
 ```

@@ -5,7 +5,7 @@ import { Call, type CallStatus, type ServerEvent } from './call';
 import { Ledger } from './ledger';
 import { renderTurn, type TurnMetrics } from './behind';
 import { buildSummary, renderSlip, saveSlipImage } from './summary';
-import { PriceBook, renderRateList, renderEditor, type Shop } from './prices';
+import { PriceBook, renderRateList, renderEditor, goalTarget, type Shop } from './prices';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
@@ -13,7 +13,8 @@ const els = {
   profileForm: $<HTMLFormElement>('profileForm'),
   profileError: $('profileError'),
   hello: $('hello'),
-  shops: $('shops'),
+  shopDesc: $('shopDesc'),
+  goal: $('goal'),
   notMe: $<HTMLButtonElement>('notMe'),
   editBtn: $<HTMLButtonElement>('editBtn'),
   editor: $('editor'),
@@ -30,7 +31,6 @@ const els = {
   notice: $('notice'),
   call: $<HTMLButtonElement>('callBtn'),
   demoInfo: $('demoInfo'),
-  shopName: $('shopName'),
   rateRows: $('rateRows'),
   try1: $('try1'),
   try2: $('try2'),
@@ -38,7 +38,6 @@ const els = {
   voiceEn: $<HTMLSelectElement>('voiceEn'),
   voiceNote: $('voiceNote'),
   mode: $<HTMLSelectElement>('modeSel'),
-  apiKey: $<HTMLInputElement>('apiKeyInput'),
   orb: $('orb'),
   liveState: $('liveState'),
   timer: $('timer'),
@@ -69,9 +68,7 @@ interface DemoConfig {
 }
 
 let demo: DemoConfig = { enabled: false, businessName: null, maxCallSeconds: 90, limitReached: false, minutesLeftToday: 0, videoUrl: null };
-const API_KEY_STORAGE = 'voicedesk_call_api_key';
 const LEAD_STORAGE = 'voicedesk_profile';
-const SHOP_STORAGE = 'voicedesk_shop';
 
 interface LeadInfo {
   token: string;
@@ -152,49 +149,36 @@ voice.onVoicesChanged(fillVoices);
 els.voiceHi.addEventListener('change', () => voice.setChoice('hi', els.voiceHi.value));
 els.voiceEn.addEventListener('change', () => voice.setChoice('en', els.voiceEn.value));
 
-/* ---------- own key ---------- */
+const canCall = () => demo.enabled && !demo.limitReached;
+localStorage.removeItem('voicedesk_call_api_key'); // the page no longer takes a business key
 
-els.apiKey.value = localStorage.getItem(API_KEY_STORAGE) || '';
-const ownKey = () => els.apiKey.value.trim();
-const canCall = () => !!ownKey() || (demo.enabled && !demo.limitReached);
-els.apiKey.addEventListener('input', () => {
-  if (ownKey()) localStorage.setItem(API_KEY_STORAGE, ownKey());
-  else localStorage.removeItem(API_KEY_STORAGE);
-  els.call.disabled = !canCall();
-});
-
-/* ---------- demo line + rate list ---------- */
-
-/* ---------- shops and prices ---------- */
-
-function renderShops(shops: Shop[]) {
-  els.shops.querySelectorAll('label').forEach((l) => l.remove());
-  const saved = localStorage.getItem(SHOP_STORAGE);
-  const pick = shops.find((x) => x.id === saved) || shops[0];
-  for (const shop of shops) {
-    const label = document.createElement('label');
-    label.className = 'shop';
-    label.innerHTML = `<input type="radio" name="shop" value="${shop.id}" ${shop.id === pick?.id ? 'checked' : ''} />
-      <span class="shop-name"></span><span class="shop-desc small"></span>`;
-    label.querySelector('.shop-name')!.textContent = `${shop.label}: ${shop.businessName}`;
-    label.querySelector('.shop-desc')!.textContent = shop.description;
-    label.querySelector('input')!.addEventListener('change', () => selectShop(shop));
-    els.shops.append(label);
-  }
-  if (pick) selectShop(pick);
-}
+/* ---------- the store and its prices ---------- */
 
 function selectShop(shop: Shop) {
-  localStorage.setItem(SHOP_STORAGE, shop.id);
-  els.shopName.textContent = shop.businessName;
+  els.shopDesc.textContent = shop.description;
   book.setShop(shop);
   renderEditor(els.editorRows, book, 'pre');
   showTry();
+  showGoal();
+}
+
+/** The challenge: the goal product at its quantity, below a price between its rate and the lowest. */
+function showGoal() {
+  const g = book.shop?.goal;
+  const p = g && book.products().find((x) => x.sku === g.sku);
+  if (!g || !p) {
+    els.goal.hidden = true;
+    return;
+  }
+  const t = goalTarget(p, g.qty);
+  els.goal.textContent = `Your challenge: buy ${g.qty} ${p.unit} of ${p.name} for ₹${t.target.toLocaleString('en-IN')} a ${p.unit} or less. The shop starts at ₹${t.list.toLocaleString('en-IN')}.`;
+  els.goal.hidden = false;
 }
 
 let pushTimer = 0;
 book.onChange((_edits, sku) => {
   renderRateList(els.rateRows, book);
+  showGoal();
   const n = book.list().length;
   els.rateNote.textContent = n
     ? `You changed ${n === 1 ? 'one item' : `${n} items`}. The agent uses your prices on your calls.`
@@ -225,9 +209,9 @@ async function loadDemo() {
     clearTimeout(slow);
   }
   if (demo.llmModel) els.creditModel.textContent = demo.llmModel;
-  if (demo.shops?.length) renderShops(demo.shops);
+  if (demo.shops?.length) selectShop(demo.shops[0]);
   showStart();
-  if (!demo.enabled) els.demoInfo.textContent = 'No public demo on this server. Add your business API key under "Voices and options".';
+  if (!demo.enabled) els.demoInfo.textContent = 'The demo line is not open on this server right now.';
   else if (demo.limitReached) {
     els.demoInfo.textContent = '';
     limitNotice();
@@ -241,9 +225,9 @@ loadDemo();
 /* ---------- profile ---------- */
 
 function showStart() {
-  const needProfile = demo.enabled && demo.requireProfile && !lead && !ownKey();
+  const needProfile = demo.enabled && demo.requireProfile && !lead;
   view(needProfile ? 'profile' : 'intro');
-  els.hello.textContent = lead ? `Namaste, ${lead.name}. Pick a shop and call it.` : 'Pick a shop and call it.';
+  els.hello.textContent = lead ? `Namaste, ${lead.name}. Call Malwa Mart and bargain.` : 'Call Malwa Mart and bargain.';
 }
 
 els.profileForm.addEventListener('submit', async (ev) => {
@@ -330,8 +314,7 @@ function onStatus(s: CallStatus, detail?: string) {
     } else if (detail === 'no_profile') {
       forgetProfile();
       return;
-    } else if (detail === 'bad_key') notice('That API key was not accepted. Check it, or clear it to call the demo shop.');
-    else if (detail === 'busy') notice('The line is busy: someone else is on a demo call. Try again in a minute.');
+    } else if (detail === 'busy') notice('The line is busy: someone else is on a demo call. Try again in a minute.');
     else notice('The call could not connect. Check your internet connection and call again.');
     els.call.disabled = !canCall();
   } else if (s === 'error') {
@@ -344,7 +327,7 @@ function onStatus(s: CallStatus, detail?: string) {
 function onEvent(e: ServerEvent) {
   switch (e.type) {
     case 'ready':
-      if (!ownKey() && demo.maxCallSeconds) startTimer(demo.maxCallSeconds);
+      if (demo.maxCallSeconds) startTimer(demo.maxCallSeconds);
       break;
     case 'transcript':
       els.capYou.textContent = e.text;
@@ -467,8 +450,8 @@ async function startCall() {
   view('live');
   els.sellerStatus.textContent = book.list().length ? 'Your prices are in use on this call.' : '';
   call = new Call({
-    apiKey: ownKey(),
-    demo: ownKey() ? undefined : { lead: lead?.token ?? null, shop: book.shop?.id || 'kirana', products: book.list() },
+    apiKey: '',
+    demo: { lead: lead?.token ?? null, shop: book.shop?.id || 'store', products: book.list() },
     mode: els.mode.value as 'agent' | 'echo',
     language: lang(),
     onEvent,
