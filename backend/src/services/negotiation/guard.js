@@ -29,7 +29,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Removes the product's own name (and its pack size, e.g. "carton of 96") before numbers are read. */
 export function withoutProductName(text, decision) {
   let t = String(text ?? '');
-  for (const part of [decision.name, String(decision.name || '').replace(/\s*\(.*\)\s*/, '')]) {
+  for (const part of [decision.name, String(decision.name || '').replace(/\s*\(.*\)\s*/, ''), decision.nameHi]) {
     if (part && part.length > 2) t = t.replace(new RegExp(escapeRe(part), 'gi'), ' ');
   }
   return t;
@@ -49,7 +49,7 @@ export function checkReply(reply, decision, { requirePrice = true } = {}) {
   const nums = parseNumbers(bare, { unitWords: decision.unit ? unitWordsFor(decision) : [] });
   const amounts = nums.map((n) => n.value);
   const prices = decision.allowedPrices || [];
-  const nameNumbers = parseNumbers(`${decision.name || ''} ${decision.unit || ''}`).map((n) => n.value);
+  const nameNumbers = parseNumbers(`${decision.name || ''} ${decision.nameHi || ''} ${decision.unit || ''}`).map((n) => n.value);
   const plain = [...(decision.allowedNumbers || []), ...nameNumbers];
   const floor = decision.floor ?? 0;
 
@@ -98,10 +98,10 @@ const T = {
     fixed: (d) => `At this quantity ₹${fmtPrice(d.price)} per ${U(d, 'en')} is a fixed price, so there is no bargaining on it.`,
   },
   hi: {
-    quote: (d) => `${d.name} का रेट ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} है।${d.qtyGiven ? '' : ' कितना चाहिए?'}`,
+    quote: (d) => `${d.nameHi || d.name} का रेट ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} है।${d.qtyGiven ? '' : ' कितना चाहिए?'}`,
     counter: (d) => `चलिए, आपके लिए ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} कर देता हूँ।`,
     hold: (d) => `भाई, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} ही सही रेट है, इससे कम में नुकसान है।`,
-    accept: (d) => `पक्का, ${d.name} ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} में तय। धन्यवाद!`,
+    accept: (d) => `पक्का, ${d.nameHi || d.name} ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} में तय। धन्यवाद!`,
     final_offer: (d) => `आख़िरी बात, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')}। इससे नीचे नहीं हो पाएगा।`,
     walk_away_ok: (d) => `कोई बात नहीं, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} से कम नहीं हो पाएगा। जब मन हो, कॉल कर लेना।`,
     clarify: () => 'कौन सा माल चाहिए और कितना?',

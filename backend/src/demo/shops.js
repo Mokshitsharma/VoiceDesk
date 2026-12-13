@@ -7,8 +7,24 @@
  * Every product: cost < floor <= tier prices <= selling <= MRP. The visitor's price edits are
  * applied on top for their own calls (see shopConfig).
  */
+// Product names in Devanagari, spoken by the Hindi server voice (it cannot read Latin script).
+const NAME_HI = {
+  'ST-RICE-25': 'बासमती चावल 25 किलो',
+  'ST-ATTA-10': 'चक्की आटा 10 किलो',
+  'ST-DAL-25': 'तुअर दाल 25 किलो',
+  'ST-SUGAR-50': 'शक्कर 50 किलो',
+  'PK-OIL-1': 'सनफ्लावर तेल 1 लीटर',
+  'PK-TEA-250': 'चाय पत्ती 250 ग्राम',
+  'PK-SOAP-4': 'नहाने का साबुन, चार का पैक',
+  'PK-BISCUIT': 'बिस्कुट, फैमिली पैक',
+  'EL-TV-43': 'स्मार्ट एलईडी टीवी 43 इंच',
+  'EL-FRIDGE': 'फ्रिज 250 लीटर',
+  'EL-FAN': 'छत का पंखा 1200 एमएम',
+  'EL-MIXER': 'मिक्सर ग्राइंडर 750 वाट',
+};
+
 const P = (category, sku, name, aliases, unit, mrp, sellingPrice, costPrice, floorPrice, bulkTiers, retailBargain = true) => ({
-  category, sku, name, aliases, unit, mrp, sellingPrice, costPrice, floorPrice, retailBargain,
+  category, sku, name, nameHi: NAME_HI[sku], aliases, unit, mrp, sellingPrice, costPrice, floorPrice, retailBargain,
   bulkTiers: bulkTiers.map(([minQty, pricePerUnit]) => ({ minQty, pricePerUnit })),
 });
 

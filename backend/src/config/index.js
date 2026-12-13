@@ -32,7 +32,19 @@ export const config = {
     dialogue: process.env.DIALOGUE_PROVIDER || 'stub', // groq | stub
   },
 
-  // The agent's voice on live calls: Azure Speech (free F0 tier, 500k characters a month) when
+  // The agent's voice on live calls: the VoiceDesk voice Space (tts-space/, Piper
+  // hi_IN-rohan-medium on a free Hugging Face Space) when PIPER_TTS_URL and PIPER_TTS_KEY are set.
+  // It reads Devanagari Hindi; English sentences are spoken by the browser.
+  piperTts: {
+    url: process.env.PIPER_TTS_URL || '',
+    key: process.env.PIPER_TTS_KEY || '',
+    name: process.env.PIPER_TTS_NAME || 'Rohan',
+    timeoutMs: num(process.env.PIPER_TTS_TIMEOUT_MS, 6000),
+    // A sleeping Space takes ~30-60 s to wake; a call does not wait for it.
+    healthTimeoutMs: num(process.env.PIPER_TTS_HEALTH_TIMEOUT_MS, 2500),
+  },
+
+  // Or Azure Speech (free F0 tier, 500k characters a month) when
   // AZURE_SPEECH_KEY is set; otherwise, or once this month's cap is used, the browser speaks.
   azureTts: {
     key: process.env.AZURE_SPEECH_KEY || '',
@@ -108,8 +120,8 @@ export const config = {
     // Spoken before the business greeting on every agent call.
     aiDisclosure:
       process.env.AI_DISCLOSURE ?? 'You are speaking with an automated AI assistant, and this call may be recorded.',
-    // The same notice in Devanagari, spoken when the Hindi server voice (Azure) is on.
-    aiDisclosureHi: process.env.AI_DISCLOSURE_HI ?? 'यह एक AI डेमो कॉल है, और कॉल रिकॉर्ड हो सकती है।',
+    // The same notice in Devanagari, spoken when a Hindi server voice is on.
+    aiDisclosureHi: process.env.AI_DISCLOSURE_HI ?? 'यह एक एआई डेमो कॉल है, और कॉल रिकॉर्ड हो सकती है।',
   },
 
   // Per-call resource limits (backpressure + memory).

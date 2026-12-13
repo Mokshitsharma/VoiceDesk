@@ -77,6 +77,7 @@ interface Clip {
   text: string;
   language: string;
   url: string | null;
+  playback: number; // the mood's playback rate (pitch without correction); 1 = as recorded
   browser: boolean; // speak with speechSynthesis
   timer: number;
 }
@@ -90,7 +91,7 @@ export function speak(msg: { id: string; index?: number; text: string; language:
   if (!current || current.id !== msg.id) startReply(msg.id);
   const reply = current!;
   const index = msg.index ?? reply.pending + nextIndex;
-  const clip: Clip = { index, text: msg.text, language: msg.language, url: null, browser: !msg.audio, timer: 0 };
+  const clip: Clip = { index, text: msg.text, language: msg.language, url: null, playback: 1, browser: !msg.audio, timer: 0 };
   if (msg.audio) {
     clip.timer = window.setTimeout(() => {
       clip.browser = true;
@@ -103,7 +104,7 @@ export function speak(msg: { id: string; index?: number; text: string; language:
 }
 
 /** agent_audio: a sentence's MP3 from the server voice, or { error } to speak it in the browser. */
-export function audio(msg: { id: string; index: number; data?: string; mime?: string; error?: boolean }) {
+export function audio(msg: { id: string; index: number; data?: string; mime?: string; playback?: number; error?: boolean }) {
   if (!current || current.id !== msg.id) return;
   const clip = clips.get(msg.index);
   if (!clip || clip.url || clip.browser) return;
@@ -112,6 +113,8 @@ export function audio(msg: { id: string; index: number; data?: string; mime?: st
   else {
     const bytes = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0));
     clip.url = URL.createObjectURL(new Blob([bytes], { type: msg.mime || 'audio/mpeg' }));
+    const rate = Number(msg.playback);
+    if (rate >= 0.8 && rate <= 1.2) clip.playback = rate;
   }
   pump();
 }
@@ -150,6 +153,11 @@ function pump() {
   };
   if (clip.url) {
     const a = new Audio(clip.url);
+    if (clip.playback !== 1) {
+      // Mood as pitch: a slightly faster clip sounds brighter, a slower one graver.
+      a.preservesPitch = false;
+      a.playbackRate = clip.playback;
+    }
     playing = { stop: () => a.pause() };
     a.onplaying = () => started(reply);
     a.onended = done;

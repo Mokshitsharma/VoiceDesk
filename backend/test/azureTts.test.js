@@ -85,12 +85,13 @@ test('budget: no key or this month\'s cap used -> not available', async () => {
   resetAzureTts();
 });
 
-/** A browser-voice call whose page plays server audio; `synthesize` stands in for Azure. */
-function serverVoiceCall(synthesize) {
+/** A browser-voice call whose page plays server audio; `synthesize` stands in for the voice. */
+function serverVoiceCall(synthesize, { speaks = () => true, playback = () => 1 } = {}) {
+  const voice = { name: 'Madhur', available: async () => true, speaks, synthesize, playback };
   const ws = new FakeWs();
   const stt = new ScriptedStt();
   const callConfig = shopConfig('store', [], validateProducts).config;
-  const handler = new CallHandler(ws, makeClient(), { createStt: () => stt, tts: new MockTts(), llm: null, persist() {}, customerLookup: async () => null, synthesize }, { callConfig, shopId: 'store' });
+  const handler = new CallHandler(ws, makeClient(), { createStt: () => stt, tts: new MockTts(), llm: null, persist() {}, customerLookup: async () => null, voice }, { callConfig, shopId: 'store' });
   const send = (m) => ws.emit('message', Buffer.from(JSON.stringify(m)), false);
   const orig = ws.send.bind(ws);
   ws.send = (data, opts) => {
@@ -125,7 +126,7 @@ test('server voice: greeting in Devanagari, every sentence gets its MP3 with the
   assert.deepEqual(call.ws.events('voice_info')[0], { type: 'voice_info', server: true, name: 'Madhur' });
   const greet = await waitFor(() => call.ws.events('agent_text')[0]);
   assert.match(greet.text, /मालवा मार्ट/);
-  assert.match(greet.text, /^यह एक AI डेमो कॉल है/);
+  assert.match(greet.text, /^यह एक एआई डेमो कॉल है/);
   const r = await call.say('basmati chawal ka rate kya hai, 20 bori chahiye');
   assert.match(r.text, /[ऀ-ॿ]/, 'a Hinglish caller hears Devanagari Hindi');
   await call.say('2400 mein do');
@@ -151,5 +152,24 @@ test('server voice failures: the page speaks that sentence; after 3 in a row the
   await call.say('atta ka rate kya hai');
   const last = call.ws.events('agent_sentence').at(-1);
   assert.equal(last.audio, false);
+  call.ws.close();
+});
+
+test('server voice: a sentence it cannot read goes to the browser; MP3s carry the mood\'s playback rate', async () => {
+  const said = [];
+  const call = serverVoiceCall(
+    async (text) => {
+      said.push(text);
+      return Buffer.from('mp3');
+    },
+    { speaks: (t) => !/मालवा/.test(t), playback: (m) => (m === 'friendly' ? 1.02 : 1) },
+  );
+  await waitFor(() => call.ws.events('agent_text').length);
+  const shop = call.ws.events('agent_sentence').filter((s) => /मालवा/.test(s.text));
+  assert.ok(shop.length && shop.every((s) => s.audio === false), 'the sentence naming the shop: browser');
+  await call.say('basmati chawal ka rate kya hai, 20 bori chahiye');
+  await waitFor(() => call.ws.events('agent_audio').length >= call.ws.events('agent_sentence').filter((s) => s.audio).length);
+  assert.ok(!said.some((t) => /मालवा/.test(t)));
+  assert.ok(call.ws.events('agent_audio').every((a) => a.playback === 1 || a.playback === 1.02));
   call.ws.close();
 });

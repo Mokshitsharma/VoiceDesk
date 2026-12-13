@@ -12,6 +12,7 @@ import { guardReply, safeTemplate, checkReply } from '../negotiation/guard.js';
 import { SentenceSplitter, splitSentences } from '../speech/sentences.js';
 import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
 import { OrderFlow } from './orderFlow.js';
+import { devanagariName } from '../tts/devanagariName.js';
 
 export const TEXTS = {
   reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
@@ -382,8 +383,8 @@ export class DialogueManager {
     if (lang === 'hi') {
       if (!name) return 'धन्यवाद, नंबर नोट कर लिया। बताइए, क्या चाहिए?';
       return this.customer.known
-        ? `अरे ${name} जी, फिर से स्वागत है!${last ? ` पिछली बार ${last.qty} ${last.unit || ''} ${last.productName} लिया था।` : ''} आज क्या चाहिए?`
-        : `नमस्ते ${name} जी! बताइए, क्या चाहिए?`;
+        ? `अरे ${devanagariName(name)} जी, फिर से स्वागत है!${last ? ` पिछली बार ${last.qty} ${last.unit || ''} ${last.productNameHi || last.productName} लिया था।` : ''} आज क्या चाहिए?`
+        : `नमस्ते ${devanagariName(name)} जी! बताइए, क्या चाहिए?`;
     }
     if (!name) return 'Shukriya, number note kar liya. Bataiye, kya chahiye?';
     return this.customer.known

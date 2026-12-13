@@ -1,5 +1,6 @@
 import { unitLabelsFor } from '../negotiation/units.js';
 import { fmtPrice } from '../negotiation/guard.js';
+import { devanagariName } from '../tts/devanagariName.js';
 
 /**
  * Booking an agreed order: after a price is accepted the agent asks for the caller's name and
@@ -57,7 +58,7 @@ function readBack(order, customer, lang) {
   const items = order.items.map((it) => {
     const u = unitLabelsFor(it)[lang] || it.unit || '';
     if (lang === 'en') return `${it.qty} ${u} ${it.productName} at ₹${fmtPrice(it.price)} each`;
-    if (lang === 'hi') return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} प्रति ${u}`;
+    if (lang === 'hi') return `${it.productNameHi || it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} प्रति ${u}`;
     return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} per ${u}`;
   });
   const num = spaced(customer.phone);
@@ -65,7 +66,7 @@ function readBack(order, customer, lang) {
     return `To confirm: ${items.join('; ')}. Total ₹${money(order.total)}. Name ${customer.name}, number ${num}. Shall I book the order? Yes or no?`;
   }
   if (lang === 'hi') {
-    return `पुष्टि कर दूँ: ${items.join('; ')}। कुल ₹${money(order.total)}। नाम ${customer.name}, नंबर ${num}। ऑर्डर पक्का करूँ? हाँ या ना?`;
+    return `पुष्टि कर दूँ: ${items.join('; ')}। कुल ₹${money(order.total)}। नाम ${devanagariName(customer.name)}, नंबर ${num}। ऑर्डर पक्का करूँ? हाँ या ना?`;
   }
   return `Confirm kar doon: ${items.join('; ')}. Total ₹${money(order.total)}. Naam ${customer.name}, number ${num}. Order pakka karoon? Haan ya na?`;
 }
@@ -73,7 +74,7 @@ function readBack(order, customer, lang) {
 function booked(customer, lang) {
   const n = customer.name;
   if (lang === 'en') return `Your order is booked. Thank you, ${n}! The shop will call you on this number.`;
-  if (lang === 'hi') return `आपका ऑर्डर बुक हो गया। धन्यवाद ${n} जी! दुकान आपको इसी नंबर पर कॉल करेगी।`;
+  if (lang === 'hi') return `आपका ऑर्डर बुक हो गया। धन्यवाद ${devanagariName(n)} जी! दुकान आपको इसी नंबर पर कॉल करेगी।`;
   return `Aapka order book ho gaya. Shukriya ${n} ji! Shop aapko isi number par call karegi.`;
 }
 
@@ -104,7 +105,7 @@ export class OrderFlow {
    * @param {Array<object>} closedDeals rows from NegotiationEngine#deals() with outcome 'closed'
    */
   start(closedDeals, customer, lang) {
-    const items = closedDeals.map((d) => ({ sku: d.sku, productName: d.productName, unit: d.unit, unitLabels: d.unitLabels, qty: d.qty, price: d.finalPrice }));
+    const items = closedDeals.map((d) => ({ sku: d.sku, productName: d.productName, productNameHi: d.productNameHi, unit: d.unit, unitLabels: d.unitLabels, qty: d.qty, price: d.finalPrice }));
     if (!items.length) return null;
     this.order = { items, total: items.reduce((s, it) => s + it.qty * it.price, 0) };
     this.asks = 0;

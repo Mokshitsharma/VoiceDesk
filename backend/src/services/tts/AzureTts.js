@@ -13,52 +13,9 @@ import { MemoryCounterStore } from '../../util/counterStore.js';
  * key) azureTtsAvailable() is false and the browser speaks instead.
  */
 
-/** Speed / pitch / volume per mood, plus the Azure style to use if the voice has it. */
-export const MOODS = {
-  friendly: { rate: '+4%', pitch: '+4%', volume: 'default', styles: ['friendly', 'cheerful', 'chat'] },
-  neutral: { rate: '+0%', pitch: '+2%', volume: 'default', styles: ['chat', 'friendly'] },
-  reluctant: { rate: '-6%', pitch: '-2%', volume: 'default', styles: ['friendly', 'chat'] },
-  firm: { rate: '-8%', pitch: '-4%', volume: 'loud', styles: ['serious'] },
-  serious: { rate: '-12%', pitch: '-6%', volume: 'loud', styles: ['serious'] },
-  happy: { rate: '+8%', pitch: '+8%', volume: 'loud', styles: ['cheerful', 'excited', 'friendly'] },
-  calm: { rate: '-5%', pitch: '-2%', volume: 'default', styles: ['calm', 'gentle', 'friendly'] },
-  sorry: { rate: '-6%', pitch: '-3%', volume: 'soft', styles: ['empathetic', 'sad', 'gentle'] },
-};
+import { MOODS } from './moods.js';
 
-/** The mood for a turn's intent (an engine action, an order step or a fixed line). */
-export function moodFor(intent) {
-  switch (intent) {
-    case 'greeting':
-    case 'catalog':
-    case 'faq':
-    case 'are_you_ai':
-    case 'customer_identified':
-    case 'which_product':
-    case 'clarify':
-      return 'friendly';
-    case 'counter':
-      return 'reluctant';
-    case 'hold':
-      return 'firm';
-    case 'final_offer':
-      return 'serious';
-    case 'accept':
-    case 'order_booked':
-      return 'happy';
-    case 'walk_away_ok':
-    case 'order_cancelled':
-      return 'calm';
-    case 'busy':
-    case 'unavailable':
-    case 'time_up':
-    case 'escalate':
-    case 'reprompt':
-    case 'order_no_contact':
-      return 'sorry';
-    default:
-      return 'neutral';
-  }
-}
+export { MOODS, moodFor } from './moods.js';
 
 const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 

@@ -18,7 +18,8 @@ import { prewarmGroq } from '../services/groq/client.js';
 import { splitSentences } from '../services/speech/sentences.js';
 import { explainDecision } from '../services/negotiation/explain.js';
 import { observe } from '../util/metrics.js';
-import { azureTtsAvailable, synthesizeSentence, moodFor } from '../services/tts/AzureTts.js';
+import { serverVoice, moodFor } from '../services/tts/serverVoice.js';
+import { devanagariName } from '../services/tts/devanagariName.js';
 
 /** Mic frames kept while the agent talks (browser voice): the barge-in window, handed to STT if the caller cuts in. */
 const BARGE_KEEP_MS = 1000;
@@ -41,9 +42,6 @@ export function isEchoOf(text, agentTexts) {
   return w.length === 2 ? hit === 2 : hit / w.length >= 0.6;
 }
 const round = (v) => (v == null ? null : Math.round(v));
-
-/** "hi-IN-MadhurNeural" -> "Madhur". */
-const voiceName = (v) => /-([A-Za-z]+?)(?:Multilingual)?Neural$/.exec(v)?.[1] || v;
 
 /** A typed profile name made safe to speak and to put in a prompt: letters only, two words. */
 export function spokenName(name) {
@@ -139,7 +137,8 @@ export class CallHandler {
     this.bargeStats = { peak: 0, run: 0 };
     this.echoLevel = 0; // browser voice: mic energy of the agent's own voice coming back
     this.recentAgent = []; // { text, at } said by the agent, for the echo check
-    this.serverVoice = false; // browser voice + Azure audio per sentence (see #onVoice)
+    this.voice = deps.voice !== undefined ? deps.voice : serverVoice(); // null: browser only
+    this.serverVoice = false; // this call uses the server voice (see #onVoice)
     this.voiceFailures = 0;
     this.voiceReady = null; // the pending voice decision, if the page asked for server audio
 
@@ -256,15 +255,15 @@ export class CallHandler {
   }
 
   /**
-   * Decides the call's voice: Azure (one fixed Hindi voice) when a key is set and this month's
-   * character cap is not reached; else the browser keeps speaking. Tells the page either way.
+   * Decides the call's voice: the server voice (one fixed Hindi voice, see serverVoice.js) when
+   * it is set up and answering; else the browser keeps speaking. Tells the page either way.
    */
   async #onVoice() {
     let ok = false;
     try {
-      ok = this.deps.synthesize ? true : await azureTtsAvailable();
+      ok = !!this.voice && (await this.voice.available());
     } catch (err) {
-      this.log.warn({ err: err.message }, 'azure tts budget check failed');
+      this.log.warn({ err: err.message }, 'server voice check failed');
     }
     this.serverVoice = ok;
     if (ok) {
@@ -272,7 +271,7 @@ export class CallHandler {
       this.dialogue.devanagari = true;
       if (this.dialogue.language === 'hinglish') this.dialogue.language = 'hi';
     }
-    this.#send({ type: 'voice_info', server: ok, name: ok ? voiceName(config.azureTts.voice) : null });
+    this.#send({ type: 'voice_info', server: ok, name: ok ? this.voice.name : null, provider: ok ? this.voice.provider : null });
   }
 
   /** The reply language right now; Hinglish is written in Devanagari for the Hindi server voice. */
@@ -288,7 +287,7 @@ export class CallHandler {
     const c = this.clientConfig;
     const known = hi ? c.greetingKnownHi || c.greetingKnown : c.greetingKnown;
     const plain = hi ? c.greetingHi || c.greeting : c.greeting;
-    const greeting = name && known ? known.replace('{name}', name) : plain;
+    const greeting = name && known ? known.replace('{name}', hi ? devanagariName(name) : name) : plain;
     const disclosure = hi && config.security.aiDisclosureHi ? config.security.aiDisclosureHi : config.security.aiDisclosure;
     return [disclosure, greeting].filter(Boolean).join(' ');
   }
@@ -576,21 +575,22 @@ export class CallHandler {
     sp.chars += text.length;
     this.recentAgent.push({ text, at: Date.now() });
     const index = sp.sentences.length - 1;
-    const audio = this.serverVoice;
+    // Sentences the server voice cannot read well (English, for a Hindi voice) stay with the browser.
+    const audio = this.serverVoice && this.voice.speaks(text);
     this.#send({ type: 'agent_sentence', id: sp.id, index, text, language: this.#replyLang(), audio });
     if (audio) this.#sendAudio(sp, index, text);
   }
 
-  /** Server voice: the sentence's MP3, sent when ready; on failure the page speaks it itself. */
+  /** Server voice: the sentence's MP3 (with the mood's playback rate), sent when ready; on failure the page speaks it itself. */
   #sendAudio(sp, index, text) {
     const mood = moodFor(sp.intent === 'reply' ? this.dialogue.currentIntent : sp.intent);
-    const synth = this.deps.synthesize || synthesizeSentence;
+    const voice = this.voice;
     Promise.resolve()
-      .then(() => synth(text, { mood, signal: sp.abort.signal }))
+      .then(() => voice.synthesize(text, { mood, signal: sp.abort.signal }))
       .then((buf) => {
         this.voiceFailures = 0;
         if (sp.abort.signal.aborted) return;
-        this.#send({ type: 'agent_audio', id: sp.id, index, mood, mime: 'audio/mpeg', data: Buffer.from(buf).toString('base64') });
+        this.#send({ type: 'agent_audio', id: sp.id, index, mood, playback: voice.playback(mood), mime: 'audio/mpeg', data: Buffer.from(buf).toString('base64') });
       })
       .catch((err) => {
         if (sp.abort.signal.aborted) return;

@@ -46,14 +46,10 @@ services:
         value: "15"
       - key: GROQ_API_KEY
         sync: false
-      - key: AZURE_SPEECH_KEY # Azure AI Speech, free F0 tier; without it the browser speaks
+      - key: PIPER_TTS_URL # the voice Space (tts-space/), e.g. https://<user>-voicedesk-voice.hf.space
         sync: false
-      - key: AZURE_SPEECH_REGION
-        value: centralindia
-      - key: AZURE_TTS_VOICE
-        value: hi-IN-MadhurNeural
-      - key: AI_DISCLOSURE_HI
-        value: "यह एक AI डेमो कॉल है, और कॉल रिकॉर्ड हो सकती है।"
+      - key: PIPER_TTS_KEY # the Space's TTS_KEY secret; without URL + key the browser speaks
+        sync: false
       - key: MONGODB_URI # e.g. a free MongoDB Atlas M0 cluster; run `npm run seed:demo` against it once
         sync: false
       - key: DEMO_VIDEO_URL # shown when today's demo minutes are used up (optional)

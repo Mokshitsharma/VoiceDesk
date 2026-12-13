@@ -217,6 +217,7 @@ export class NegotiationEngine {
       action,
       sku: p.sku,
       name: p.name,
+      nameHi: p.nameHi || null,
       unit: p.unit,
       unitLabels: unitLabelsFor(p),
       qty: s.qty,
@@ -245,6 +246,7 @@ export class NegotiationEngine {
       return {
         sku: s.sku,
         productName: p.name,
+        productNameHi: p.nameHi || null,
         unit: p.unit,
         unitLabels: unitLabelsFor(p),
         qty: s.qty,

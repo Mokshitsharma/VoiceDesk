@@ -367,7 +367,7 @@ function onEvent(e: ServerEvent) {
       if (e.limit === 'daily_limit') endReason = 'daily_limit';
       break;
     case 'voice_info':
-      els.creditVoice.textContent = e.server && e.name ? `voice: ${e.name} by Azure AI Speech` : 'voice by your browser';
+      els.creditVoice.textContent = e.server && e.name ? `voice: ${e.name} (${e.provider || 'server'})` : 'voice by your browser';
       break;
     case 'prices_applied':
       els.sellerStatus.textContent = e.restarted?.length

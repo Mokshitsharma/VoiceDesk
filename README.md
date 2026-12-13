@@ -22,7 +22,7 @@ VoiceDesk is a public demo of a phone-style bargaining agent for a fictional Ind
 floor. The LLM only turns that decision into one or two natural sentences, and a **guard** rejects any
 sentence that names another price, promises something, or talks about delivery, credit or payment.
 
-## Why this stack: Groq's free tier and Azure's free voice
+## Why this stack: Groq's free tier and a free Hindi voice
 
 The whole demo runs for ₹0:
 
@@ -30,16 +30,27 @@ The whole demo runs for ₹0:
   detects the end of speech). Whisper's language detection is mapped to Hindi / English, Urdu → Hindi.
 - **LLM:** Groq chat completions, `openai/gpt-oss-20b` live (reasoning effort low, reasoning hidden),
   streamed token by token. Quotes, greetings and other fixed lines use no LLM at all.
-- **Voice:** one fixed Indian Hindi voice, Azure AI Speech `hi-IN-MadhurNeural` (male), on Azure's free
-  F0 tier (500,000 characters a month). The server turns each sentence into a short MP3 as soon as the
-  LLM finishes it and the page plays them in order. Mood is in the voice: each reply's intent picks a
-  speed, pitch and volume (a deal is quicker and brighter, the last price slower and lower, a counter a
-  little reluctant), plus an Azure speaking style when the voice lists one. Hinglish callers hear the same
-  everyday Hindi written in Devanagari, which a Hindi voice reads far better than Roman script.
-- **Fallback:** the caller's own browser (`speechSynthesis`) speaks any sentence whose MP3 fails or is
-  late, the whole call after three failures in a row, and every call when `AZURE_SPEECH_KEY` is unset or
-  this month's `AZURE_TTS_MONTHLY_CHAR_CAP` (450,000) is used. Fixed lines (greeting, busy, booked) are
-  cached, so they cost characters once.
+- **Voice:** one fixed male Indian Hindi voice, [Piper](https://github.com/OHF-Voice/piper1-gpl)
+  `hi_IN-rohan-medium` (trained on IIT Madras's Indic TTS Hindi recordings), served from a free Hugging
+  Face Space ([`tts-space/`](tts-space/), no account card, no per-character cost). The server turns
+  each sentence into a short MP3 (~0.2-0.6 s) as soon as the LLM finishes it and the page plays them
+  in order. Mood is in the voice: each reply's intent sets Piper's speaking speed and the page's
+  playback pitch (a deal is quicker and brighter, the last price slower and graver, a counter a little
+  reluctant). Hinglish callers hear the same everyday Hindi in Devanagari, with product and caller
+  names converted too, since a Hindi voice spells out Latin letters.
+- **Fallback:** the caller's own browser (`speechSynthesis`) speaks any sentence that is not mostly
+  Devanagari (an English reply), any sentence whose MP3 fails or is late, the whole call after three
+  failures in a row, and every call while the Space is asleep (it sleeps after 48 h idle; the check
+  that finds it asleep also wakes it for the next call) or `PIPER_TTS_URL` is unset. Azure AI Speech
+  (`AZURE_SPEECH_KEY`, free F0 but needs a card) is still supported as an alternative.
+
+### The voice Space
+
+[`tts-space/`](tts-space/) is the whole voice service: a FastAPI app around Piper with the rohan
+voice baked into its Docker image. Create a Hugging Face Space (Docker SDK, free CPU), push that
+folder to it, and set the Space secret `TTS_KEY` to a long random string. On the VoiceDesk server set
+`PIPER_TTS_URL` (the Space's `https://<user>-<space>.hf.space` address) and `PIPER_TTS_KEY` (the same
+string). Requests without the key are refused. The rohan voice is licensed for non-commercial use.
 
 ## How it works
 
@@ -395,7 +406,8 @@ backend/
                     phrasing (prompt + examples), explain
       speech/       sentence splitter for streamed replies
       dialogue/     DialogueManager, conversation state
-      stt/ tts/     Groq Whisper; Azure voice (AzureTts.js: SSML, moods, monthly cap); echo stubs
+      stt/ tts/     Groq Whisper; server voice (serverVoice.js): Piper Space (PiperTts.js), or Azure
+                    (AzureTts.js); moods.js; devanagariName.js; echo stubs
       calls/        post-call persistence queue (calls, deals, customers)
     models/       Client, CallSession + CallTurn, Deal, Customer
     demo/         the demo store (shops.js) and the seed business (seedData.js)
