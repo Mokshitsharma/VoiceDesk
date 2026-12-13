@@ -350,6 +350,7 @@ export class CallHandler {
 
     // Check the local `intent`, not `this.convo.state`: #speak() resets state to LISTENING.
     if (intent === 'escalate') this.#endCall('escalated');
+    if (intent === 'order_booked' || intent === 'order_no_contact') this.#endCall(intent);
   }
 
   /**
@@ -417,6 +418,7 @@ export class CallHandler {
     this.#armSpeechTimeout(sp);
     await sp.done;
     if (r.intent === 'escalate') this.#endCall('escalated');
+    if (r.intent === 'order_booked' || r.intent === 'order_no_contact') this.#endCall(r.intent);
   }
 
   /** Starts one browser-voice reply; ends whatever the agent was saying. */
@@ -653,6 +655,7 @@ export class CallHandler {
         outcome,
         deals,
         customer: name || phone ? { name, phone, id } : null,
+        order: this.dialogue.orderFlow?.booked ?? null,
         isPublicDemo: this.isPublicDemo,
       };
       (this.deps.persist || enqueuePersistCall)(record);

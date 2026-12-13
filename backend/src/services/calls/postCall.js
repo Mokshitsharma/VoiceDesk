@@ -1,5 +1,6 @@
 import { CallSession, CallTurn } from '../../models/CallSession.js';
 import { Deal } from '../../models/Deal.js';
+import { Order, orderExpiry } from '../../models/Order.js';
 import { upsertCustomerAfterCall } from '../customers.js';
 import { mongoReady } from '../../config/db.js';
 import { JobQueue } from '../../util/jobQueue.js';
@@ -14,7 +15,7 @@ export const postCallQueue = new JobQueue({ name: 'post-call', log: logger });
  * (callId, index) and each deal by (callId, sku); create/update the caller's customer
  * record. Transcripts are redacted before they are stored.
  */
-export async function persistCall({ callId, clientId, startedAt, endedAt, turns, timings, outcome, deals = [], customer = null, isPublicDemo = false }) {
+export async function persistCall({ callId, clientId, startedAt, endedAt, turns, timings, outcome, deals = [], customer = null, order = null, isPublicDemo = false }) {
   if (!mongoReady() || !clientId) return;
   const transcript = turns.map((t) => ({ speaker: t.speaker, text: redactPii(t.text) || '-', timestamp: t.timestamp }));
   const durationSec = Math.round((new Date(endedAt) - new Date(startedAt)) / 1000);
@@ -33,6 +34,24 @@ export async function persistCall({ callId, clientId, startedAt, endedAt, turns,
           upsert: true,
         },
       })),
+    );
+  }
+  if (order?.items?.length) {
+    await Order.updateOne(
+      { callId },
+      {
+        $setOnInsert: {
+          clientId,
+          callId,
+          customerId,
+          customerName: order.name || customer?.name || '',
+          phone: order.phone || customer?.phone || '',
+          items: order.items.map(({ sku, productName, unit, qty, price }) => ({ sku, productName, unit, qty, price })),
+          total: order.total,
+          expireAt: orderExpiry(isPublicDemo),
+        },
+      },
+      { upsert: true },
     );
   }
   if (timings.length) {

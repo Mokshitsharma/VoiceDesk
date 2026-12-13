@@ -60,6 +60,7 @@
           <nav class="tabs">
             <button class="tab active" data-tab="products">Products</button>
             <button class="tab" data-tab="config">Negotiation &amp; voice</button>
+            <button class="tab" data-tab="orders">Orders</button>
             <button class="tab" data-tab="deals">Deals</button>
             <button class="tab" data-tab="customers">Customers</button>
             <button class="tab" data-tab="calls">Calls</button>
@@ -168,6 +169,22 @@
                 <span id="saveStatus" class="save-status"></span>
               </div>
             </form>
+          </section>
+
+          <section id="tab-orders" class="tab-panel">
+            <div class="panel">
+              <h2>Orders</h2>
+              <p class="dim">Orders callers confirmed on the call. The name and number are what the caller said: call back to check before sending goods.</p>
+              <div class="table-scroll">
+                <table class="table">
+                  <thead>
+                    <tr><th>When</th><th>Name</th><th>Mobile</th><th>Items</th><th>Total</th><th>Status</th></tr>
+                  </thead>
+                  <tbody id="ordersBody"></tbody>
+                </table>
+              </div>
+              <p id="ordersEmpty" class="dim" hidden>No orders yet. A caller books one by agreeing a price, giving a name and number, and saying yes to the read-back.</p>
+            </div>
           </section>
 
           <section id="tab-deals" class="tab-panel">

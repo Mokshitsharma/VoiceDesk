@@ -11,6 +11,7 @@ import { detectLanguage } from '../negotiation/language.js';
 import { guardReply, safeTemplate, checkReply } from '../negotiation/guard.js';
 import { SentenceSplitter, splitSentences } from '../speech/sentences.js';
 import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
+import { OrderFlow } from './orderFlow.js';
 
 export const TEXTS = {
   reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
@@ -55,6 +56,7 @@ export class DialogueManager {
     this.engine = new NegotiationEngine(this.clientConfig.products || [], this.clientConfig.negotiation || {});
     this.language = null;
     this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
+    this.orderFlow = new OrderFlow();
     this.phraseActions = deps.phraseActions || config.groq.phraseActions;
     this.llmMs = []; // per LLM call, for the eval report
     this.usage = []; // per LLM call: { prompt, completion, reasoning, total, firstTokenMs, kind }
@@ -90,6 +92,20 @@ export class DialogueManager {
    *   guardReason?: string|null, phrased?: boolean, interrupted?: boolean, llmFirstTokenMs?: number|null }>}
    */
   async respond(userText, convo, opts = {}) {
+    const r = await this.#respond(userText, convo, opts);
+    // A price was just agreed: go on to booking the order (name, number, read-back).
+    if (r.decision?.action === 'accept' && !r.interrupted && !opts.signal?.aborted) {
+      const closed = this.engine.deals().filter((d) => d.outcome === 'closed');
+      const next = this.orderFlow.start(closed, this.customer, r.language);
+      if (next) {
+        if (opts.onSentence) for (const s of splitSentences(next.text)) opts.onSentence(s);
+        return { ...r, text: `${r.text} ${next.text}`.trim() };
+      }
+    }
+    return r;
+  }
+
+  async #respond(userText, convo, opts) {
     const emit = (t) => {
       if (opts.onSentence) for (const s of splitSentences(t)) opts.onSentence(s);
     };
@@ -154,6 +170,11 @@ export class DialogueManager {
 
     const products = this.clientConfig.products || [];
     let parsed = parseBuyerTurn(text, products, this.engine.context());
+
+    if (this.orderFlow.active) {
+      const o = this.orderFlow.handle(text, parsed, this.customer, lang);
+      if (o) return { done: { ...o, language: lang } };
+    }
 
     // Returning customer: recognised by phone or by the name asked for in the greeting.
     const welcome = await this.#identify(parsed, lang);

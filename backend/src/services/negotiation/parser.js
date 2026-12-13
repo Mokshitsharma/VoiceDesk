@@ -23,7 +23,37 @@ export function extractPhone(text) {
   const digits = String(text ?? '').replace(/[०-९]/g, (d) => String('०१२३४५६७८९'.indexOf(d)));
   const compact = digits.replace(/(\d)[\s-]+(?=\d)/g, '$1');
   const m = compact.match(/(?:\+?91)?([6-9]\d{9})(?!\d)/);
-  return m ? m[1] : null;
+  return m ? m[1] : spokenPhone(digits);
+}
+
+// Digits said one by one ("nau aath do ...", "nine eight two ...", "नौ आठ दो ...").
+const DIGIT_WORDS = new Map(
+  Object.entries({
+    0: 'zero shunya shoonya sunya शून्य ज़ीरो जीरो',
+    1: 'one ek एक',
+    2: 'two do दो',
+    3: 'three teen tin तीन',
+    4: 'four char chaar चार',
+    5: 'five paanch panch पांच पाँच',
+    6: 'six chhe chhah che छह छः छे',
+    7: 'seven saat sat सात',
+    8: 'eight aath ath आठ',
+    9: 'nine nau नौ',
+  }).flatMap(([d, words]) => words.split(' ').map((w) => [w, d])),
+);
+
+/** A 10-digit mobile number spoken as digits and digit words. Null if there is none. */
+function spokenPhone(text) {
+  let run = '';
+  for (const tok of String(text).toLowerCase().split(/[^\p{L}\p{M}\d]+/u)) {
+    const d = /^\d+$/.test(tok) ? tok : DIGIT_WORDS.get(tok);
+    if (d != null) {
+      run += d;
+      const m = run.match(/(?:91)?([6-9]\d{9})$/);
+      if (m) return m[1];
+    } else if (tok) run = '';
+  }
+  return null;
 }
 
 const NAME_PATTERNS = [

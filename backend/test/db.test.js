@@ -7,6 +7,7 @@ import { createServer } from '../src/app.js';
 import { Client } from '../src/models/Client.js';
 import { Deal } from '../src/models/Deal.js';
 import { Customer } from '../src/models/Customer.js';
+import { Order } from '../src/models/Order.js';
 import { CallSession, CallTurn } from '../src/models/CallSession.js';
 import { persistCall, enqueuePersistCall } from '../src/services/calls/postCall.js';
 import { findCustomer } from '../src/services/customers.js';
@@ -24,7 +25,7 @@ let B;
 before(async () => {
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri('vdtest'));
-  await Promise.all([Client.syncIndexes(), Deal.syncIndexes(), Customer.syncIndexes(), CallSession.syncIndexes(), CallTurn.syncIndexes()]);
+  await Promise.all([Client.syncIndexes(), Deal.syncIndexes(), Customer.syncIndexes(), CallSession.syncIndexes(), CallTurn.syncIndexes(), Order.syncIndexes()]);
   A = await Client.create({ businessName: 'A Traders', config: makeClientConfig({ greeting: 'A' }) });
   B = await Client.create({ businessName: 'B Kirana', config: makeClientConfig({ greeting: 'B' }) });
   srv = createServer();
@@ -226,4 +227,30 @@ test('demo counters in MongoDB survive a restart and expire', async () => {
   t += 61_000;
   assert.equal(await b.get('demo:k'), 0);
   assert.equal(await b.incrBy('demo:k', 5, 60_000), 5, 'expired window starts over');
+});
+
+test('booked orders: stored once per call, listed per business, status editable only by the owner; demo orders expire', async () => {
+  const order = { name: 'Ramesh', phone: '9826543210', total: 25400, items: [{ sku: 'RICE-KOL-25', productName: 'Kolam Chawal 25 kg', unit: 'bori', unitLabels: { hi: 'बोरी' }, qty: 20, price: 1270 }] };
+  const rec = call(B, 'closed', { deals: [deal({ sku: 'RICE-KOL-25' })], customer: { name: 'Ramesh', phone: '9826543210' }, order });
+  await persistCall(rec);
+  await persistCall(rec); // retried job: still one order
+  await persistCall(call(A, 'closed', { order, isPublicDemo: true }));
+
+  const ordersB = await (await api('/me/orders', B.apiKey)).json();
+  assert.equal(ordersB.length, 1);
+  assert.equal(ordersB[0].phone, '9826543210');
+  assert.equal(ordersB[0].total, 25400);
+  assert.equal(ordersB[0].status, 'confirmed');
+  assert.equal(ordersB[0].items[0].unitLabels, undefined);
+  assert.equal(ordersB[0].expireAt, null);
+  assert.ok(ordersB[0].customerId, 'linked to the customer record');
+  const ordersA = await (await api('/me/orders', A.apiKey)).json();
+  assert.equal(ordersA.length, 1);
+  assert.ok(new Date(ordersA[0].expireAt) > new Date(), 'demo order has an expiry');
+
+  const patch = (id, key, body) => api(`/me/orders/${id}`, key, { method: 'PATCH', body: JSON.stringify(body) });
+  assert.equal((await patch(ordersB[0]._id, A.apiKey, { status: 'done' })).status, 404);
+  assert.equal((await patch(ordersB[0]._id, B.apiKey, { status: 'shipped' })).status, 400);
+  assert.equal((await (await patch(ordersB[0]._id, B.apiKey, { status: 'done' })).json()).status, 'done');
+  assert.equal((await api('/me/orders')).status, 401);
 });

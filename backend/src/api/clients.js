@@ -4,6 +4,7 @@ import { Client } from '../models/Client.js';
 import { CallSession } from '../models/CallSession.js';
 import { Deal } from '../models/Deal.js';
 import { Customer } from '../models/Customer.js';
+import { Order } from '../models/Order.js';
 import { validateProducts, negotiationSettings } from '../services/negotiation/pricing.js';
 import { mongoReady } from '../config/db.js';
 import { config } from '../config/index.js';
@@ -146,6 +147,28 @@ clientsRouter.get('/me/deals', async (req, res, next) => {
         marginAboveFloorPct: d.floorPrice ? Math.round(((d.finalPrice - d.floorPrice) / d.floorPrice) * 1000) / 10 : null,
       })),
     );
+  } catch (err) {
+    next(err);
+  }
+});
+
+clientsRouter.get('/me/orders', async (req, res, next) => {
+  try {
+    res.json(await Order.find({ clientId: req.client._id }).sort({ createdAt: -1 }).limit(200).lean());
+  } catch (err) {
+    next(err);
+  }
+});
+
+const ORDER_STATUSES = ['confirmed', 'done', 'cancelled'];
+clientsRouter.patch('/me/orders/:id', async (req, res, next) => {
+  try {
+    const status = req.body?.status;
+    if (!ORDER_STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of ${ORDER_STATUSES.join(', ')}` });
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'not found' });
+    const doc = await Order.findOneAndUpdate({ _id: req.params.id, clientId: req.client._id }, { $set: { status } }, { new: true }).lean();
+    if (!doc) return res.status(404).json({ error: 'not found' });
+    res.json(doc);
   } catch (err) {
     next(err);
   }

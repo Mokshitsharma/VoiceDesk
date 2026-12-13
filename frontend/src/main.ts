@@ -276,7 +276,8 @@ function onEvent(e: ServerEvent) {
       break;
     case 'call_should_end':
       endReason = e.reason;
-      els.liveState.textContent = e.reason === 'daily_limit' ? "Today's free demo is used up." : 'The call is ending.';
+      els.liveState.textContent =
+        e.reason === 'daily_limit' ? "Today's free demo is used up." : e.reason === 'order_booked' ? 'Order booked. The call is ending.' : 'The call is ending.';
       break;
     case 'error':
       if (e.limit === 'daily_limit') endReason = 'daily_limit';

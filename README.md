@@ -131,7 +131,17 @@ which becomes Whisper's language hint. Units are said per language ("₹1300 प
 The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised Hindi 1–99 plus sau /
 hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a Devanagari subset.
 
-### Customers and deals
+### Orders, customers and deals
+
+When a price is agreed, the agent books the order: it asks for the caller's name and 10-digit
+mobile number (unless it has them; digits or spoken digit words in Hindi, English or Hinglish),
+reads the order back with the total and the number digit by digit, and books it when the caller says
+yes. "No" lets the caller correct the name or number, "cancel" drops it, and after three unanswered
+asks the agent gives up and ends the call. A booked order ends the call and appears in the admin
+**Orders** tab, where the seller marks it done or cancelled. The number is not verified (that would
+need a paid SMS OTP), so the seller should call back before sending goods. Orders from the public
+demo expire after `RETENTION_DAYS`.
+
 
 A caller who gives a name ("Ramesh bol raha hoon", "mera naam…", "this is…") or a 10-digit mobile number
 is looked up once per call (phone first, then name), and a returning buyer is welcomed with their last
@@ -250,7 +260,7 @@ and try "Chawal ka rate kya hai, 20 bori chahiye", then offer less. For page wor
 
 With a real MongoDB: set `MONGODB_URI`, run `npm run seed:demo` once (it prints the demo business's admin
 key), then `npm start`. Admin panel: <http://localhost:3000/admin.html>, paste the key. Tabs: Products
-(prices, bulk tiers, per-language unit words), Negotiation & voice, Deals, Customers, Calls (transcripts
+(prices, bulk tiers, per-language unit words), Negotiation & voice, Orders, Deals, Customers, Calls (transcripts
 and per-turn timings).
 
 ## Deploy on Render (free)
@@ -313,14 +323,14 @@ Whisper's `language`), `agent_sentence` (`id`, `index`, `text`, `language`), `ag
 
 **REST** (all need `x-api-key`): `GET /api/clients/me`, `PATCH /api/clients/me/config`, `GET /me/calls`
 (with per-turn timings), `GET /me/deals`, `GET /me/customers`, `PATCH /me/customers/:id`,
-`GET /me/analytics`, `GET /me/limits` (Groq limits and today's usage). Public: `GET /demo-config` (rate
+`GET /me/orders`, `PATCH /me/orders/:id` (`status`: `confirmed` | `done` | `cancelled`), `GET /me/analytics`, `GET /me/limits` (Groq limits and today's usage). Public: `GET /demo-config` (rate
 list without floor or cost prices), `/eval/results`, `/healthz`, `/readyz`, `/metrics`.
 
 ## Tests
 
 ```bash
 cd backend
-npm test             # 92 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
+npm test             # 97 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
 cd ../frontend && npm run build   # type check + build

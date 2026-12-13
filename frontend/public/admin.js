@@ -31,6 +31,8 @@ const els = {
   addFaqBtn: $('addFaqBtn'),
   faqList: $('faqList'),
   saveStatus: $('saveStatus'),
+  ordersBody: $('ordersBody'),
+  ordersEmpty: $('ordersEmpty'),
   dealsBody: $('dealsBody'),
   dealsEmpty: $('dealsEmpty'),
   customersBody: $('customersBody'),
@@ -87,7 +89,7 @@ async function unlock() {
     els.bizIndustry.textContent = [client.industry, client.isPublicDemo ? 'public demo business' : ''].filter(Boolean).join(' · ');
     populateProducts(client.config?.products || []);
     populateConfig(client.config || {});
-    await Promise.all([loadDeals(), loadCustomers(), loadCalls()]);
+    await Promise.all([loadOrders(), loadDeals(), loadCustomers(), loadCalls()]);
   } catch (err) {
     if (els.authGate.hidden) flash(els.saveStatus, err.message, true);
   }
@@ -231,6 +233,39 @@ els.configForm.addEventListener('submit', async (ev) => {
     flash(els.saveStatus, err.message, true);
   }
 });
+
+/* ---------- orders ---------- */
+
+const ORDER_STATUSES = ['confirmed', 'done', 'cancelled'];
+
+async function loadOrders() {
+  const orders = await api('/me/orders');
+  els.ordersBody.innerHTML = '';
+  els.ordersEmpty.hidden = orders.length > 0;
+  for (const o of orders) {
+    const tr = document.createElement('tr');
+    const items = (o.items || []).map((it) => `${esc(it.productName)}: ${esc(it.qty)} ${esc(it.unit || '')} × ${rupees(it.price)}`).join('<br>');
+    const options = ORDER_STATUSES.map((s) => `<option value="${s}"${s === o.status ? ' selected' : ''}>${s}</option>`).join('');
+    tr.innerHTML = `
+      <td>${esc(new Date(o.createdAt).toLocaleString())}</td>
+      <td>${esc(o.customerName || '—')}</td>
+      <td class="money">${esc(o.phone || '—')}</td>
+      <td>${items}</td>
+      <td class="money">${rupees(o.total)}</td>
+      <td><select class="order-status" aria-label="Order status">${options}</select></td>
+    `;
+    const sel = tr.querySelector('.order-status');
+    sel.addEventListener('change', async () => {
+      try {
+        await api(`/me/orders/${encodeURIComponent(o._id)}`, { method: 'PATCH', body: JSON.stringify({ status: sel.value }) });
+        sel.title = '';
+      } catch (err) {
+        sel.title = err.message;
+      }
+    });
+    els.ordersBody.appendChild(tr);
+  }
+}
 
 /* ---------- deals ---------- */
 

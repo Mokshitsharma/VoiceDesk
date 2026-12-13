@@ -218,6 +218,7 @@ export class NegotiationEngine {
         sku: s.sku,
         productName: p.name,
         unit: p.unit,
+        unitLabels: unitLabelsFor(p),
         qty: s.qty,
         finalPrice: s.outcome === 'closed' ? s.price : s.ourLastOffer,
         floorPrice: floorFor(p, s.qty),
