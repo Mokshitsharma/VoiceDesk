@@ -5,6 +5,7 @@ import {
   priceAtRound,
   finalOfferPrice,
   nextTier,
+  isFixedPrice,
 } from './pricing.js';
 import { unitLabelsFor } from './units.js';
 
@@ -27,6 +28,9 @@ import { unitLabelsFor } from './units.js';
  */
 export const ACTIONS = ['quote', 'counter', 'hold', 'accept', 'final_offer', 'walk_away_ok', 'clarify'];
 
+const priceKey = (p) =>
+  p ? JSON.stringify([p.sellingPrice, p.floorPrice, p.mrp, p.retailBargain, p.bulkTiers?.map((t) => [t.minQty, t.pricePerUnit])]) : '';
+
 // An offer this far under our floor is a lowball: we hold instead of conceding.
 const LOWBALL_RATIO = 0.8;
 
@@ -40,6 +44,29 @@ export class NegotiationEngine {
     this.settings = negotiationSettings(negotiation);
     this.state = new Map(); // sku -> per-product state
     this.activeSku = null;
+  }
+
+  /**
+   * New prices mid-call (the demo's seller controls). A product still being bargained over
+   * whose prices changed starts again from a fresh quote; agreed deals keep their price.
+   */
+  setProducts(products = []) {
+    const old = this.products;
+    this.products = new Map((products || []).map((p) => [p.sku, p]));
+    const changed = [];
+    for (const [sku, s] of this.state) {
+      const p = this.products.get(sku);
+      if (!p) {
+        this.state.delete(sku);
+        if (this.activeSku === sku) this.activeSku = null;
+        continue;
+      }
+      if (s.outcome !== 'closed' && priceKey(old.get(sku)) !== priceKey(p)) {
+        Object.assign(s, { buyerOffers: [], ourOffers: [], ourLastOffer: null, round: 0, finalGiven: false, holds: 0, outcome: 'open' });
+        changed.push(sku);
+      }
+    }
+    return changed;
   }
 
   product(sku) {
@@ -197,6 +224,7 @@ export class NegotiationEngine {
       price,
       floor,
       round: s.round,
+      fixedPrice: isFixedPrice(p, s.qty),
       tierHint: hint,
       allowedPrices,
       allowedNumbers,

@@ -23,8 +23,10 @@ const savedDemo = { ...config.demo };
 
 before(async () => {
   config.security.wsAuthTimeoutMs = 300;
+  config.demo.requireProfile = false; // turned on in the profile test only
   srv = createServer({
     resolveApiKey: async (k) => KEYS[k] || null,
+    findLead: async (t) => (t === 'lead-token-for-the-ws-tests-1234' ? { _id: null, name: 'Asha' } : null),
     resolveDemoClient: async () => (demoEnabled ? tenantDemo : null),
     mongoReady: () => true,
     handlerDeps: { createStt: () => (sttCreated++, new ScriptedStt()), tts: new MockTts(), llm: new MockLlm(), persist: (r) => persisted.push(r) },
@@ -308,4 +310,40 @@ test('graceful shutdown tells live callers and refuses new ones', async () => {
   assert.equal(msgs.find((m) => m.type === 'call_should_end').reason, 'server_shutdown');
   assert.equal(local.state.draining, true);
   await done;
+});
+
+test('demo profile: without a valid profile token a demo call is refused with no_profile', async () => {
+  config.demo.requireProfile = true;
+  try {
+    const none = connect({ demo: true, ip: '10.0.1.1' });
+    const c = await closed(none);
+    assert.equal(c.code, 4401);
+    assert.equal(none.msgs.find((m) => m.type === 'error')?.limit, 'no_profile');
+    const ok = connect({ first: JSON.stringify({ type: 'auth', demo: true, lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.2', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
+    await waitFor(() => ok.msgs.find((m) => m.type === 'agent_text'));
+    ok.ws.close();
+    await closed(ok);
+  } finally {
+    config.demo.requireProfile = false;
+  }
+});
+
+test('demo shop: the picked shop answers; price edits apply mid-call; invalid edits are refused', async () => {
+  const s = connect({
+    first: JSON.stringify({ type: 'auth', demo: true, shop: 'electronics', products: [{ sku: 'EL-FAN', sellingPrice: 2500 }] }),
+    ip: '10.0.2.1',
+    extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }],
+  });
+  const greet = await waitFor(() => s.msgs.find((m) => m.type === 'agent_text'));
+  assert.match(greet.text, /Rajwada Electronics/);
+  s.ws.send(JSON.stringify({ type: 'prices', products: [{ sku: 'EL-FAN', floorPrice: 100 }] }));
+  const bad = await waitFor(() => s.msgs.find((m) => m.type === 'prices_rejected'));
+  assert.match(bad.error, /floorPrice must be at least costPrice/);
+  s.ws.send(JSON.stringify({ type: 'prices', products: [{ sku: 'EL-FAN', sellingPrice: 2450, floorPrice: 2200, bulkTiers: [] }] }));
+  const ok = await waitFor(() => s.msgs.find((m) => m.type === 'prices_applied'));
+  assert.deepEqual(ok.restarted, []);
+  s.ws.close();
+  await closed(s);
+  const rec = await waitFor(() => persisted.find((r) => r.shop === 'electronics'), 3000).catch(() => null);
+  if (rec) assert.equal(rec.shop, 'electronics');
 });

@@ -84,6 +84,7 @@ const T = {
     walk_away_ok: (d) => `Koi baat nahi, ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} se kam nahi ho payega. Jab mann ho, call kar lena.`,
     clarify: () => 'Kaunsa maal chahiye aur kitna?',
     tier: (d) => ` Agar ${d.tierHint.minQty} ${U(d, 'hinglish')} lo, toh ₹${fmtPrice(d.tierHint.price)} laga dunga.`,
+    fixed: (d) => `Is quantity par ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} fixed rate hai, isme mol-bhaav nahi hota.`,
   },
   en: {
     quote: (d) => `${d.name} is ₹${fmtPrice(d.price)} per ${U(d, 'en')}.${d.qtyGiven ? '' : ' How much do you need?'}`,
@@ -94,6 +95,7 @@ const T = {
     walk_away_ok: (d) => `No problem, I can't go below ₹${fmtPrice(d.price)} per ${U(d, 'en')}. Call me whenever you're ready.`,
     clarify: () => 'Which item do you need, and how much?',
     tier: (d) => ` If you take ${d.tierHint.minQty} ${U(d, 'en')}, I can do ₹${fmtPrice(d.tierHint.price)}.`,
+    fixed: (d) => `At this quantity ₹${fmtPrice(d.price)} per ${U(d, 'en')} is a fixed price, so there is no bargaining on it.`,
   },
   hi: {
     quote: (d) => `${d.name} का रेट ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} है।${d.qtyGiven ? '' : ' कितना चाहिए?'}`,
@@ -104,13 +106,15 @@ const T = {
     walk_away_ok: (d) => `कोई बात नहीं, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} से कम नहीं हो पाएगा। जब मन हो, कॉल कर लेना।`,
     clarify: () => 'कौन सा माल चाहिए और कितना?',
     tier: (d) => ` अगर ${d.tierHint.minQty} ${U(d, 'hi')} लो, तो ₹${fmtPrice(d.tierHint.price)} लगा दूँगा।`,
+    fixed: (d) => `इतनी मात्रा पर ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} तय रेट है, इसमें मोल-भाव नहीं होता।`,
   },
 };
 
 /** Safe, always-correct sentence for a decision, in the caller's register. */
 export function safeTemplate(decision, language = 'hinglish') {
   const t = T[language] || T.hinglish;
-  const base = (t[decision.action] || t.clarify)(decision);
+  const fixedHold = decision.fixedPrice && ['hold', 'walk_away_ok', 'final_offer'].includes(decision.action);
+  const base = fixedHold ? t.fixed(decision) : (t[decision.action] || t.clarify)(decision);
   return decision.tierHint ? base + t.tier(decision) : base;
 }
 

@@ -14,6 +14,9 @@ export function explainDecision(d, parsed = {}) {
     case 'counter':
       return `${o}; concede one step (round ${d.round}), still above the floor ₹${d.floor}.`;
     case 'hold':
+      if (d.fixedPrice) {
+        return `${o}; fixed retail price for ${d.qty} ${d.unit}, no bargaining${d.tierHint ? `; bulk rate ₹${d.tierHint.price} from ${d.tierHint.minQty}` : ''}.`;
+      }
       return offer != null && offer < d.floor
         ? `${o}, far below the floor ₹${d.floor}; hold the price.`
         : `${o}; no more room this round, hold the price.`;

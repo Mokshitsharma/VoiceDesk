@@ -79,9 +79,10 @@ export function buildPhraseMessages({ decision, language, callerText, turns = []
       ].join('');
   const examples = examplesFor(decision, language);
   const system = [
-    `You are a wholesale seller (${clientConfig.businessName || 'wholesale shop'}) on a phone call. Persona: ${clientConfig.voicePersona || 'friendly, sharp, respectful'}. Reply in ${REGISTER[language] || REGISTER.hinglish}.`,
+    `You are a ${clientConfig.sellerRole || 'wholesale seller'} (${clientConfig.businessName || 'wholesale shop'}) on a phone call. Persona: ${clientConfig.voicePersona || 'friendly, sharp, respectful'}. Reply in ${REGISTER[language] || REGISTER.hinglish}.`,
     `The price is already decided; only phrase it. ${ACTION_GUIDE[decision.action] || ACTION_GUIDE.clarify}${decision.name ? ` Product: ${decision.name}.` : ''}`,
     numbers,
+    decision.fixedPrice ? 'This retail price is fixed: say politely that there is no bargaining at this quantity.' : '',
     'Output contract: 1-2 short sentences. No discounts, freebies, extras or promises of anything more. Never mention delivery, credit, udhaar or payment, and ask no questions about them. No markdown or emoji.',
     examples.length ? `Good replies (vary the words, same price):\n${examples.map((e) => `- ${e}`).join('\n')}` : '',
     customer?.name ? `Caller: ${customer.name}${customer.known ? ' (returning customer)' : ''}.` : '',

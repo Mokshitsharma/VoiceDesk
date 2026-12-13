@@ -11,6 +11,11 @@ export const UNIT_LABELS = {
   tin: { hi: 'टिन', hinglish: 'tin', en: 'tin' },
   kg: { hi: 'किलो', hinglish: 'kilo', en: 'kg' },
   litre: { hi: 'लीटर', hinglish: 'litre', en: 'litre' },
+  piece: { hi: 'पीस', hinglish: 'piece', en: 'piece' },
+  bottle: { hi: 'बोतल', hinglish: 'bottle', en: 'bottle' },
+  pouch: { hi: 'पाउच', hinglish: 'pouch', en: 'pouch' },
+  tube: { hi: 'ट्यूब', hinglish: 'tube', en: 'tube' },
+  pack: { hi: 'पैक', hinglish: 'pack', en: 'pack' },
 };
 
 /** Labels for a product's unit in all three registers (product override > table > the raw unit). */

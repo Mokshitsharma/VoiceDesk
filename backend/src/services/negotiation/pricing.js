@@ -29,7 +29,18 @@ export function negotiationSettings(cfg = {}) {
 const tiersOf = (p) => [...(p.bulkTiers || [])].filter((t) => t && t.minQty > 0 && t.pricePerUnit > 0).sort((a, b) => a.minQty - b.minQty);
 
 /** Rounding step for spoken prices. */
-const stepOf = (p) => (p.sellingPrice >= 1000 ? 10 : p.sellingPrice >= 200 ? 5 : p.sellingPrice >= 20 ? 1 : 0.5);
+const stepOf = (p) => (p.sellingPrice >= 10000 ? 100 : p.sellingPrice >= 1000 ? 10 : p.sellingPrice >= 200 ? 5 : p.sellingPrice >= 20 ? 1 : 0.5);
+
+/** Retail quantity: below the first bulk tier (every quantity, when there are no tiers). */
+export function isRetailQty(p, qty = 1) {
+  const tiers = tiersOf(p);
+  return !tiers.length || (qty || 1) < tiers[0].minQty;
+}
+
+/** A fixed (non-bargainable) price at this quantity: retail quantity of a product marked retailBargain: false. */
+export function isFixedPrice(p, qty = 1) {
+  return p.retailBargain === false && isRetailQty(p, qty);
+}
 const roundNear = (v, step) => Math.round(v / step) * step;
 /** Floor itself may sit off-step (e.g. ₹2222); the lowest sayable price is the floor exactly. */
 const atLeastFloor = (v, floor) => Math.max(floor, v);
@@ -50,10 +61,13 @@ export function nextTier(p, qty) {
 /**
  * Hard floor at this quantity. Below the first bulk tier the floor is that tier's price,
  * so a small buyer can never get the bulk rate; from the first tier up it is floorPrice.
+ * A fixed retail price (retailBargain: false) has its selling price as the floor.
  */
 export function floorFor(p, qty = 1) {
   const tiers = tiersOf(p);
   const base = Number(p.floorPrice);
+  // Fixed retail price: the floor is the selling price, so there is nothing to concede.
+  if (isFixedPrice(p, qty)) return Math.max(base, Number(p.sellingPrice));
   if (tiers.length && (qty || 1) < tiers[0].minQty) return Math.max(base, tiers[0].pricePerUnit);
   return base;
 }
@@ -129,6 +143,7 @@ export function validateProducts(products) {
       if (!(Number.isFinite(p[k]) && p[k] > 0)) return `${at}: ${k} must be a positive number`;
     }
     if (p.mrp != null && !(Number.isFinite(p.mrp) && p.mrp >= 0)) return `${at}: mrp must be a number`;
+    if (p.retailBargain != null && typeof p.retailBargain !== 'boolean') return `${at}: retailBargain must be true or false`;
     if (p.costPrice > p.floorPrice) return `${at}: floorPrice must be at least costPrice`;
     if (p.floorPrice > p.sellingPrice) return `${at}: floorPrice must not exceed sellingPrice`;
     if (p.mrp > 0 && p.sellingPrice > p.mrp) return `${at}: sellingPrice must not exceed mrp`;

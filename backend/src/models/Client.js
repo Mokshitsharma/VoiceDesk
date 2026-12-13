@@ -25,6 +25,8 @@ const ProductSchema = new Schema(
     costPrice: { type: Number, required: true },
     floorPrice: { type: Number, required: true }, // never sold below this
     bulkTiers: { type: [BulkTierSchema], default: [] },
+    // false: the retail price (below the first bulk tier) is fixed; bulk prices stay bargainable.
+    retailBargain: { type: Boolean, default: true },
   },
   { _id: false },
 );

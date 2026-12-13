@@ -101,10 +101,10 @@ export function matchProduct(text, products) {
         ? new RegExp(`(^|[^a-z0-9])${escapeRe(term_)}(?=$|[^a-z0-9])`, 'i')
         : new RegExp(escapeRe(term_), 'i');
       const m = t.match(re);
-      if (m && (!best || term_.length > best.len)) best = { sku: p.sku, len: term_.length, index: m.index };
+      if (m && (!best || term_.length > best.len)) best = { sku: p.sku, len: term_.length, index: m.index, end: m.index + m[0].length };
     }
   }
-  return best ? { sku: best.sku, index: best.index } : null;
+  return best ? { sku: best.sku, index: best.index, end: best.end } : null;
 }
 
 /**
@@ -123,7 +123,9 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const sku = match?.sku ?? null;
   const product = (products || []).find((p) => p.sku === (sku || ctx.activeSku));
   const unitWords = product?.unit ? unitWordsFor(product) : [];
-  const nums = parseNumbers(clean, { unitWords });
+  // The product's own name may carry numbers ("43 inch", "50 kg"): they are not a quantity or price.
+  const forNumbers = match && /\d/.test(clean.slice(match.index, match.end)) ? `${clean.slice(0, match.index)} ${clean.slice(match.end)}` : clean;
+  const nums = parseNumbers(forNumbers, { unitWords });
 
   let qty = null;
   let offer = null;

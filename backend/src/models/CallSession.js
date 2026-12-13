@@ -29,6 +29,8 @@ const CallSessionSchema = new Schema({
   turnCount: { type: Number, default: 0 },
   durationSec: { type: Number },
   isPublicDemo: { type: Boolean, default: false },
+  shop: { type: String, default: null }, // demo shop type the caller picked
+  leadId: { type: Schema.Types.ObjectId, ref: 'Lead', default: null },
 });
 
 // Retention: Mongo deletes call records RETENTION_DAYS after the call started.

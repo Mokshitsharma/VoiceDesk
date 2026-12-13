@@ -5,6 +5,7 @@ import { CallSession } from '../models/CallSession.js';
 import { Deal } from '../models/Deal.js';
 import { Customer } from '../models/Customer.js';
 import { Order } from '../models/Order.js';
+import { Lead } from '../models/Lead.js';
 import { validateProducts, negotiationSettings } from '../services/negotiation/pricing.js';
 import { mongoReady } from '../config/db.js';
 import { config } from '../config/index.js';
@@ -147,6 +148,17 @@ clientsRouter.get('/me/deals', async (req, res, next) => {
         marginAboveFloorPct: d.floorPrice ? Math.round(((d.finalPrice - d.floorPrice) / d.floorPrice) * 1000) / 10 : null,
       })),
     );
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Visitors who filled in the demo profile: only the public demo business's key sees them.
+clientsRouter.get('/me/leads', async (req, res, next) => {
+  try {
+    if (!req.client.isPublicDemo) return res.status(404).json({ error: 'leads exist only for the public demo' });
+    const leads = await Lead.find({}, { tokenHash: 0 }).sort({ createdAt: -1 }).limit(500).lean();
+    res.json(leads);
   } catch (err) {
     next(err);
   }

@@ -15,13 +15,13 @@ export const postCallQueue = new JobQueue({ name: 'post-call', log: logger });
  * (callId, index) and each deal by (callId, sku); create/update the caller's customer
  * record. Transcripts are redacted before they are stored.
  */
-export async function persistCall({ callId, clientId, startedAt, endedAt, turns, timings, outcome, deals = [], customer = null, order = null, isPublicDemo = false }) {
+export async function persistCall({ callId, clientId, startedAt, endedAt, turns, timings, outcome, deals = [], customer = null, order = null, isPublicDemo = false, shop = null, leadId = null }) {
   if (!mongoReady() || !clientId) return;
   const transcript = turns.map((t) => ({ speaker: t.speaker, text: redactPii(t.text) || '-', timestamp: t.timestamp }));
   const durationSec = Math.round((new Date(endedAt) - new Date(startedAt)) / 1000);
   await CallSession.updateOne(
     { callId },
-    { $set: { clientId, startedAt, endedAt, transcript, outcome, turnCount: timings.length, durationSec, isPublicDemo } },
+    { $set: { clientId, startedAt, endedAt, transcript, outcome, turnCount: timings.length, durationSec, isPublicDemo, shop, leadId } },
     { upsert: true },
   );
   const customerId = await upsertCustomerAfterCall(clientId, customer, deals);

@@ -62,6 +62,12 @@ export class DialogueManager {
     this.usage = []; // per LLM call: { prompt, completion, reasoning, total, firstTokenMs, kind }
   }
 
+  /** New prices mid-call (demo seller controls). Returns the skus whose bargaining restarts. */
+  setProducts(products) {
+    this.clientConfig = { ...this.clientConfig, products };
+    return this.engine.setProducts(products);
+  }
+
   async #llm(messages, opts, kind) {
     if (!this.llm) return null;
     const t0 = performance.now();

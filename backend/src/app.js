@@ -22,6 +22,10 @@ import { postCallQueue } from './services/calls/postCall.js';
 import { admitDemoCall, releaseDemoCall, demoSecondsLeft } from './ws/demoLimiter.js';
 import { liveBudgetOk } from './services/groq/quota.js';
 import { prewarmGroq } from './services/groq/client.js';
+import { publicShops, shopConfig, SHOP_IDS } from './demo/shops.js';
+import { validateProducts } from './services/negotiation/pricing.js';
+import { extractPhone } from './services/negotiation/parser.js';
+import { Lead, LEAD_ROLES, newLeadToken, hashLeadToken, findLeadByToken as defaultFindLead } from './models/Lead.js';
 
 /** Groq reachability for /healthz: GET /models (no quota used), at most once a minute. */
 let groqCheck = { at: 0, value: null };
@@ -86,6 +90,7 @@ export async function defaultResolveDemoClient() {
 export function createServer({
   resolveApiKey = defaultResolveApiKey,
   resolveDemoClient = defaultResolveDemoClient,
+  findLead = defaultFindLead,
   mongoReady = defaultMongoReady,
   handlerDeps = {},
 } = {}) {
@@ -142,6 +147,9 @@ export function createServer({
       limitReached: !!demo && (secondsLeft < 15 || !budget.ok),
       minutesLeftToday: Math.floor(secondsLeft / 60),
       videoUrl: config.demo.videoUrl || null,
+      requireProfile: config.demo.requireProfile,
+      // The three demo shop types with their editable prices (the visitor plays the seller).
+      shops: demo ? publicShops() : [],
       // For the page's credit line only; no keys or limits.
       llmModel: config.groq.llmModel.replace(/^.*\//, ''),
       // The rate list a caller can bargain on: list and bulk prices only, never floor or cost.
@@ -153,6 +161,37 @@ export function createServer({
         tiers: (p.bulkTiers || []).map((t) => ({ minQty: t.minQty, price: t.pricePerUnit })),
       })),
     });
+  });
+
+  // The visitor's profile before the demo. Returns a token the page keeps; demo calls send it.
+  const leadLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: () => config.demo.leadsPerIpPerHour,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many profiles from this network. Try again in an hour.' },
+  });
+  app.post('/demo/lead', leadLimiter, async (req, res, next) => {
+    try {
+      if (!mongoReady()) return res.status(503).json({ error: 'The demo is not available right now.' });
+      const b = req.body || {};
+      const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+      const name = str(b.name, 60);
+      const email = str(b.email, 120).toLowerCase();
+      const company = str(b.company, 80);
+      const phoneRaw = str(b.phone, 20);
+      const phone = phoneRaw ? extractPhone(phoneRaw) : '';
+      if (name.length < 2) return res.status(400).json({ error: 'Please enter your name.', field: 'name' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email address.', field: 'email' });
+      if (phoneRaw && !phone) return res.status(400).json({ error: 'Enter a 10-digit Indian mobile number, or leave it empty.', field: 'phone' });
+      if (!LEAD_ROLES.includes(b.role)) return res.status(400).json({ error: 'Please pick what you do.', field: 'role' });
+      if (b.consent !== true) return res.status(400).json({ error: 'Please agree to be contacted about this demo.', field: 'consent' });
+      const token = newLeadToken();
+      await Lead.create({ name, email, phone: phone || '', role: b.role, company, tokenHash: hashLeadToken(token) });
+      res.status(201).json({ token, name });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // The latest text-eval report (backend/eval/results.md) for the "How it works" page.
@@ -283,6 +322,16 @@ export function createServer({
         }
       }
       const isDemo = msg?.type === 'auth' && msg.demo === true && msg.apiKey == null;
+      let lead = null;
+      if (isDemo && config.demo.requireProfile) {
+        try {
+          lead = await findLead(msg.lead);
+        } catch (err) {
+          logger.error({ err: err.message }, 'lead lookup failed during ws auth');
+          return fail(503, 'auth unavailable');
+        }
+        if (!lead) return fail(401, 'fill in your profile first', 'no_profile');
+      }
       if (!msg || msg.type !== 'auth' || (!isDemo && typeof msg.apiKey !== 'string')) return fail(401, 'auth required');
 
       let client;
@@ -326,6 +375,20 @@ export function createServer({
         return releaseCallSlot(ip, clientId);
       }
       ws.off('message', buffer);
+      // A demo call with a shop picked runs that shop, with the visitor's own price edits.
+      let callConfig = null;
+      let shopId = null;
+      if (isDemo && typeof msg.shop === 'string' && SHOP_IDS.includes(msg.shop)) {
+        shopId = msg.shop;
+        const r = shopConfig(shopId, msg.products, validateProducts);
+        callConfig = (r.config ?? shopConfig(shopId, [], validateProducts).config);
+      }
+      if (lead?._id && mongoReady()) {
+        Lead.updateOne(
+          { _id: lead._id },
+          { $inc: { calls: 1 }, $set: { lastCallAt: new Date() }, ...(shopId ? { $addToSet: { shopsTried: shopId } } : {}) },
+        ).catch(() => {});
+      }
       const handler = new CallHandler(
         ws,
         client,
@@ -333,6 +396,9 @@ export function createServer({
         isDemo
           ? {
               isPublicDemo: true,
+              callConfig,
+              shopId,
+              leadId: lead?._id ?? null,
               maxCallMs: admission.maxCallSeconds * 1000,
               onEnd: ({ durationSec }) => releaseDemoCall(admission, durationSec).catch(() => {}),
             }

@@ -11,6 +11,8 @@ import { ConversationState, State } from '../services/dialogue/conversationState
 import { findCustomer } from '../services/customers.js';
 import { Client } from '../models/Client.js';
 import { enqueuePersistCall } from '../services/calls/postCall.js';
+import { shopConfig } from '../demo/shops.js';
+import { validateProducts } from '../services/negotiation/pricing.js';
 import { inc } from '../util/metrics.js';
 import { prewarmGroq } from '../services/groq/client.js';
 import { splitSentences } from '../services/speech/sentences.js';
@@ -61,7 +63,12 @@ export class CallHandler {
     this.clientId = client._id;
     this.log = childLogger({ call: this.id.slice(0, 8), client: this.clientId.toString().slice(0, 8) });
     this.mode = 'echo';
-    this.clientConfig = { ...(client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG), businessName: client.businessName };
+    // A demo call may run one of the demo shops (opts.callConfig) instead of the client's own config.
+    this.clientConfig = opts.callConfig
+      ? { ...opts.callConfig }
+      : { ...(client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG), businessName: client.businessName };
+    this.shopId = opts.shopId || null;
+    this.leadId = opts.leadId || null;
     this.isPublicDemo = !!opts.isPublicDemo;
     this.onEnd = opts.onEnd || null;
     this.startedAt = Date.now();
@@ -183,6 +190,9 @@ export class CallHandler {
         break;
       case 'speech_start':
         this.#onSpeechStart(msg);
+        break;
+      case 'prices':
+        this.#onPrices(msg);
         break;
       case 'speech_end':
         if (this.speech && msg.id === this.speech.id) this.#finishSpeech();
@@ -421,6 +431,23 @@ export class CallHandler {
     if (r.intent === 'order_booked' || r.intent === 'order_no_contact') this.#endCall(r.intent);
   }
 
+  /**
+   * Demo seller controls: the visitor's edited prices, applied from the next reply on. Only
+   * on demo shop calls; the edited list must still pass the product rules (floor >= cost...).
+   */
+  #onPrices(msg) {
+    if (!this.shopId) return;
+    const r = shopConfig(this.shopId, msg.products, validateProducts);
+    if (r.error) {
+      this.#send({ type: 'prices_rejected', error: r.error });
+      return;
+    }
+    const restarted = this.dialogue.setProducts(r.config.products);
+    this.clientConfig = { ...this.clientConfig, products: r.config.products };
+    this.#send({ type: 'prices_applied', restarted });
+    this.log.info({ edits: Array.isArray(msg.products) ? msg.products.length : 0, restarted: restarted.length }, 'demo prices changed');
+  }
+
   /** Starts one browser-voice reply; ends whatever the agent was saying. */
   #beginSpeech(intent) {
     this.#stopAgent('superseded');
@@ -657,6 +684,8 @@ export class CallHandler {
         customer: name || phone ? { name, phone, id } : null,
         order: this.dialogue.orderFlow?.booked ?? null,
         isPublicDemo: this.isPublicDemo,
+        shop: this.shopId,
+        leadId: this.leadId,
       };
       (this.deps.persist || enqueuePersistCall)(record);
     }
