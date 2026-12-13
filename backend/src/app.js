@@ -356,7 +356,7 @@ export function createServer({
           logger.warn('demo call rejected — groq daily budget used up');
           return fail(429, 'demo limit reached for today', 'daily_limit');
         }
-        admission = await admitDemoCall(ip, activeCalls());
+        admission = await admitDemoCall(ip, activeCalls(), { perAccount: !!lead?._id });
         if (!admission.ok) {
           logger.warn({ reason: admission.code }, 'demo call rejected');
           return fail(429, admission.reason, admission.code);

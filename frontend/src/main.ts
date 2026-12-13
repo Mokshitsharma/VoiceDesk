@@ -325,11 +325,14 @@ function onStatus(s: CallStatus, detail?: string) {
       limitNotice();
     } else if (detail === 'account_daily_limit') {
       notice('This mobile number has used today\'s demo calls. Try again tomorrow.');
+    } else if (detail === 'ip_limit') {
+      notice('Too many demo calls from your network this hour. Try again later.');
     } else if (detail === 'no_profile') {
       forgetProfile();
       return;
     } else if (detail === 'bad_key') notice('That API key was not accepted. Check it, or clear it to call the demo shop.');
-    else notice('The line is busy: someone else is on a demo call. Try again in a minute.');
+    else if (detail === 'busy') notice('The line is busy: someone else is on a demo call. Try again in a minute.');
+    else notice('The call could not connect. Check your internet connection and call again.');
     els.call.disabled = !canCall();
   } else if (s === 'error') {
     els.liveState.textContent = 'The connection dropped.';

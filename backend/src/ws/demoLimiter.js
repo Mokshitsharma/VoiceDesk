@@ -31,19 +31,21 @@ export async function demoSecondsLeft() {
  * releaseDemoCall() gives back the unused part.
  * @param {string} ip
  * @param {number} activeCalls current live calls on this server
+ * @param {{ perAccount?: boolean }} [opts] perAccount: the caller has a profile, whose own daily
+ *   limit applies instead of the per-network hourly one (many people share one mobile IP)
  * @returns {Promise<{ ok: true, maxCallSeconds: number, reservedSec: number, day: string }
  *   | { ok: false, reason: string, code: 'daily_limit'|'busy'|'ip_limit' }>}
  */
-export async function admitDemoCall(ip, activeCalls) {
+export async function admitDemoCall(ip, activeCalls, { perAccount = false } = {}) {
   const left = await demoSecondsLeft();
   if (left < MIN_CALL_SECONDS) return { ok: false, code: 'daily_limit', reason: 'demo limit reached for today' };
   if (activeCalls >= config.demo.maxConcurrentCalls) return { ok: false, code: 'busy', reason: 'demo line is busy, try again in a minute' };
-  const hourly = await store.get(hourKey(ip));
+  const hourly = perAccount ? 0 : await store.get(hourKey(ip));
   if (hourly >= config.demo.callsPerIpPerHour) return { ok: false, code: 'ip_limit', reason: 'too many demo calls from your network this hour' };
 
   const maxCallSeconds = Math.min(config.demo.maxCallSeconds, left);
   const day = dayKey();
-  await store.incrBy(hourKey(ip), 1, HOUR_MS);
+  if (!perAccount) await store.incrBy(hourKey(ip), 1, HOUR_MS);
   await store.incrBy(day, maxCallSeconds, DAY_MS + HOUR_MS);
   return { ok: true, maxCallSeconds, reservedSec: maxCallSeconds, day };
 }

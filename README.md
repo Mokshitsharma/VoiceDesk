@@ -247,7 +247,8 @@ The call page is public and every call uses the Groq free-tier quota, so:
   with `4429` after an `{type:"error", limit}` message the page shows:
   - `DEMO_MAX_CALL_SECONDS=90`: the agent says goodbye and hangs up;
   - `DEMO_MAX_CONCURRENT_CALLS=1`: counts every live call on the server;
-  - `DEMO_CALLS_PER_IP_PER_HOUR=2`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops;
+  - `DEMO_CALLS_PER_IP_PER_HOUR=2`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops; only
+    for calls without a profile (with one, the per-number daily limit applies instead);
   - `DAILY_VOICE_MINUTES_CAP=15`: each call reserves its maximum length up front and refunds the unused
     part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
     for today" with the `DEMO_VIDEO_URL` link.

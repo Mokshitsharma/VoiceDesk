@@ -91,7 +91,8 @@ export class Call {
       clearTimeout(wake);
       if (!this.gotReady) {
         const r = this.rejection;
-        this.o.onStatus('rejected', r?.limit || r?.reason || (this.o.apiKey ? 'bad_key' : 'busy'));
+        // The server names the limit; with no reason at all the connection itself failed.
+        this.o.onStatus('rejected', r?.limit || (this.o.apiKey && r?.code === 401 ? 'bad_key' : r?.reason || 'no_connection'));
       }
       this.stop(false);
     };

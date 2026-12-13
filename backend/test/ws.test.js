@@ -353,3 +353,12 @@ test('demo shop: the picked shop answers; price edits apply mid-call; invalid ed
   const rec = await waitFor(() => persisted.find((r) => r.shop === 'electronics'), 3000).catch(() => null);
   if (rec) assert.equal(rec.shop, 'electronics');
 });
+
+test('demo callers with a profile are not held to the per-network hourly cap (their account limit applies)', async () => {
+  resetDemoLimiter();
+  const a = await admitDemoCall('10.9.9.9', 0, { perAccount: true });
+  const b = await admitDemoCall('10.9.9.9', 0, { perAccount: true });
+  const c = await admitDemoCall('10.9.9.9', 0, { perAccount: true });
+  assert.ok(a.ok && b.ok && c.ok);
+  for (const x of [a, b, c]) await releaseDemoCall(x, 0);
+});
