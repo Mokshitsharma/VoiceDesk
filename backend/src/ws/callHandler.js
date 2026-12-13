@@ -14,10 +14,11 @@ import { enqueuePersistCall } from '../services/calls/postCall.js';
 import { inc } from '../util/metrics.js';
 import { prewarmGroq } from '../services/groq/client.js';
 import { splitSentences } from '../services/speech/sentences.js';
+import { explainDecision } from '../services/negotiation/explain.js';
 import { observe } from '../util/metrics.js';
 
-/** Mic frames kept while the agent talks (browser voice), handed to STT if the caller barges in. */
-const BARGE_KEEP_MS = 600;
+/** Mic frames kept while the agent talks (browser voice): the barge-in window, handed to STT if the caller cuts in. */
+const BARGE_KEEP_MS = 1000;
 const round = (v) => (v == null ? null : Math.round(v));
 
 const DEFAULT_CONFIG = new Client().config.toObject();
@@ -91,6 +92,7 @@ export class CallHandler {
     this.speech = null; // browser voice: { id, done, resolve, timer, sentAt, metrics }
     this.bargeBuffer = []; // browser voice: recent mic frames while the agent talks
     this.endedTurns = []; // browser voice: timers of utterances sent to STT, oldest first
+    this.bargeStats = { peak: 0, run: 0 };
 
     ws.on('message', (data, isBinary) => this.#onMessage(data, isBinary));
     ws.on('close', () => this.#onClose());
@@ -168,6 +170,17 @@ export class CallHandler {
           this.dialogue.romanOnly = msg.hindiVoice === false;
         }
         break;
+      case 'language':
+        // The caller's pick on the page: a Whisper hint and the reply language to start with.
+        if (['hi', 'en', 'hinglish'].includes(msg.value)) {
+          this.languagePick = msg.value;
+          this.dialogue.language = msg.value === 'hi' && this.dialogue.romanOnly ? 'hinglish' : msg.value;
+          this.stt?.setLanguage?.(msg.value);
+        } else if (msg.value === 'auto') {
+          this.languagePick = null;
+          this.stt?.setLanguage?.(null);
+        }
+        break;
       case 'speech_start':
         this.#onSpeechStart(msg);
         break;
@@ -196,6 +209,7 @@ export class CallHandler {
       return;
     }
     this.stt = (this.deps.createStt || createStt)();
+    if (this.languagePick) this.stt.setLanguage?.(this.languagePick);
     this.stt.on('partial', ({ text }) => this.#send({ type: 'partial_transcript', text }));
     this.stt.on('skip', () => this.endedTurns.shift());
     this.stt.on('final', (meta) => {
@@ -232,26 +246,32 @@ export class CallHandler {
       // (it would transcribe itself). Only a loud, sustained run of speech counts as barge-in;
       // the frames of that run are then handed to STT so the caller's first words are kept.
       const loud = energy >= config.audio.vadEnergyThreshold * config.audio.browserBargeInEnergyFactor;
-      this.bargeBuffer.push(buf);
-      let keep = 0;
+      const ms = frameDurationMs(buf, config.audio.sampleRate);
+      // Barge-in = enough loud frames within the last second. Speech has gaps between
+      // syllables (only ~40% of frames are loud), so a run with no gaps would take seconds.
+      this.bargeBuffer.push({ buf, ms, loud });
+      let span = 0;
+      let loudMs = 0;
+      let cut = 0;
       for (let i = this.bargeBuffer.length - 1; i >= 0; i--) {
-        keep += frameDurationMs(this.bargeBuffer[i], config.audio.sampleRate);
-        if (keep > BARGE_KEEP_MS) {
-          this.bargeBuffer = this.bargeBuffer.slice(i + 1);
+        span += this.bargeBuffer[i].ms;
+        if (span > BARGE_KEEP_MS) {
+          cut = i + 1;
           break;
         }
+        if (this.bargeBuffer[i].loud) loudMs += this.bargeBuffer[i].ms;
       }
-      // Speech has short gaps between syllables: a quiet frame takes back half a frame
-      // instead of resetting the run, so continuous talk adds up and a single blip does not.
-      const ms = frameDurationMs(buf, config.audio.sampleRate);
-      this.bargeMs = loud ? this.bargeMs + ms : Math.max(0, this.bargeMs - ms / 2);
+      if (cut) this.bargeBuffer = this.bargeBuffer.slice(cut);
+      this.bargeMs = loudMs;
+      this.bargeStats.peak = Math.max(this.bargeStats.peak, energy);
+      this.bargeStats.run = Math.max(this.bargeStats.run, this.bargeMs);
       if (this.bargeMs < config.audio.browserBargeInMs) return;
       this.#stopAgent('barge-in');
       if (!this.stt) this.#attachStt();
       this.hadSpeech = true;
       this.silenceMs = 0;
       this.turn = new PipelineTimer(this.log, randomUUID().slice(0, 8));
-      for (const b of this.bargeBuffer) this.stt.pushAudio(b);
+      for (const b of this.bargeBuffer) this.stt.pushAudio(b.buf);
       this.bargeBuffer = [];
       return;
     }
@@ -342,6 +362,7 @@ export class CallHandler {
     const tFinal = performance.now();
     turn?.mark('stt_final');
     const sp = this.#beginSpeech('reply');
+    const usageBefore = this.dialogue.usage.length;
     let firstSentenceMs = null;
     const r = await this.dialogue.respond(text, this.convo, {
       signal: sp.abort.signal,
@@ -357,7 +378,7 @@ export class CallHandler {
     if (r.text) this.convo.addTurn('agent', r.text);
     if (r.decision?.price != null) {
       const d = r.decision;
-      this.#send({ type: 'negotiation', action: d.action, product: d.name, unit: d.unit, qty: d.qty, price: d.price });
+      this.#send({ type: 'negotiation', action: d.action, product: d.name, unit: d.unit, qty: d.qty, price: d.price, offer: r.parsed?.offer ?? null });
     }
     // Whisper's own request time when the provider reports it; else end of speech -> transcript.
     const sttMs = meta.sttMs ?? (turn ? round(turn.delta('stt_final', 'stt_done')) : null);
@@ -371,7 +392,23 @@ export class CallHandler {
       total_ms: null,
       guarded: !!r.guarded,
       endOfSpeechAt: turn?.marks.get('stt_done') ?? null,
+      detail: {
+        language: r.language,
+        whisperLanguage: meta.language ?? null,
+        caller: text,
+        parsed: r.parsed ?? null,
+        decision: r.decision
+          ? { action: r.decision.action, product: r.decision.name ?? null, unit: r.decision.unit ?? null, qty: r.decision.qty ?? null, price: r.decision.price, floor: r.decision.floor ?? null, round: r.decision.round ?? null }
+          : null,
+        reason: r.decision ? explainDecision(r.decision, r.parsed) : null,
+        llmText: r.llmText ?? null,
+        reply: r.text,
+        guardReason: r.guardReason ?? null,
+      },
+      tokens: 0,
     };
+    // Tokens are reported when the stream ends, which is before respond() returns.
+    for (const u of this.dialogue.usage.slice(usageBefore)) sp.metrics.tokens += u.total || 0;
     if (r.interrupted || sp.abort.signal.aborted) {
       this.#recordMetrics(sp);
       return;
@@ -450,6 +487,9 @@ export class CallHandler {
   #finishSpeech(sp = this.speech) {
     if (!sp || sp.finished) return;
     sp.finished = true;
+    // Speech while the agent talked that did not count as barge-in: logged to tune the threshold.
+    if (this.bargeStats.peak >= config.audio.vadEnergyThreshold) this.log.info({ peakEnergy: +this.bargeStats.peak.toFixed(3), loudMsInWindow: Math.round(this.bargeStats.run) }, 'sound while the agent spoke (no barge-in)');
+    this.bargeStats = { peak: 0, run: 0 };
     clearTimeout(sp.timer);
     this.#recordMetrics(sp);
     if (this.speech === sp) {
@@ -563,7 +603,8 @@ export class CallHandler {
       this.#send({ type: 'agent_speaking', value: false });
       this.#send({ type: 'interrupted', reason, id: sp.id });
       this.convo?.transition(State.LISTENING);
-      this.log.info({ reason }, 'agent interrupted');
+      this.log.info({ reason, loudMsInWindow: Math.round(this.bargeStats.run) }, 'agent interrupted');
+      this.bargeStats = { peak: 0, run: 0 };
       sp.finished = true;
       clearTimeout(sp.timer);
       this.#recordMetrics(sp);

@@ -21,7 +21,8 @@ export const config = {
     // Browser voice: the agent's speech comes out of the speakers outside the page's echo
     // cancellation, so barge-in needs a louder and longer run of speech to tell the caller
     // apart from the agent's own voice in the mic.
-    browserBargeInMs: num(process.env.VAD_BROWSER_BARGE_IN_MS, 400),
+    // ms of loud frames within the last second (speech has gaps; a gap-free run is too slow).
+    browserBargeInMs: num(process.env.VAD_BROWSER_BARGE_IN_MS, 300),
     browserBargeInEnergyFactor: num(process.env.VAD_BROWSER_BARGE_IN_ENERGY_FACTOR, 2.5),
   },
 

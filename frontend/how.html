@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How VoiceDesk works</title>
+    <meta name="theme-color" content="#9b1c23" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="brand" href="/">VoiceDesk</a>
+      <nav aria-label="Pages">
+        <a href="/">Call</a>
+        <a href="/how.html" aria-current="page">How it works</a>
+        <a href="/admin.html">Seller admin</a>
+      </nav>
+    </header>
+
+    <main id="main" class="page prose">
+      <h1>Rules set the price. The AI only says it.</h1>
+      <p>
+        A voice agent that bargains has one job it must never get wrong: the price. VoiceDesk keeps that job out of the
+        language model. A fixed negotiation engine decides every number; the model turns the engine's decision into one
+        or two natural sentences; a guard checks each sentence before it is spoken.
+      </p>
+
+      <svg class="diagram" viewBox="0 0 900 330" role="img" aria-labelledby="dgTitle dgDesc">
+        <title id="dgTitle">How one turn of a call flows</title>
+        <desc id="dgDesc">
+          The browser sends microphone audio over a WebSocket. The server cuts it into utterances, Groq Whisper
+          transcribes each one, rules parse the item, quantity and offer, and the negotiation engine decides the price
+          above the floor. Groq's LLM phrases the reply as a stream; the guard checks each sentence; the browser speaks
+          the sentences that pass.
+        </desc>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#1e2b5c" />
+          </marker>
+        </defs>
+        <rect class="zone" x="8" y="20" width="160" height="290" />
+        <text class="zl" x="18" y="40">Your browser</text>
+        <rect class="zone" x="190" y="20" width="700" height="290" />
+        <text class="zl" x="200" y="40">Server</text>
+
+        <rect class="bx" x="24" y="70" width="128" height="56" />
+        <text class="t" x="36" y="95">Microphone</text>
+        <text class="s" x="36" y="114">16 kHz audio frames</text>
+
+        <rect class="bx" x="24" y="220" width="128" height="56" />
+        <text class="t" x="36" y="245">Speaks it</text>
+        <text class="s" x="36" y="264">speechSynthesis</text>
+
+        <rect class="bx" x="210" y="70" width="140" height="56" />
+        <text class="t" x="222" y="95">Utterance cut</text>
+        <text class="s" x="222" y="114">silence detection</text>
+
+        <rect class="bx" x="380" y="70" width="140" height="56" />
+        <text class="t" x="392" y="95">Groq Whisper</text>
+        <text class="s" x="392" y="114">speech to text</text>
+
+        <rect class="bx" x="550" y="70" width="150" height="56" />
+        <text class="t" x="562" y="95">Rules parse</text>
+        <text class="s" x="562" y="114">item, quantity, offer</text>
+
+        <rect class="bx hot" x="730" y="70" width="145" height="56" />
+        <text class="t" x="742" y="95">Negotiation engine</text>
+        <text class="s" x="742" y="114">decides the price</text>
+
+        <rect class="bx" x="730" y="220" width="145" height="56" />
+        <text class="t" x="742" y="245">Groq LLM</text>
+        <text class="s" x="742" y="264">phrases it, streamed</text>
+
+        <rect class="bx hot" x="470" y="220" width="200" height="56" />
+        <text class="t" x="482" y="245">Guard, per sentence</text>
+        <text class="s" x="482" y="264">only the decided price passes</text>
+
+        <path class="ln" d="M152 98 H206" />
+        <path class="ln" d="M350 98 H376" />
+        <path class="ln" d="M520 98 H546" />
+        <path class="ln" d="M700 98 H726" />
+        <path class="ln" d="M802 126 V216" />
+        <path class="ln" d="M730 248 H674" />
+        <path class="ln" d="M470 248 H156" />
+        <text class="s" x="190" y="238">sentence by sentence, over the WebSocket</text>
+        <path class="ln" d="M600 126 C600 200 420 190 420 244" stroke-dasharray="4 4" />
+        <text class="s" x="520" y="176">quotes and fixed lines skip the LLM</text>
+      </svg>
+
+      <h2>The engine decides</h2>
+      <p>
+        Each product has a list rate, bulk rates and a floor the seller sets. The engine opens at the list rate, comes
+        down in fixed steps when the buyer pushes, holds when an offer is far too low, makes one final offer, and closes
+        when an offer meets what it would concede next. It never goes below the floor, and the floor never leaves the
+        server.
+      </p>
+
+      <h2>The model only phrases</h2>
+      <p>
+        The language model is told the one price it may say and given three example replies in the caller's language
+        (Hindi, English or Hinglish). Quotes, greetings and other fixed lines need no model at all, which keeps the
+        demo inside Groq's free daily limits.
+      </p>
+
+      <h2>The guard checks every sentence</h2>
+      <p>
+        Replies stream from the model one sentence at a time. Before a sentence is spoken, the guard rejects any amount
+        other than the decided price, any concession word when the engine did not concede, and any talk of delivery,
+        credit, payment terms or freebies. If a sentence fails, the stream stops and a fixed template states the price
+        instead.
+      </p>
+
+      <h2>Talking over the agent</h2>
+      <p>
+        When you speak while the shop is talking, the browser stops speaking and the server cancels the model's stream
+        mid-reply. Your first words are kept and transcribed.
+      </p>
+
+      <h2>Voice, honestly</h2>
+      <p>
+        The shop's voice is your browser's own text-to-speech, so it sounds different in Chrome, Edge and Safari, and
+        some browsers have no Hindi voice (the shop then answers in Hinglish). That keeps the demo free to run: speech
+        to text and the language model run on Groq's free tier, and speech costs nothing.
+      </p>
+
+      <h2>Latest evaluation</h2>
+      <p id="evalNote">Loading the latest text-mode evaluation…</p>
+      <div id="evalTables"></div>
+    </main>
+
+    <footer class="foot">
+      <p>Powered by Groq (Whisper + LLM) · voice by your browser</p>
+    </footer>
+    <script type="module" src="/src/how.ts"></script>
+  </body>
+</html>

@@ -19,7 +19,7 @@
     "loadtest": "node --import ./test/setup.mjs eval/loadtest.mjs"
   },
   "engines": {
-    "node": ">=20.18.1"
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "chrono-node": "^2.10.1",

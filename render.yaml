@@ -7,7 +7,9 @@ services:
     name: voicedesk
     plan: free
     rootDir: backend
-    buildCommand: npm install
+    # Backend deps, then the page (Vite) into frontend/dist. --include=dev: Vite and TypeScript
+    # are dev dependencies and NODE_ENV=production would skip them.
+    buildCommand: npm install && npm --prefix ../frontend ci --include=dev && npm --prefix ../frontend run build
     startCommand: npm start
     healthCheckPath: /healthz
     # The server also serves ../frontend; redeploy when either folder changes.

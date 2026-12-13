@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +24,7 @@ import { liveBudgetOk } from './services/groq/quota.js';
 import { Client } from './models/Client.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const frontendDir = path.resolve(__dirname, '../../frontend');
+const frontendDir = path.resolve(__dirname, process.env.FRONTEND_DIR || '../../frontend/dist');
 
 /**
  * Origin policy shared by CORS (REST) and the WebSocket upgrade.
@@ -131,6 +132,22 @@ export function createServer({
       videoUrl: config.demo.videoUrl || null,
       // For the page's credit line only; no keys or limits.
       llmModel: config.groq.llmModel.replace(/^.*\//, ''),
+      // The rate list a caller can bargain on: list and bulk prices only, never floor or cost.
+      products: (demo?.config?.products || []).map((p) => ({
+        name: p.name,
+        unit: p.unit,
+        price: p.sellingPrice,
+        mrp: p.mrp || null,
+        tiers: (p.bulkTiers || []).map((t) => ({ minQty: t.minQty, price: t.pricePerUnit })),
+      })),
+    });
+  });
+
+  // The latest text-eval report (backend/eval/results.md) for the "How it works" page.
+  app.get('/eval/results', (_req, res) => {
+    fs.readFile(path.resolve(__dirname, '../eval/results.md'), 'utf8', (err, text) => {
+      if (err) return res.status(404).json({ error: 'no eval results yet' });
+      res.type('text/plain').send(text);
     });
   });
 
@@ -170,6 +187,10 @@ export function createServer({
   });
   app.use('/api/', apiLimiter);
   app.use('/api/clients', clientsRouter);
+  // The page is a Vite build (frontend/dist). Without a build, say how to make one.
+  if (!fs.existsSync(path.join(frontendDir, 'index.html'))) {
+    console.warn(`[voicedesk] no built page at ${frontendDir}: run "npm run build" in frontend/`);
+  }
   app.use(express.static(frontendDir));
 
   app.use((err, req, res, _next) => {

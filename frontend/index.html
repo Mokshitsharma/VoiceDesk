@@ -3,118 +3,146 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VoiceDesk — bargaining voice agent demo</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="tokens.css" />
-    <link rel="stylesheet" href="styles.css" />
+    <title>VoiceDesk: bargain with a wholesaler by voice</title>
+    <meta name="description" content="Call a wholesale shop and bargain in Hindi, English or Hinglish. Fixed rules set every price; the AI only says it." />
+    <meta name="theme-color" content="#9b1c23" />
   </head>
   <body>
-    <div class="stage">
-      <header class="masthead">
-        <a class="mark" href="index.html" aria-label="VoiceDesk">
-          <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
-            <path d="M4 13c0-4.4 3.1-8 7-8s7 3.6 7 8" stroke="#d98e3f" stroke-width="1.6" stroke-linecap="round" />
-            <path d="M2 13c0-5.5 4-10 9-10s9 4.5 9 10" stroke="#4fb8ae" stroke-width="1.6" stroke-linecap="round" opacity="0.6" />
-            <rect x="3" y="13" width="3.4" height="5" rx="1.4" fill="#4fb8ae" />
-            <rect x="15.6" y="13" width="3.4" height="5" rx="1.4" fill="#d98e3f" />
-          </svg>
-          VoiceDesk
-        </a>
-        <a class="masthead-link" href="admin.html">Admin</a>
-      </header>
+    <a class="skip" href="#main">Skip to the call</a>
+    <header class="top">
+      <a class="brand" href="/">VoiceDesk</a>
+      <nav aria-label="Pages">
+        <a href="/" aria-current="page">Call</a>
+        <a href="/how.html">How it works</a>
+        <a href="/admin.html">Seller admin</a>
+      </nav>
+    </header>
 
-      <main class="console">
-        <section class="desk">
-          <h1>Bargain with<br />the wholesaler.</h1>
-          <p class="desk-copy">
-            Call a demo Indore wholesaler and haggle over rice, atta, oil, sugar or dal in Hindi, English or
-            Hinglish. A fixed pricing engine sets every price and never goes below the floor. The AI only says it.
+    <main id="main" class="page">
+      <!-- Before the call: the pitch and the shop's rate list -->
+      <section class="intro" id="intro">
+        <div class="pitch">
+          <h1>Bargain with a wholesaler, out loud.</h1>
+          <p class="lede">
+            Call <span id="shopName">the demo shop</span>, ask for a rate and haggle in Hindi, English or Hinglish. Fixed
+            rules decide every price and never go below the seller's floor. The AI only says it.
           </p>
-          <p class="field-note" id="demoInfo">Checking the demo line…</p>
-          <p class="banner-limit" id="limitBanner" hidden></p>
 
-          <form class="control-stack" onsubmit="return false">
+          <div class="notice" id="notice" role="status" hidden></div>
+
+          <button class="stamp" id="callBtn" type="button" disabled>
+            <span class="stamp-ring" aria-hidden="true"></span>
+            <span class="stamp-text">Call the shop</span>
+          </button>
+          <p class="small" id="demoInfo">Checking the demo line…</p>
+
+          <fieldset class="langs">
+            <legend>You will speak</legend>
+            <label><input type="radio" name="lang" value="auto" checked /> <span>Detect it</span></label>
+            <label><input type="radio" name="lang" value="hinglish" /> <span>Hinglish</span></label>
+            <label><input type="radio" name="lang" value="hi" /> <span lang="hi">हिन्दी</span></label>
+            <label><input type="radio" name="lang" value="en" /> <span>English</span></label>
+          </fieldset>
+
+          <div class="try">
+            <p class="small">Try saying</p>
+            <p class="try-line" id="try1"></p>
+            <p class="try-line" id="try2"></p>
+          </div>
+
+          <details class="more">
+            <summary>Voices and options</summary>
+            <label class="field">
+              Agent voice for Hindi
+              <select id="voiceHi"></select>
+            </label>
+            <label class="field">
+              Agent voice for English and Hinglish
+              <select id="voiceEn"></select>
+            </label>
+            <p class="small" id="voiceNote"></p>
             <label class="field">
               Mode
               <select id="modeSel">
-                <option value="agent">Live agent: bargain by voice</option>
-                <option value="echo">Echo test: hear your own voice come back</option>
+                <option value="agent">Bargain with the agent</option>
+                <option value="echo">Mic test: hear yourself back</option>
               </select>
             </label>
-
-            <div class="voice-pick" id="voicePick">
-              <label class="field">
-                Agent voice: Hindi
-                <select id="voiceHi"></select>
-              </label>
-              <label class="field">
-                Agent voice: English / Hinglish
-                <select id="voiceEn"></select>
-              </label>
-              <p class="field-note" id="voiceNote"></p>
-            </div>
-
-            <details class="own-key">
-              <summary>Use your own business's API key instead</summary>
-              <label class="field">
-                API key
-                <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_..." />
-              </label>
-              <p class="field-note">
-                Leave empty to call the public demo. Keys come from <code>npm run seed:client</code> in <code>backend/</code>.
-              </p>
-            </details>
-
-            <div class="controls">
-              <button id="callBtn" type="button" class="primary" disabled>Call now</button>
-              <button id="hangBtn" type="button" class="danger" disabled>Hang up</button>
-            </div>
-          </form>
-
-          <p class="hint">Try: "Chawal ka rate kya hai, 20 bori chahiye", then offer less. Use headphones.</p>
-        </section>
-
-        <section class="line">
-          <div class="line-head">
-            <span id="status" class="status-pill idle">idle</span>
-            <span id="callMeta" class="call-meta" hidden>
-              <span class="chip mono" id="metaRate"></span>
-              <span class="chip mono" id="metaId"></span>
-            </span>
-            <span id="speaking" class="pill signal" hidden>agent speaking</span>
-            <span id="timer" class="chip mono" hidden></span>
-          </div>
-
-          <div class="deal-card" id="dealCard" hidden>
-            <span class="deal-product" id="dealProduct"></span>
-            <span class="deal-price mono" id="dealPrice"></span>
-            <span class="deal-action" id="dealAction"></span>
-          </div>
-
-          <div class="waveform" id="waveform" aria-hidden="true"></div>
-
-          <p class="partial" id="partial"></p>
-          <p class="log-empty" id="logEmpty">Nothing on the line yet — start a call to see the live transcript here.</p>
-          <div class="log" id="log"></div>
-
-          <details class="behind" id="behind">
-            <summary>Behind the scenes</summary>
-            <table class="metrics mono">
-              <thead><tr><th>turn</th><th>stt_ms</th><th>llm_first_token_ms</th><th>first_sentence_ready_ms</th><th>speech_start_ms</th><th>total_ms</th></tr></thead>
-              <tbody id="metricsBody"></tbody>
-            </table>
-            <p class="field-note">stt: Whisper request. llm first token: Groq stream. first sentence: transcript to first checked sentence. speech start: your browser, sentence received to voice starting. total: end of your speech to the agent's voice starting.</p>
+            <label class="field">
+              Your business's API key (leave empty for the demo shop)
+              <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_…" />
+            </label>
           </details>
-          <p class="credit">Powered by Groq (Whisper + <span id="creditModel">LLM</span>) · voice by your browser</p>
-        </section>
-      </main>
-    </div>
-    <script src="voice.js"></script>
-    <script src="app.js"></script>
+        </div>
+
+        <div class="ratelist" aria-labelledby="rateTitle">
+          <h2 id="rateTitle">Today's rates</h2>
+          <p class="small">Ask for any of these. Buy more and the bulk rate applies.</p>
+          <table class="rates">
+            <thead>
+              <tr><th scope="col">Item and bulk rates</th><th scope="col" class="num">Rate</th></tr>
+            </thead>
+            <tbody id="rateRows">
+              <tr><td colspan="2" class="small">Loading the rate list…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- During the call -->
+      <section class="live" id="live" hidden aria-label="Call in progress">
+        <div class="live-bar">
+          <div class="orb" id="orb" aria-hidden="true"><span></span></div>
+          <p class="live-state" id="liveState" role="status">Connecting…</p>
+          <span class="timer" id="timer" hidden></span>
+          <button type="button" class="quiet" id="behindBtn" aria-expanded="false" aria-controls="behind">Behind the scenes</button>
+          <button type="button" class="hang" id="hangBtn">Hang up</button>
+        </div>
+
+        <div class="live-body">
+          <div class="talk">
+            <div class="captions" aria-live="polite">
+              <p class="cap cap-you" id="capYou"></p>
+              <p class="cap cap-shop" id="capShop"></p>
+            </div>
+
+            <div class="ledger" id="ledger" aria-label="The haggle so far">
+              <div class="ledger-head"><span>You offered</span><span>Shop's rate</span></div>
+              <div id="ledgerRows"><p class="ledger-empty">Ask for a rate. Every offer is written here.</p></div>
+            </div>
+
+            <ol class="transcript" id="transcript" aria-label="Transcript"></ol>
+          </div>
+
+          <aside class="behind" id="behind" hidden aria-label="Behind the scenes">
+            <h2>Behind the scenes</h2>
+            <p class="small">One entry per thing you said, newest first. Floor prices are seller-side data a real caller never sees.</p>
+            <div class="bar-key small" aria-hidden="true">
+              <span class="k k-stt"></span>speech to text <span class="k k-llm"></span>first sentence ready <span class="k k-say"></span>browser starts speaking
+            </div>
+            <ol class="turns" id="turns"></ol>
+          </aside>
+        </div>
+      </section>
+
+      <!-- After the call -->
+      <section class="after" id="after" hidden aria-labelledby="slipTitle">
+        <div class="slip" id="slip">
+          <h2 id="slipTitle">Parchi</h2>
+          <dl id="slipBody"></dl>
+        </div>
+        <div class="after-actions">
+          <button type="button" class="stamp small-stamp" id="againBtn"><span class="stamp-text">Call again</span></button>
+          <button type="button" class="quiet" id="saveSlip">Save the parchi as an image</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>Powered by Groq (Whisper + <span id="creditModel">LLM</span>) · voice by your browser</p>
+      <p class="small">Calls are recorded as text for the seller. The agent says it is an AI at the start of every call.</p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

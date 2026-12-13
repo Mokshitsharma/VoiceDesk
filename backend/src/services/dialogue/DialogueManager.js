@@ -98,8 +98,8 @@ export class DialogueManager {
       emit(prep.done.text);
       return prep.done;
     }
-    const { decision, lang, text, welcome } = prep;
-    const base = { intent: decision.action, decision, language: lang };
+    const { decision, lang, text, welcome, parsed } = prep;
+    const base = { intent: decision.action, decision, language: lang, parsed };
     if (welcome) emit(welcome);
 
     if (!this.llm || !phrasesWithLlm(decision.action, this.phraseActions)) {
@@ -129,7 +129,7 @@ export class DialogueManager {
     }
     emit(out.text);
     if (welcome) out = { ...out, text: `${welcome} ${out.text}` };
-    return { ...base, text: out.text, guarded: !!out.blocked, guardReason: out.reason || null, phrased: reply != null };
+    return { ...base, text: out.text, guarded: !!out.blocked, guardReason: out.reason || null, phrased: reply != null, llmText: reply };
   }
 
   /**
@@ -173,7 +173,7 @@ export class DialogueManager {
         parsed = { ...parsed, sku: parsed.sku ?? x.sku, qty: parsed.qty ?? x.qty, offer: parsed.offer ?? x.offer, intent: parsed.intent ?? x.intent };
       }
     }
-    return { decision: this.engine.decide(parsed), lang, text, welcome };
+    return { decision: this.engine.decide(parsed), lang, text, welcome, parsed: { sku: parsed.sku, qty: parsed.qty, offer: parsed.offer, intent: parsed.intent } };
   }
 
   /**
@@ -183,6 +183,7 @@ export class DialogueManager {
    */
   async #streamPhrase(messages, decision, lang, { onSentence, signal }) {
     const said = [];
+    let raw = '';
     let saysPrice = decision.price == null;
     let reason = null;
     let firstTokenMs = null;
@@ -212,6 +213,7 @@ export class DialogueManager {
         onUsage: (u) => this.usage.push({ ...u, kind: 'phrase' }),
       })) {
         if (firstTokenMs == null) firstTokenMs = Math.round(performance.now() - t0);
+        raw += delta;
         for (const s of splitter.push(delta)) {
           if (!speak(s)) {
             ac.abort();
@@ -240,7 +242,7 @@ export class DialogueManager {
       this.llmMs.push(performance.now() - t0);
     }
     if (signal?.aborted) {
-      return { text: said.join(' '), interrupted: true, guarded: !!reason, guardReason: reason, phrased: true, llmFirstTokenMs: firstTokenMs };
+      return { text: said.join(' '), interrupted: true, guarded: !!reason, guardReason: reason, phrased: true, llmFirstTokenMs: firstTokenMs, llmText: raw };
     }
     if (!reason && !saysPrice && !failed) reason = 'missing: decided price not said';
     if (reason) {
@@ -254,7 +256,7 @@ export class DialogueManager {
         onSentence(s);
       }
     }
-    return { text: said.join(' '), guarded: !!reason, guardReason: reason, phrased: !failed, llmFirstTokenMs: firstTokenMs };
+    return { text: said.join(' '), guarded: !!reason, guardReason: reason, phrased: !failed, llmFirstTokenMs: firstTokenMs, llmText: raw || null };
   }
 
   /** Looks the caller up once by phone or name. Returns a welcome line, or null. */

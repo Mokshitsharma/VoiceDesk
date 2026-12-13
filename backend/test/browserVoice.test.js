@@ -179,3 +179,30 @@ test('browser voice: caller keeps talking while the agent speaks -> barge-in cou
   assert.ok(call.stt.frames > 0, 'the barge-in frames went to STT');
   call.ws.close();
 });
+
+test('turn_metrics carry the seller-side detail for "Behind the scenes"', async () => {
+  const call = browserCall();
+  await waitFor(() => call.ws.events('agent_text').length);
+  await call.say('chawal ka rate kya hai 20 bori');
+  await call.say('1250 mein de do bhaiya');
+  await waitFor(() => call.ws.events('turn_metrics').length >= 2);
+  const d = call.ws.events('turn_metrics').at(-1).detail;
+  assert.equal(d.parsed.offer, 1250);
+  assert.equal(d.decision.action, 'counter');
+  assert.ok(d.decision.floor > 0 && d.decision.price >= d.decision.floor);
+  assert.match(d.reason, /buyer offered ₹1250; concede one step/);
+  assert.match(d.llmText, /₹1280/);
+  assert.equal(call.ws.events('negotiation').at(-1).offer, 1250);
+  call.ws.close();
+});
+
+test('language pick from the page sets the reply language and the STT hint', async () => {
+  const call = browserCall();
+  call.stt.setLanguage = (l) => (call.stt.lang = l);
+  call.send({ type: 'language', value: 'en' });
+  assert.equal(call.handler.dialogue.language, 'en');
+  assert.equal(call.stt.lang, 'en');
+  call.send({ type: 'language', value: 'auto' });
+  assert.equal(call.stt.lang, null);
+  call.ws.close();
+});

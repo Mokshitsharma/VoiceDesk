@@ -270,7 +270,7 @@ backend/
     models/       Client (products, negotiation, isPublicDemo, apiKey), CallSession, Deal, Customer
     demo/         seed data: 20-product Indore wholesaler
     api/          REST routes scoped to req.client
-frontend/      call page (index.html, app.js, AudioWorklet) and admin panel (admin.*)
+frontend/      Vite + TypeScript page (index.html call page, how.html, src/), built to dist/; public/ has the admin panel and AudioWorklet
 render.yaml    Render free blueprint
 bargain/       an earlier Python (FastAPI) prototype of the same idea; not used by this service or the Render deploy
 ```
