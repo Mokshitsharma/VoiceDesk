@@ -6,6 +6,7 @@ import {
   finalOfferPrice,
   nextTier,
 } from './pricing.js';
+import { unitLabelsFor } from './units.js';
 
 /**
  * Deterministic price negotiation for one call. The engine alone decides every price;
@@ -190,6 +191,7 @@ export class NegotiationEngine {
       sku: p.sku,
       name: p.name,
       unit: p.unit,
+      unitLabels: unitLabelsFor(p),
       qty: s.qty,
       qtyGiven: s.qtyGiven,
       price,

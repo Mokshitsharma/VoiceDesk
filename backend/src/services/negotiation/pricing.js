@@ -117,6 +117,14 @@ export function validateProducts(products) {
     if (p.aliases != null && (!Array.isArray(p.aliases) || p.aliases.some((a) => typeof a !== 'string' || a.length > 60) || p.aliases.length > 30)) {
       return `${at}: aliases must be a list of short strings`;
     }
+    if (p.unitLabels != null) {
+      if (typeof p.unitLabels !== 'object' || Array.isArray(p.unitLabels)) return `${at}: unitLabels must be { hi, en, hinglish }`;
+      for (const [k, v] of Object.entries(p.unitLabels)) {
+        if (!['hi', 'en', 'hinglish'].includes(k) || (v != null && (typeof v !== 'string' || v.length > 30 || /\d/.test(v)))) {
+          return `${at}: unitLabels must be { hi, en, hinglish } short words without digits`;
+        }
+      }
+    }
     for (const k of ['costPrice', 'floorPrice', 'sellingPrice']) {
       if (!(Number.isFinite(p[k]) && p[k] > 0)) return `${at}: ${k} must be a positive number`;
     }

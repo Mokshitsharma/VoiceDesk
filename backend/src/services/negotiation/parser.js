@@ -1,4 +1,5 @@
 import { parseNumbers } from './numbers.js';
+import { unitWordsFor } from './units.js';
 
 /**
  * Rule-based reading of one buyer turn: which product, how many, what price the buyer
@@ -27,19 +28,26 @@ export function extractPhone(text) {
 
 const NAME_PATTERNS = [
   /\b(?:mera naam|my name is|naam hai|naam)\s+([a-z\p{sc=Deva}]{2,20})(?:\s+([a-z\p{sc=Deva}]{2,20}))?/iu,
-  /\b(?:this is|i am|i'm|it's)\s+([a-z]{2,20})(?:\s+(?:here|speaking|from))?/iu,
+  // "I am X" only opening a sentence, and never "I am leaving / going / not / fine ...".
+  /(?:^|[.!?,]\s*|\b(?:hello|hi|namaste)\s+)(?:this is|i am|i'm|it's)\s+([a-z]{2,20})(?:\s+(?:here|speaking|from))?/iu,
   /\b(?:main|mai|mein|hum)\s+([a-z\p{sc=Deva}]{2,20})\s+(?:bol raha|bol rahi|bol rahe|baat kar)/iu,
   /\b([a-z\p{sc=Deva}]{2,20})\s+(?:bol raha|bol rahi|bol rahe|here|speaking)\b/iu,
   /मेरा नाम\s+(\p{sc=Deva}{2,20})/u,
 ];
-const NOT_NAMES = new Set(['hai', 'hoon', 'hu', 'bhai', 'ji', 'sir', 'main', 'mai', 'mein', 'hum', 'ek', 'kya', 'yeh', 'woh']);
+const NOT_NAMES = new Set([
+  'hai', 'hoon', 'hu', 'bhai', 'ji', 'sir', 'main', 'mai', 'mein', 'hum', 'ek', 'kya', 'yeh', 'woh',
+  // English words that follow "I am / it's" but are not names
+  'not', 'so', 'very', 'just', 'also', 'fine', 'ok', 'okay', 'good', 'sure', 'ready', 'here', 'sorry', 'done', 'interested',
+  'the', 'a', 'an', 'too', 'only', 'from', 'calling', 'asking', 'looking', 'leaving', 'going', 'buying', 'telling', 'saying',
+  'expensive', 'costly', 'cheap', 'fair', 'final', 'last', 'enough', 'busy', 'serious', 'happy', 'unhappy',
+]);
 
 /** A name the caller gave ("mera naam Ramesh hai", "Ramesh bol raha hoon", "this is Priya"). */
 export function extractName(text) {
   const s = String(text ?? '');
   for (const re of NAME_PATTERNS) {
     const m = s.match(re);
-    if (m && !NOT_NAMES.has(m[1].toLowerCase())) {
+    if (m && !NOT_NAMES.has(m[1].toLowerCase()) && !/ing$/i.test(m[1])) {
       const first = m[1];
       const second = m[2] && !NOT_NAMES.has(m[2].toLowerCase()) && !/^(hai|h|he)$/i.test(m[2]) ? m[2] : '';
       return [first, second].filter(Boolean).map(cap).join(' ');
@@ -84,7 +92,7 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const match = matchProduct(clean, products);
   const sku = match?.sku ?? null;
   const product = (products || []).find((p) => p.sku === (sku || ctx.activeSku));
-  const unitWords = product?.unit ? [product.unit, `${product.unit}s`] : [];
+  const unitWords = product?.unit ? unitWordsFor(product) : [];
   const nums = parseNumbers(clean, { unitWords });
 
   let qty = null;

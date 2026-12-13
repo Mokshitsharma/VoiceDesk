@@ -136,7 +136,7 @@ export class DialogueManager {
       logger.warn({ reason: out.reason, action: decision.action }, 'price guard replaced LLM reply');
     }
     if (welcome) out = { ...out, text: `${welcome} ${out.text}` };
-    return { text: out.text, intent: decision.action, decision, language: lang, guarded: !!out.blocked };
+    return { text: out.text, intent: decision.action, decision, language: lang, guarded: !!out.blocked, guardReason: out.reason || null, phrased: reply != null };
   }
 
   /** Looks the caller up once by phone or name. Returns a welcome line, or null. */

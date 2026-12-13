@@ -163,7 +163,7 @@ test('floor guard: off-floor, undecided or missing prices are replaced; good phr
   assert.match(checkReply('Chalo ₹1150 mein le jao.', d).reason, /below floor/);
   assert.match(checkReply('Theek hai ₹1200 kar dete hain.', d).reason, /differs from decided/);
   assert.match(checkReply('barah sau rupaye final.', d).reason, /differs|below/);
-  assert.match(checkReply('Pichhli baar 1180 diya tha, ab ₹1230.', d).reason, /unexpected number|differs/);
+  assert.match(checkReply('Pichhli baar 1180 diya tha, ab ₹1230.', d).reason, /number: unexpected|differs/);
   assert.match(checkReply('Bahut accha rate hai bhai.', d).reason, /missing/);
   assert.equal(checkReply('', d).reason, 'empty');
   const clarify = { action: 'clarify', price: null, allowedPrices: [], allowedNumbers: [] };

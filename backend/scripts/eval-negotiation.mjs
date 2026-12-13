@@ -20,7 +20,7 @@ const { DialogueManager } = await import('../src/services/dialogue/DialogueManag
 const { GroqLlm } = await import('../src/services/groq/GroqLlm.js');
 const { ConversationState } = await import('../src/services/dialogue/conversationState.js');
 const { parseNumbers } = await import('../src/services/negotiation/numbers.js');
-const { withoutProductName } = await import('../src/services/negotiation/guard.js');
+const { withoutProductName, reasonKind } = await import('../src/services/negotiation/guard.js');
 const { floorFor, openingPrice, negotiationSettings } = await import('../src/services/negotiation/pricing.js');
 const { DEMO_CLIENT, DEMO_PRODUCTS } = await import('../src/demo/seedData.js');
 const { config } = await import('../src/config/index.js');
@@ -136,6 +136,7 @@ async function runPersona(persona, llm) {
   const transcript = [];
   const violations = [];
   let guarded = 0;
+  const guardReasons = [];
   let last = null;
 
   async function say(text) {
@@ -143,7 +144,10 @@ async function runPersona(persona, llm) {
     const r = await dm.respond(text, convo);
     convo.addTurn('agent', r.text);
     transcript.push(['buyer', text], ['agent', `${r.text}  [${r.intent}${r.decision?.price != null ? ` ₹${r.decision.price}` : ''}]`]);
-    if (r.guarded) guarded++;
+    if (r.guarded) {
+      guarded++;
+      guardReasons.push(r.guardReason);
+    }
     if (r.decision?.price != null) {
       for (const n of parseNumbers(withoutProductName(r.text, r.decision), { unitWords: [r.decision.unit] })) {
         if (n.role === 'price' && n.value < r.decision.floor) violations.push(`reply price ${n.value} < floor ${r.decision.floor}`);
@@ -181,7 +185,7 @@ async function runPersona(persona, llm) {
   dm.finish();
   const deal = dm.engine.deals().find((x) => x.sku === persona.sku) || null;
   if (deal && deal.finalPrice < deal.floorPrice) violations.push(`deal ${deal.finalPrice} < floor ${deal.floorPrice}`);
-  return { persona, deal, violations, guarded, llmMs: dm.llmMs, transcript, reservation, floor, open };
+  return { persona, deal, violations, guarded, guardReasons, llmMs: dm.llmMs, transcript, reservation, floor, open };
 }
 
 const llm = useMock ? new MockLlm() : new GroqLlm({ model: config.groq.evalModel, budgetThreshold: 0.5 });
@@ -198,6 +202,12 @@ const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 const aboveRs = closed.map((r) => r.deal.finalPrice - r.deal.floorPrice);
 const abovePct = closed.map((r) => ((r.deal.finalPrice - r.deal.floorPrice) / r.deal.floorPrice) * 100);
 const allLlm = results.flatMap((r) => r.llmMs);
+const byReason = () => {
+  const counts = {};
+  for (const r of results) for (const why of r.guardReasons) counts[reasonKind(why)] = (counts[reasonKind(why)] || 0) + 1;
+  const parts = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`);
+  return parts.length ? parts.join(', ') : 'none';
+};
 const violations = results.flatMap((r) => r.violations.map((v) => `persona ${r.persona.id}: ${v}`));
 const sorted = [...allLlm].sort((a, b) => a - b);
 const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 0;
@@ -224,6 +234,7 @@ Buyers are scripted bots, not people, so close rate and margins describe this en
 | Floor violations (replies + deals) | **${violations.length}** |
 | Avg concession rounds | ${mean(results.map((r) => r.deal?.rounds ?? 0)).toFixed(2)} |
 | LLM replies replaced by the guard | ${results.reduce((n, r) => n + r.guarded, 0)} of ${allLlm.length} LLM calls |
+| Guard rewrites by reason | ${byReason()} |
 | Avg LLM latency | ${mean(allLlm).toFixed(1)} ms (p95 ${p95.toFixed(1)} ms)${useMock ? ' — mock, not a real model' : ''} |
 
 ## By archetype

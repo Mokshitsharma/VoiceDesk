@@ -18,6 +18,8 @@ const ProductSchema = new Schema(
     name: { type: String, required: true },
     aliases: { type: [String], default: [] }, // spoken names: "chawal", "चावल", "basmati"
     unit: { type: String, required: true }, // "bori (25 kg)", "kg", "peti"
+    // How the unit is said per reply language; defaults come from negotiation/units.js.
+    unitLabels: { hi: String, en: String, hinglish: String },
     mrp: { type: Number, default: 0 },
     sellingPrice: { type: Number, required: true },
     costPrice: { type: Number, required: true },

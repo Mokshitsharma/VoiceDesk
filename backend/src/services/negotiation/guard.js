@@ -1,4 +1,6 @@
 import { parseNumbers } from './numbers.js';
+import { findCommitment } from './commitments.js';
+import { unitIn, unitWordsFor } from './units.js';
 
 /**
  * Floor guard on the LLM's phrasing. The engine decided one price; the LLM only wrote the
@@ -8,8 +10,16 @@ import { parseNumbers } from './numbers.js';
  *     prices (per-unit price, the lot total, a bulk-tier hint) and never below the floor;
  *   - any other number must be a decided price or an allowed quantity (qty, tier minQty,
  *     numbers in the product's own name/unit, e.g. "5 kg atta").
+ * Then the commitment guard (commitments.js): no new offers, no concession words unless the
+ * engine countered or made its final offer, and no delivery / credit / payment / freebie talk.
  * Anything else, or an empty reply, is replaced by the safe template for the decision.
+ *
+ * Every rejection reason starts with its kind ("price:", "number:", "missing:", "empty",
+ * "offer:", "concession:", "topic:") so the eval can count rewrites per kind.
  */
+
+/** Kind of a guard rejection reason, for per-reason counts. */
+export const reasonKind = (reason) => String(reason || '').split(':')[0] || 'other';
 
 export const fmtPrice = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, ''));
 const same = (a, b) => Math.abs(a - b) < 0.011;
@@ -33,7 +43,8 @@ export function withoutProductName(text, decision) {
 export function checkReply(reply, decision) {
   const text = String(reply ?? '').trim();
   if (!text) return { ok: false, reason: 'empty', amounts: [] };
-  const nums = parseNumbers(withoutProductName(text, decision), { unitWords: decision.unit ? [decision.unit] : [] });
+  const bare = withoutProductName(text, decision);
+  const nums = parseNumbers(bare, { unitWords: decision.unit ? unitWordsFor(decision) : [] });
   const amounts = nums.map((n) => n.value);
   const prices = decision.allowedPrices || [];
   const nameNumbers = parseNumbers(`${decision.name || ''} ${decision.unit || ''}`).map((n) => n.value);
@@ -42,50 +53,54 @@ export function checkReply(reply, decision) {
 
   for (const n of nums) {
     if (n.role === 'price') {
-      if (decision.price == null) return { ok: false, reason: `price ${n.value} with no decided price`, amounts };
-      if (n.value < floor) return { ok: false, reason: `price ${n.value} below floor ${floor}`, amounts };
-      if (!prices.some((p) => same(p, n.value))) return { ok: false, reason: `price ${n.value} differs from decided ${decision.price}`, amounts };
+      if (decision.price == null) return { ok: false, reason: `price: ${n.value} with no decided price`, amounts };
+      if (n.value < floor) return { ok: false, reason: `price: ${n.value} below floor ${floor}`, amounts };
+      if (!prices.some((p) => same(p, n.value))) return { ok: false, reason: `price: ${n.value} differs from decided ${decision.price}`, amounts };
     } else if (!prices.some((p) => same(p, n.value)) && !plain.some((q) => same(q, n.value))) {
-      return { ok: false, reason: `unexpected number ${n.value}`, amounts };
+      return { ok: false, reason: `number: unexpected ${n.value}`, amounts };
     }
   }
   // The decided price must be said when there is one (except a plain clarify).
   if (decision.price != null && !amounts.some((a) => prices.some((p) => same(p, a)))) {
-    return { ok: false, reason: 'decided price missing', amounts };
+    return { ok: false, reason: 'missing: decided price not said', amounts };
   }
+  const c = findCommitment(bare, decision.action);
+  if (c) return { ok: false, reason: `${c.kind}: "${c.term}"`, amounts };
   return { ok: true, amounts };
 }
 
+const U = (d, l) => unitIn(d, l);
+
 const T = {
   hinglish: {
-    quote: (d) => `${d.name} ka rate ₹${fmtPrice(d.price)} per ${d.unit} hai.${d.qtyGiven ? '' : ' Kitna chahiye?'}`,
-    counter: (d) => `Chaliye, aapke liye ₹${fmtPrice(d.price)} per ${d.unit} kar deta hoon.`,
-    hold: (d) => `Bhai, ₹${fmtPrice(d.price)} per ${d.unit} hi sahi rate hai, isse kam mein nuksaan hai.`,
-    accept: (d) => `Pakka, ${d.name} ₹${fmtPrice(d.price)} per ${d.unit} mein done. Dhanyavaad!`,
-    final_offer: (d) => `Aakhri baat, ₹${fmtPrice(d.price)} per ${d.unit}. Isse neeche nahi ho payega.`,
-    walk_away_ok: (d) => `Koi baat nahi, ₹${fmtPrice(d.price)} per ${d.unit} se kam nahi ho payega. Jab mann ho, call kar lena.`,
+    quote: (d) => `${d.name} ka rate ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} hai.${d.qtyGiven ? '' : ' Kitna chahiye?'}`,
+    counter: (d) => `Chaliye, aapke liye ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} kar deta hoon.`,
+    hold: (d) => `Bhai, ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} hi sahi rate hai, isse kam mein nuksaan hai.`,
+    accept: (d) => `Pakka, ${d.name} ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} mein done. Dhanyavaad!`,
+    final_offer: (d) => `Aakhri baat, ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')}. Isse neeche nahi ho payega.`,
+    walk_away_ok: (d) => `Koi baat nahi, ₹${fmtPrice(d.price)} per ${U(d, 'hinglish')} se kam nahi ho payega. Jab mann ho, call kar lena.`,
     clarify: () => 'Kaunsa maal chahiye aur kitna?',
-    tier: (d) => ` Agar ${d.tierHint.minQty} ${d.unit} lo, toh ₹${fmtPrice(d.tierHint.price)} laga dunga.`,
+    tier: (d) => ` Agar ${d.tierHint.minQty} ${U(d, 'hinglish')} lo, toh ₹${fmtPrice(d.tierHint.price)} laga dunga.`,
   },
   en: {
-    quote: (d) => `${d.name} is ₹${fmtPrice(d.price)} per ${d.unit}.${d.qtyGiven ? '' : ' How much do you need?'}`,
-    counter: (d) => `Alright, for you I can do ₹${fmtPrice(d.price)} per ${d.unit}.`,
-    hold: (d) => `Sorry, ₹${fmtPrice(d.price)} per ${d.unit} is already a fair rate; lower would be a loss for me.`,
-    accept: (d) => `Done, ${d.name} at ₹${fmtPrice(d.price)} per ${d.unit}. Thank you!`,
-    final_offer: (d) => `My last price is ₹${fmtPrice(d.price)} per ${d.unit}. I can't go lower than that.`,
-    walk_away_ok: (d) => `No problem, I can't go below ₹${fmtPrice(d.price)} per ${d.unit}. Call me whenever you're ready.`,
+    quote: (d) => `${d.name} is ₹${fmtPrice(d.price)} per ${U(d, 'en')}.${d.qtyGiven ? '' : ' How much do you need?'}`,
+    counter: (d) => `Alright, for you I can do ₹${fmtPrice(d.price)} per ${U(d, 'en')}.`,
+    hold: (d) => `Sorry, ₹${fmtPrice(d.price)} per ${U(d, 'en')} is already a fair rate; lower would be a loss for me.`,
+    accept: (d) => `Done, ${d.name} at ₹${fmtPrice(d.price)} per ${U(d, 'en')}. Thank you!`,
+    final_offer: (d) => `My last price is ₹${fmtPrice(d.price)} per ${U(d, 'en')}. I can't go lower than that.`,
+    walk_away_ok: (d) => `No problem, I can't go below ₹${fmtPrice(d.price)} per ${U(d, 'en')}. Call me whenever you're ready.`,
     clarify: () => 'Which item do you need, and how much?',
-    tier: (d) => ` If you take ${d.tierHint.minQty} ${d.unit}, I can do ₹${fmtPrice(d.tierHint.price)}.`,
+    tier: (d) => ` If you take ${d.tierHint.minQty} ${U(d, 'en')}, I can do ₹${fmtPrice(d.tierHint.price)}.`,
   },
   hi: {
-    quote: (d) => `${d.name} का रेट ₹${fmtPrice(d.price)} प्रति ${d.unit} है।${d.qtyGiven ? '' : ' कितना चाहिए?'}`,
-    counter: (d) => `चलिए, आपके लिए ₹${fmtPrice(d.price)} प्रति ${d.unit} कर देता हूँ।`,
-    hold: (d) => `भाई, ₹${fmtPrice(d.price)} प्रति ${d.unit} ही सही रेट है, इससे कम में नुकसान है।`,
-    accept: (d) => `पक्का, ${d.name} ₹${fmtPrice(d.price)} प्रति ${d.unit} में तय। धन्यवाद!`,
-    final_offer: (d) => `आख़िरी बात, ₹${fmtPrice(d.price)} प्रति ${d.unit}। इससे नीचे नहीं हो पाएगा।`,
-    walk_away_ok: (d) => `कोई बात नहीं, ₹${fmtPrice(d.price)} प्रति ${d.unit} से कम नहीं हो पाएगा। जब मन हो, कॉल कर लेना।`,
+    quote: (d) => `${d.name} का रेट ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} है।${d.qtyGiven ? '' : ' कितना चाहिए?'}`,
+    counter: (d) => `चलिए, आपके लिए ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} कर देता हूँ।`,
+    hold: (d) => `भाई, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} ही सही रेट है, इससे कम में नुकसान है।`,
+    accept: (d) => `पक्का, ${d.name} ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} में तय। धन्यवाद!`,
+    final_offer: (d) => `आख़िरी बात, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')}। इससे नीचे नहीं हो पाएगा।`,
+    walk_away_ok: (d) => `कोई बात नहीं, ₹${fmtPrice(d.price)} प्रति ${U(d, 'hi')} से कम नहीं हो पाएगा। जब मन हो, कॉल कर लेना।`,
     clarify: () => 'कौन सा माल चाहिए और कितना?',
-    tier: (d) => ` अगर ${d.tierHint.minQty} ${d.unit} लो, तो ₹${fmtPrice(d.tierHint.price)} लगा दूँगा।`,
+    tier: (d) => ` अगर ${d.tierHint.minQty} ${U(d, 'hi')} लो, तो ₹${fmtPrice(d.tierHint.price)} लगा दूँगा।`,
   },
 };
 
