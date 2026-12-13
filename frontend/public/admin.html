@@ -61,6 +61,7 @@
             <button class="tab active" data-tab="products">Products</button>
             <button class="tab" data-tab="config">Negotiation &amp; voice</button>
             <button class="tab" data-tab="orders">Orders</button>
+            <button class="tab" data-tab="leads" id="leadsTab" hidden>Demo visitors</button>
             <button class="tab" data-tab="deals">Deals</button>
             <button class="tab" data-tab="customers">Customers</button>
             <button class="tab" data-tab="calls">Calls</button>
@@ -184,6 +185,22 @@
                 </table>
               </div>
               <p id="ordersEmpty" class="dim" hidden>No orders yet. A caller books one by agreeing a price, giving a name and number, and saying yes to the read-back.</p>
+            </div>
+          </section>
+
+          <section id="tab-leads" class="tab-panel">
+            <div class="panel">
+              <h2>Demo visitors</h2>
+              <p class="dim">People who filled in the profile before trying the public demo. Name, mobile and email are what they typed; nothing verifies them.</p>
+              <div class="table-scroll">
+                <table class="table">
+                  <thead>
+                    <tr><th>Joined</th><th>Name</th><th>Mobile</th><th>Email</th><th>Does</th><th>Company</th><th>Calls (today)</th><th>Shops tried</th><th>Last call</th></tr>
+                  </thead>
+                  <tbody id="leadsBody"></tbody>
+                </table>
+              </div>
+              <p id="leadsEmpty" class="dim" hidden>No visitors yet.</p>
             </div>
           </section>
 

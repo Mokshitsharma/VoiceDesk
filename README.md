@@ -1,6 +1,7 @@
 # VoiceDesk: a voice agent that bargains like a wholesaler
 
-Call a wholesale shop from your browser and haggle over the price, in Hindi, English or Hinglish.
+Call a shop from your browser and haggle over the price, in Hindi, English or Hinglish: a kirana
+wholesaler, a supermarket or an electronics store. Then play the seller and change a price mid-call.
 Fixed rules decide every rupee; an LLM only says it; a guard checks every sentence before it is spoken.
 
 Live demo: **[DEMO LINK — add after deploying]** · Demo video: **[VIDEO LINK — add after recording]**
@@ -130,6 +131,28 @@ classifies each caller turn and the reply mirrors it; the caller can also pick a
 which becomes Whisper's language hint. Units are said per language ("₹1300 प्रति बोरी", "per bori").
 The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised Hindi 1–99 plus sau /
 hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a Devanagari subset.
+
+### The demo: profile, three shops, live prices
+
+- **Profile first.** A visitor gives name, mobile number, email and what they do (recruiter, CEO or
+  founder, business owner, other), plus an optional company. One account per mobile number: filling
+  it in again updates the same account. The page keeps a random token; the server stores only its
+  hash. The seller sees visitors in the admin **Demo visitors** tab (public demo business only).
+- **A daily limit per account, not per profile.** Each mobile number gets
+  `DEMO_CALLS_PER_ACCOUNT_PER_DAY` (3) calls per day (India time); then the page says to try again
+  tomorrow. A call is counted only once it is let through, so a busy line costs nothing.
+- **Three shop types** (`backend/src/demo/shops.js`, fictional Indore shops): Malwa Wholesale
+  Traders (kirana wholesale, 20 items), Narmada Supermart (12 packs and packets), Rajwada Electronics
+  (12 appliances and gadgets). Each has its own items, units, greeting and bargaining style.
+- **Retail and bulk prices.** Below a product's first bulk quantity the retail rate applies; with
+  `retailBargain: false` it is fixed (the agent says there is no bargaining at that quantity and
+  offers the bulk rate). Bulk rates are lower and always open to bargaining down to the lowest price.
+- **Change prices live.** "Change prices" opens the shop's rate list for editing: rate, lowest price,
+  bulk rates and the fixed-retail switch. Edits stay in the visitor's browser, go to the server with
+  each call and again mid-call (`{type:"prices"}`); the next reply uses them, an item still being
+  bargained starts again from the new rate, and Behind the scenes notes the change. The server
+  checks every edit with the same rules as the admin panel (lowest price at least cost, bulk rates
+  between lowest and rate), so no edit can make the agent sell below cost.
 
 ### Orders, customers and deals
 
@@ -299,6 +322,8 @@ page says "Waking up the server…".
 | `DEMO_CALLS_PER_IP_PER_HOUR` | 2 | demo calls per caller IP per hour |
 | `DAILY_VOICE_MINUTES_CAP` | 15 | demo voice minutes per UTC day |
 | `DEMO_VIDEO_URL` | – | link shown when the daily limit is reached |
+| `DEMO_REQUIRE_PROFILE` | true | visitors fill in the profile before a demo call |
+| `DEMO_CALLS_PER_ACCOUNT_PER_DAY` | 3 | demo calls per mobile number per India day |
 | `VAD_SILENCE_MS` | 700 | silence that ends an utterance |
 | `VAD_BROWSER_BARGE_IN_MS` / `_ENERGY_FACTOR` | 300 / 2.5 | loud speech within 1 s that interrupts the agent |
 | `TRUST_PROXY` | 1 | proxy hops in front; 0 with no proxy |
@@ -323,14 +348,14 @@ Whisper's `language`), `agent_sentence` (`id`, `index`, `text`, `language`), `ag
 
 **REST** (all need `x-api-key`): `GET /api/clients/me`, `PATCH /api/clients/me/config`, `GET /me/calls`
 (with per-turn timings), `GET /me/deals`, `GET /me/customers`, `PATCH /me/customers/:id`,
-`GET /me/orders`, `PATCH /me/orders/:id` (`status`: `confirmed` | `done` | `cancelled`), `GET /me/analytics`, `GET /me/limits` (Groq limits and today's usage). Public: `GET /demo-config` (rate
-list without floor or cost prices), `/eval/results`, `/healthz`, `/readyz`, `/metrics`.
+`GET /me/orders`, `PATCH /me/orders/:id` (`status`: `confirmed` | `done` | `cancelled`), `GET /me/analytics`, `GET /me/limits`, `GET /me/leads` (public demo business only) (Groq limits and today's usage). Public: `POST /demo/lead` (the visitor's
+profile; returns the call token), `GET /demo-config` (the three shops with their editable prices), `/eval/results`, `/healthz`, `/readyz`, `/metrics`.
 
 ## Tests
 
 ```bash
 cd backend
-npm test             # 97 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
+npm test             # 104 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
 cd ../frontend && npm run build   # type check + build

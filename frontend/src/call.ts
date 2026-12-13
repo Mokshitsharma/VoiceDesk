@@ -12,6 +12,8 @@ const WAKE_HINT_MS = 3000;
 export type ServerEvent = { type: string; [k: string]: any };
 export interface CallOptions {
   apiKey: string;
+  /** Demo calls: the visitor's profile token, the shop picked and their price edits. */
+  demo?: { lead: string | null; shop: string; products: unknown[] };
   mode: 'agent' | 'echo';
   language: 'auto' | 'hi' | 'en' | 'hinglish';
   onEvent: (e: ServerEvent) => void;
@@ -64,7 +66,7 @@ export class Call {
     ws.onopen = () => {
       clearTimeout(wake);
       const key = this.o.apiKey.trim();
-      ws.send(JSON.stringify(key ? { type: 'auth', apiKey: key } : { type: 'auth', demo: true }));
+      ws.send(JSON.stringify(key ? { type: 'auth', apiKey: key } : { type: 'auth', demo: true, ...(this.o.demo || {}) }));
       ws.send(JSON.stringify({ type: 'voice', value: 'browser', hindiVoice: voice.supported && voice.hasHindiVoice() }));
       ws.send(JSON.stringify({ type: 'language', value: this.o.language }));
       ws.send(JSON.stringify({ type: 'mode', value: this.o.mode }));
@@ -97,6 +99,11 @@ export class Call {
       clearTimeout(wake);
       this.o.onStatus('error');
     };
+  }
+
+  /** A control message during the call (e.g. new prices). */
+  send(msg: object) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
   private handle(msg: ServerEvent) {

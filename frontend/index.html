@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VoiceDesk: bargain with a wholesaler by voice</title>
-    <meta name="description" content="Call a wholesale shop and bargain in Hindi, English or Hinglish. Fixed rules set every price; the AI only says it." />
+    <title>VoiceDesk: a voice agent that bargains for your shop</title>
+    <meta name="description" content="Call a kirana wholesaler, a supermarket or an electronics store and bargain in Hindi, English or Hinglish. Change the shop's prices while you talk." />
     <meta name="theme-color" content="#9b1c23" />
   </head>
   <body>
@@ -19,13 +19,46 @@
     </header>
 
     <main id="main" class="page">
-      <!-- Before the call: the pitch and the shop's rate list -->
-      <section class="intro" id="intro">
+      <!-- First visit: who is trying the demo -->
+      <section class="profile" id="profile" hidden aria-labelledby="profileTitle">
         <div class="pitch">
-          <h1>Bargain with a wholesaler, out loud.</h1>
+          <h1 id="profileTitle">A voice agent that bargains for your shop.</h1>
           <p class="lede">
-            Call <span id="shopName">the demo shop</span>, ask for a rate and haggle in Hindi, English or Hinglish. Fixed
-            rules decide every price and never go below the seller's floor. The AI only says it.
+            Call a kirana wholesaler, a supermarket or an electronics store and haggle in Hindi, English or Hinglish.
+            Then play the seller: change a price while you talk and hear the agent use it on the next reply.
+          </p>
+          <p class="small">Fixed rules decide every price and never go below the seller's lowest price. The AI only says it.</p>
+        </div>
+        <form class="profile-form" id="profileForm" novalidate>
+          <h2>Before you call</h2>
+          <label class="field">Your name<input name="name" autocomplete="name" required maxlength="60" /></label>
+          <label class="field">Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="10 digits" maxlength="20" /></label>
+          <label class="field">Email<input name="email" type="email" autocomplete="email" required maxlength="120" /></label>
+          <fieldset class="langs roles">
+            <legend>What do you do?</legend>
+            <label><input type="radio" name="role" value="recruiter" /> <span>Recruiter or hiring manager</span></label>
+            <label><input type="radio" name="role" value="founder" /> <span>CEO or founder</span></label>
+            <label><input type="radio" name="role" value="business_owner" /> <span>I run a business</span></label>
+            <label><input type="radio" name="role" value="other" /> <span>Something else</span></label>
+          </fieldset>
+          <label class="field">Company (optional)<input name="company" autocomplete="organization" maxlength="80" /></label>
+          <label class="check"><input type="checkbox" name="consent" /> You may contact me about this demo.</label>
+          <p class="form-error" id="profileError" role="alert" hidden></p>
+          <button class="stamp small-stamp" type="submit"><span class="stamp-text">Continue to the demo</span></button>
+          <p class="small">Each mobile number gets a few demo calls a day.</p>
+        </form>
+      </section>
+
+      <!-- Before the call: pick a shop, see (and change) its rates -->
+      <section class="intro" id="intro" hidden>
+        <div class="pitch">
+          <h1 id="hello">Pick a shop and call it.</h1>
+          <fieldset class="shops" id="shops">
+            <legend class="small">Which shop?</legend>
+          </fieldset>
+          <p class="lede">
+            Call <span id="shopName">the shop</span>, ask for a rate and haggle. Open "Change prices" any time,
+            even during the call, to play the seller.
           </p>
 
           <div class="notice" id="notice" role="status" hidden></div>
@@ -72,13 +105,22 @@
               Your business's API key (leave empty for the demo shop)
               <input id="apiKeyInput" type="password" autocomplete="off" placeholder="vd_…" />
             </label>
+            <p class="small"><button type="button" class="link" id="notMe">Not you? Fill in the profile again</button></p>
           </details>
         </div>
 
         <div class="ratelist" aria-labelledby="rateTitle">
-          <h2 id="rateTitle">Today's rates</h2>
-          <p class="small">Ask for any of these. Buy more and the bulk rate applies.</p>
-          <table class="rates">
+          <div class="rate-head">
+            <h2 id="rateTitle">Today's rates</h2>
+            <button type="button" class="quiet" id="editBtn" aria-expanded="false" aria-controls="editor">Change prices</button>
+          </div>
+          <p class="small" id="rateNote">Ask for any of these. Buy more and the bulk rate applies.</p>
+          <div class="editor" id="editor" hidden>
+            <p class="small">You are the seller. Changes stay in this browser and apply to your calls only. "Lowest" is the price the agent never goes below; a fixed retail rate is not bargained below the first bulk quantity.</p>
+            <div id="editorRows"></div>
+            <button type="button" class="link" id="resetPrices">Put back the shop's prices</button>
+          </div>
+          <table class="rates" id="rateTable">
             <thead>
               <tr><th scope="col">Item and bulk rates</th><th scope="col" class="num">Rate</th></tr>
             </thead>
@@ -95,6 +137,7 @@
           <div class="orb" id="orb" aria-hidden="true"><span></span></div>
           <p class="live-state" id="liveState" role="status">Connecting…</p>
           <span class="timer" id="timer" hidden></span>
+          <button type="button" class="quiet" id="pricesBtn" aria-expanded="false" aria-controls="seller">Change prices</button>
           <button type="button" class="quiet" id="behindBtn" aria-expanded="false" aria-controls="behind">Behind the scenes</button>
           <button type="button" class="hang" id="hangBtn">Hang up</button>
         </div>
@@ -114,6 +157,13 @@
             <ol class="transcript" id="transcript" aria-label="Transcript"></ol>
           </div>
 
+          <div class="side">
+          <aside class="seller" id="seller" hidden aria-label="Change prices">
+            <h2>Change prices</h2>
+            <p class="small">You are the seller. A change applies from the agent's next reply; an item still being bargained starts again from the new rate.</p>
+            <p class="small seller-status" id="sellerStatus" role="status"></p>
+            <div id="sellerRows"></div>
+          </aside>
           <aside class="behind" id="behind" hidden aria-label="Behind the scenes">
             <h2>Behind the scenes</h2>
             <p class="small">One entry per thing you said, newest first. Floor prices are seller-side data a real caller never sees.</p>
@@ -122,6 +172,7 @@
             </div>
             <ol class="turns" id="turns"></ol>
           </aside>
+          </div>
         </div>
       </section>
 

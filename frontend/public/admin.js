@@ -31,6 +31,9 @@ const els = {
   addFaqBtn: $('addFaqBtn'),
   faqList: $('faqList'),
   saveStatus: $('saveStatus'),
+  leadsTab: $('leadsTab'),
+  leadsBody: $('leadsBody'),
+  leadsEmpty: $('leadsEmpty'),
   ordersBody: $('ordersBody'),
   ordersEmpty: $('ordersEmpty'),
   dealsBody: $('dealsBody'),
@@ -89,7 +92,7 @@ async function unlock() {
     els.bizIndustry.textContent = [client.industry, client.isPublicDemo ? 'public demo business' : ''].filter(Boolean).join(' · ');
     populateProducts(client.config?.products || []);
     populateConfig(client.config || {});
-    await Promise.all([loadOrders(), loadDeals(), loadCustomers(), loadCalls()]);
+    await Promise.all([loadOrders(), loadLeads(), loadDeals(), loadCustomers(), loadCalls()]);
   } catch (err) {
     if (els.authGate.hidden) flash(els.saveStatus, err.message, true);
   }
@@ -233,6 +236,40 @@ els.configForm.addEventListener('submit', async (ev) => {
     flash(els.saveStatus, err.message, true);
   }
 });
+
+/* ---------- demo visitors (public demo business only) ---------- */
+
+const ROLE_LABEL = { recruiter: 'Recruiter', founder: 'CEO / founder', business_owner: 'Runs a business', other: 'Other' };
+const today = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+async function loadLeads() {
+  let leads;
+  try {
+    leads = await api('/me/leads');
+  } catch {
+    els.leadsTab.hidden = true; // not the demo business
+    return;
+  }
+  els.leadsTab.hidden = false;
+  els.leadsBody.innerHTML = '';
+  els.leadsEmpty.hidden = leads.length > 0;
+  for (const l of leads) {
+    const tr = document.createElement('tr');
+    const todayCalls = l.callsDay === today() ? l.callsToday : 0;
+    tr.innerHTML = `
+      <td>${esc(new Date(l.createdAt).toLocaleString())}</td>
+      <td>${esc(l.name)}</td>
+      <td class="money">${esc(l.phone || '—')}</td>
+      <td>${esc(l.email)}</td>
+      <td>${esc(ROLE_LABEL[l.role] || l.role)}</td>
+      <td>${esc(l.company || '—')}</td>
+      <td class="money">${esc(l.calls || 0)} (${esc(todayCalls)})</td>
+      <td>${esc((l.shopsTried || []).join(', ') || '—')}</td>
+      <td>${esc(l.lastCallAt ? new Date(l.lastCallAt).toLocaleString() : '—')}</td>
+    `;
+    els.leadsBody.appendChild(tr);
+  }
+}
 
 /* ---------- orders ---------- */
 

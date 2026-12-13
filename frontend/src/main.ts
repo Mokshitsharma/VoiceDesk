@@ -5,9 +5,25 @@ import { Call, type CallStatus, type ServerEvent } from './call';
 import { Ledger } from './ledger';
 import { renderTurn, type TurnMetrics } from './behind';
 import { buildSummary, renderSlip, saveSlipImage } from './summary';
+import { PriceBook, renderRateList, renderEditor, type Shop } from './prices';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
+  profile: $('profile'),
+  profileForm: $<HTMLFormElement>('profileForm'),
+  profileError: $('profileError'),
+  hello: $('hello'),
+  shops: $('shops'),
+  notMe: $<HTMLButtonElement>('notMe'),
+  editBtn: $<HTMLButtonElement>('editBtn'),
+  editor: $('editor'),
+  editorRows: $('editorRows'),
+  resetPrices: $<HTMLButtonElement>('resetPrices'),
+  rateNote: $('rateNote'),
+  pricesBtn: $<HTMLButtonElement>('pricesBtn'),
+  seller: $('seller'),
+  sellerRows: $('sellerRows'),
+  sellerStatus: $('sellerStatus'),
   intro: $('intro'),
   live: $('live'),
   after: $('after'),
@@ -40,13 +56,6 @@ const els = {
 };
 
 type Lang = 'auto' | 'hi' | 'en' | 'hinglish';
-interface Product {
-  name: string;
-  unit: string;
-  price: number;
-  mrp: number | null;
-  tiers: { minQty: number; price: number }[];
-}
 interface DemoConfig {
   enabled: boolean;
   businessName: string | null;
@@ -55,11 +64,29 @@ interface DemoConfig {
   minutesLeftToday: number;
   videoUrl: string | null;
   llmModel?: string;
-  products?: Product[];
+  requireProfile?: boolean;
+  shops?: Shop[];
 }
 
 let demo: DemoConfig = { enabled: false, businessName: null, maxCallSeconds: 90, limitReached: false, minutesLeftToday: 0, videoUrl: null };
 const API_KEY_STORAGE = 'voicedesk_call_api_key';
+const LEAD_STORAGE = 'voicedesk_profile';
+const SHOP_STORAGE = 'voicedesk_shop';
+
+interface LeadInfo {
+  token: string;
+  name: string;
+}
+function storedLead(): LeadInfo | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LEAD_STORAGE) || 'null');
+    return v && typeof v.token === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+}
+let lead = storedLead();
+const book = new PriceBook();
 
 /* ---------- notices: what went wrong and what to do ---------- */
 
@@ -84,17 +111,14 @@ const limitNotice = () =>
 
 /* ---------- try-saying lines per language ---------- */
 
-const TRY: Record<Lang, [string, string]> = {
-  auto: ['“Chawal ka rate kya hai? 20 bori chahiye.”', '“1250 mein de do bhaiya.”'],
-  hinglish: ['“Chawal ka rate kya hai? 20 bori chahiye.”', '“1250 mein de do bhaiya.”'],
-  hi: ['“चावल का रेट क्या है? बीस बोरी चाहिए।”', '“बारह सौ पचास में दे दो।”'],
-  en: ['“What is the rate for rice? I need 20 bags.”', '“Can you do 1250?”'],
-};
 const lang = (): Lang => ((document.querySelector('input[name=lang]:checked') as HTMLInputElement)?.value as Lang) || 'auto';
 function showTry() {
-  const [a, b] = TRY[lang()];
-  els.try1.textContent = a;
-  els.try2.textContent = b;
+  const lines = book.shop?.tryLines;
+  if (!lines) return;
+  const l = lang();
+  const [a, b] = lines[l === 'auto' ? 'hinglish' : l];
+  els.try1.textContent = `“${a}”`;
+  els.try2.textContent = `“${b}”`;
   els.try1.lang = els.try2.lang = lang() === 'hi' ? 'hi' : 'en';
 }
 document.querySelectorAll('input[name=lang]').forEach((r) => r.addEventListener('change', showTry));
@@ -141,34 +165,54 @@ els.apiKey.addEventListener('input', () => {
 
 /* ---------- demo line + rate list ---------- */
 
-const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+/* ---------- shops and prices ---------- */
 
-function renderRates(products: Product[]) {
-  els.rateRows.replaceChildren();
-  if (!products.length) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = '<td colspan="2" class="small">No rate list on this line.</td>';
-    els.rateRows.append(tr);
-    return;
+function renderShops(shops: Shop[]) {
+  els.shops.querySelectorAll('label').forEach((l) => l.remove());
+  const saved = localStorage.getItem(SHOP_STORAGE);
+  const pick = shops.find((x) => x.id === saved) || shops[0];
+  for (const shop of shops) {
+    const label = document.createElement('label');
+    label.className = 'shop';
+    label.innerHTML = `<input type="radio" name="shop" value="${shop.id}" ${shop.id === pick?.id ? 'checked' : ''} />
+      <span class="shop-name"></span><span class="shop-desc small"></span>`;
+    label.querySelector('.shop-name')!.textContent = `${shop.label}: ${shop.businessName}`;
+    label.querySelector('.shop-desc')!.textContent = shop.description;
+    label.querySelector('input')!.addEventListener('change', () => selectShop(shop));
+    els.shops.append(label);
   }
-  for (const p of products) {
-    const tr = document.createElement('tr');
-    const name = document.createElement('th');
-    name.scope = 'row';
-    name.textContent = p.name;
-    if (p.tiers.length) {
-      const bulk = document.createElement('span');
-      bulk.className = 'bulk';
-      bulk.textContent = p.tiers.map((t) => `${t.minQty} ${p.unit} or more: ${rupees(t.price)}`).join('; ');
-      name.append(bulk);
-    }
-    const rate = document.createElement('td');
-    rate.className = 'num price';
-    rate.textContent = `${rupees(p.price)} / ${p.unit}`;
-    tr.append(name, rate);
-    els.rateRows.append(tr);
-  }
+  if (pick) selectShop(pick);
 }
+
+function selectShop(shop: Shop) {
+  localStorage.setItem(SHOP_STORAGE, shop.id);
+  els.shopName.textContent = shop.businessName;
+  book.setShop(shop);
+  renderEditor(els.editorRows, book, 'pre');
+  showTry();
+}
+
+let pushTimer = 0;
+book.onChange((_edits, sku) => {
+  renderRateList(els.rateRows, book);
+  const n = book.list().length;
+  els.rateNote.textContent = n
+    ? `You changed ${n === 1 ? 'one item' : `${n} items`}. The agent uses your prices on your calls.`
+    : 'Ask for any of these. Buy more and the bulk rate applies.';
+  // A change from one editor is shown in the other too.
+  if (sku) {
+    if (!els.editor.hidden && document.activeElement && !els.editorRows.contains(document.activeElement)) renderEditor(els.editorRows, book, 'pre');
+    if (!els.seller.hidden && document.activeElement && !els.sellerRows.contains(document.activeElement)) renderEditor(els.sellerRows, book, 'live');
+  } else {
+    renderEditor(els.editorRows, book, 'pre');
+    renderEditor(els.sellerRows, book, 'live');
+  }
+  if (call) {
+    clearTimeout(pushTimer);
+    els.sellerStatus.textContent = 'Sending your prices…';
+    pushTimer = window.setTimeout(() => call?.send({ type: 'prices', products: book.list() }), 400);
+  }
+});
 
 async function loadDemo() {
   const slow = setTimeout(() => (els.demoInfo.textContent = 'Waking up the server. Free hosting sleeps when idle; this can take up to a minute.'), 3000);
@@ -181,8 +225,8 @@ async function loadDemo() {
     clearTimeout(slow);
   }
   if (demo.llmModel) els.creditModel.textContent = demo.llmModel;
-  if (demo.businessName) els.shopName.textContent = demo.businessName;
-  renderRates(demo.products || []);
+  if (demo.shops?.length) renderShops(demo.shops);
+  showStart();
   if (!demo.enabled) els.demoInfo.textContent = 'No public demo on this server. Add your business API key under "Voices and options".';
   else if (demo.limitReached) {
     els.demoInfo.textContent = '';
@@ -193,6 +237,53 @@ async function loadDemo() {
   els.call.disabled = !canCall();
 }
 loadDemo();
+
+/* ---------- profile ---------- */
+
+function showStart() {
+  const needProfile = demo.enabled && demo.requireProfile && !lead && !ownKey();
+  view(needProfile ? 'profile' : 'intro');
+  els.hello.textContent = lead ? `Namaste, ${lead.name}. Pick a shop and call it.` : 'Pick a shop and call it.';
+}
+
+els.profileForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = new FormData(els.profileForm);
+  const body = {
+    name: String(f.get('name') || ''),
+    phone: String(f.get('phone') || ''),
+    email: String(f.get('email') || ''),
+    role: String(f.get('role') || ''),
+    company: String(f.get('company') || ''),
+    consent: f.get('consent') === 'on',
+  };
+  els.profileError.hidden = true;
+  try {
+    const res = await fetch('/demo/lead', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      els.profileError.textContent = out.error || 'That did not work. Try again.';
+      els.profileError.hidden = false;
+      const field = out.field && els.profileForm.querySelector<HTMLInputElement>(`[name="${out.field}"]`);
+      field?.focus();
+      return;
+    }
+    lead = { token: out.token, name: out.name };
+    localStorage.setItem(LEAD_STORAGE, JSON.stringify(lead));
+    showStart();
+    els.call.focus();
+  } catch {
+    els.profileError.textContent = 'The server did not answer. Check your connection and try again.';
+    els.profileError.hidden = false;
+  }
+});
+
+function forgetProfile() {
+  lead = null;
+  localStorage.removeItem(LEAD_STORAGE);
+  showStart();
+}
+els.notMe.addEventListener('click', forgetProfile);
 
 /* ---------- the call ---------- */
 
@@ -214,7 +305,8 @@ const STATUS_TEXT: Partial<Record<CallStatus, string>> = {
   live: 'Connected. The shop answers first.',
 };
 
-function view(which: 'intro' | 'live' | 'after') {
+function view(which: 'profile' | 'intro' | 'live' | 'after') {
+  els.profile.hidden = which !== 'profile';
   els.intro.hidden = which !== 'intro';
   els.live.hidden = which !== 'live';
   els.after.hidden = which !== 'after';
@@ -231,6 +323,11 @@ function onStatus(s: CallStatus, detail?: string) {
     if (detail === 'daily_limit') {
       demo.limitReached = true;
       limitNotice();
+    } else if (detail === 'account_daily_limit') {
+      notice('This mobile number has used today\'s demo calls. Try again tomorrow.');
+    } else if (detail === 'no_profile') {
+      forgetProfile();
+      return;
     } else if (detail === 'bad_key') notice('That API key was not accepted. Check it, or clear it to call the demo shop.');
     else notice('The line is busy: someone else is on a demo call. Try again in a minute.');
     els.call.disabled = !canCall();
@@ -282,7 +379,27 @@ function onEvent(e: ServerEvent) {
     case 'error':
       if (e.limit === 'daily_limit') endReason = 'daily_limit';
       break;
+    case 'prices_applied':
+      els.sellerStatus.textContent = e.restarted?.length
+        ? 'Applied. The item you were bargaining on starts again from your new rate.'
+        : 'Applied. The agent uses your prices from its next reply.';
+      addPriceNote();
+      break;
+    case 'prices_rejected':
+      els.sellerStatus.textContent = `Not applied: ${e.error}`;
+      break;
   }
+}
+
+/** A "you changed prices" entry in Behind the scenes, so the next reply can be read against it. */
+function addPriceNote() {
+  const li = document.createElement('li');
+  li.className = 'turn price-note';
+  const changed = book.products().filter((p) => book.edits[p.sku]);
+  li.textContent = changed.length
+    ? `You changed prices: ${changed.map((p) => `${p.name} ₹${p.sellingPrice.toLocaleString('en-IN')} (lowest ₹${p.floorPrice.toLocaleString('en-IN')})`).join('; ')}.`
+    : 'You put back the shop\'s prices.';
+  els.turns.prepend(li);
 }
 
 function addLine(who: 'you' | 'shop', text: string) {
@@ -345,8 +462,10 @@ async function startCall() {
   els.call.disabled = true;
   calledAt = Date.now();
   view('live');
+  els.sellerStatus.textContent = book.list().length ? 'Your prices are in use on this call.' : '';
   call = new Call({
     apiKey: ownKey(),
+    demo: ownKey() ? undefined : { lead: lead?.token ?? null, shop: book.shop?.id || 'kirana', products: book.list() },
     mode: els.mode.value as 'agent' | 'echo',
     language: lang(),
     onEvent,
@@ -382,16 +501,27 @@ function finish() {
 els.call.addEventListener('click', startCall);
 els.hang.addEventListener('click', () => call?.stop(true));
 els.again.addEventListener('click', () => {
-  view('intro');
+  showStart();
   els.call.focus();
 });
 els.saveSlip.addEventListener('click', () => saveSlipImage($('slip')));
-els.behindBtn.addEventListener('click', () => {
-  const open = els.behind.hidden === true;
-  els.behind.hidden = !open;
-  els.behindBtn.setAttribute('aria-expanded', String(open));
-  els.live.classList.toggle('with-behind', open);
+function togglePanel(btn: HTMLButtonElement, panel: HTMLElement, onOpen?: () => void) {
+  const open = panel.hidden === true;
+  panel.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (open) onOpen?.();
+  els.live.classList.toggle('with-behind', !els.behind.hidden || !els.seller.hidden);
+}
+els.behindBtn.addEventListener('click', () => togglePanel(els.behindBtn, els.behind));
+els.pricesBtn.addEventListener('click', () => togglePanel(els.pricesBtn, els.seller, () => renderEditor(els.sellerRows, book, 'live')));
+els.editBtn.addEventListener('click', () => {
+  const open = els.editor.hidden;
+  els.editor.hidden = !open;
+  $('rateTable').hidden = open; // the editor shows every price; the plain list comes back when it closes
+  els.editBtn.setAttribute('aria-expanded', String(open));
+  if (open) renderEditor(els.editorRows, book, 'pre');
 });
+els.resetPrices.addEventListener('click', () => book.reset());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && call) call.stop(true);
 });
