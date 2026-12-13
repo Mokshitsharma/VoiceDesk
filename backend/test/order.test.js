@@ -59,7 +59,7 @@ test('a call books an order: accept, name and number, yes; the call ends and the
   let record = null;
   const call = startCall({ persist: (r) => (record = r) });
   await call.say('Ramesh bol raha hoon');
-  await call.say('chawal ka rate kya hai, 20 bori chahiye');
+  await call.say('kolam chawal ka rate kya hai, 20 bori chahiye');
   const acc = await call.say('theek hai pakka');
   assert.equal(acc.intent, 'accept');
   assert.match(acc.text, /mobile number/);

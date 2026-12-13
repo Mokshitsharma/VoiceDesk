@@ -10,7 +10,7 @@ const HINDI_ROMAN = new Set(
     'wala wali wale bolo batao bataiye chalega chalo pakka sahi abhi kal matlab lekin par bhav bhaav daam maal bori sirf bas ' +
     'kuch thoda thodi lagao lagaiye dijiye dedo kardo rehne rahne chhodo chodo mehenga mehnga mahenga sasta saste kaise ' +
     'bol raha rahi rahe hoon hun hu main mai hum tum batana bata liya diya kitna kaun kaunsa wala ' +
-    'kaha kahan yahan wahan dukaan dukan seth sethji namaste namaskar dhanyavaad shukriya suniye suno arre are yaar').split(' '),
+    'kaha kahan yahan wahan dukaan dukan seth sethji namaste namaskar dhanyavaad shukriya suniye suno arre yaar').split(' '),
 );
 const ENGLISH = new Set(
   ('the is are was what how much price please can could would you i want need give for per okay deal final best ' +
@@ -38,6 +38,8 @@ export function detectLanguage(text, fallback = null) {
     return enWords >= 3 && enWords * 4 > deva / 3 ? 'hinglish' : 'hi';
   }
   if (hiWords > 0) return 'hinglish';
-  if (enWords > 0 || latinWords.length > 0) return 'en';
+  if (enWords > 0) return 'en';
+  // Only words neither list knows ("basmati", a name): keep the register already in use.
+  if (latinWords.length > 0) return fallback || 'en';
   return fallback || 'hinglish';
 }

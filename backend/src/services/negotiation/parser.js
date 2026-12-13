@@ -89,22 +89,44 @@ const cap = (w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCa
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Product mentioned in the text: longest matching name/alias wins. Returns { sku, index } or null. */
+const termRe = (term) =>
+  /^[\x20-\x7e]+$/.test(term) ? new RegExp(`(^|[^a-z0-9])${escapeRe(term)}(?=$|[^a-z0-9])`, 'i') : new RegExp(escapeRe(term), 'i');
+
+/**
+ * Product mentioned in the text: longest matching name/alias wins. Returns { sku, index, end,
+ * candidates } or null. `candidates` lists every product the winning word fits (its name or
+ * an alias contains that word): "chawal" fits both "Basmati Chawal" and "Kolam Chawal". A
+ * second word that fits only one of them ("kolam chawal") settles it.
+ */
 export function matchProduct(text, products) {
   const t = String(text ?? '').toLowerCase();
-  let best = null;
-  for (const p of products || []) {
+  const list = products || [];
+  const matches = [];
+  for (const p of list) {
     for (const term of [p.name, ...(p.aliases || [])]) {
       const term_ = String(term || '').trim().toLowerCase();
       if (term_.length < 2) continue;
-      const re = /^[\x20-\x7e]+$/.test(term_)
-        ? new RegExp(`(^|[^a-z0-9])${escapeRe(term_)}(?=$|[^a-z0-9])`, 'i')
-        : new RegExp(escapeRe(term_), 'i');
-      const m = t.match(re);
-      if (m && (!best || term_.length > best.len)) best = { sku: p.sku, len: term_.length, index: m.index, end: m.index + m[0].length };
+      const m = t.match(termRe(term_));
+      if (m) matches.push({ sku: p.sku, term: term_, len: term_.length, index: m.index, end: m.index + m[0].length });
     }
   }
-  return best ? { sku: best.sku, index: best.index, end: best.end } : null;
+  if (!matches.length) return null;
+  const fits = (term) => {
+    const re = termRe(term);
+    return list.filter((p) => [p.name, ...(p.aliases || [])].some((x) => re.test(String(x || '').toLowerCase()))).map((p) => p.sku);
+  };
+  const best = matches.reduce((a, b) => (b.len > a.len ? b : a));
+  const fitting = new Set([best.sku, ...fits(best.term)]);
+  const candidates = list.map((p) => p.sku).filter((sku) => fitting.has(sku)); // catalog order
+  if (candidates.length === 1) return { sku: best.sku, index: best.index, end: best.end, candidates };
+  // A word that names only one of the candidates decides it.
+  const deciding = matches.filter((m) => candidates.includes(m.sku) && fits(m.term).length === 1);
+  const skus = [...new Set(deciding.map((m) => m.sku))];
+  if (skus.length === 1) {
+    const own = matches.filter((m) => m.sku === skus[0]).reduce((a, b) => (b.len > a.len ? b : a));
+    return { sku: skus[0], index: own.index, end: own.end, candidates: [skus[0]] };
+  }
+  return { sku: best.sku, index: best.index, end: best.end, candidates };
 }
 
 /**
@@ -112,7 +134,7 @@ export function matchProduct(text, products) {
  * @param {object[]} products  Client.config.products
  * @param {{ activeSku?: string|null, lastOffer?: number|null, qty?: number|null }} [ctx]
  *   negotiation context: product under discussion and our last quoted per-unit price
- * @returns {{ sku: string|null, qty: number|null, offer: number|null, intent: 'accept'|'reject'|'push'|'ask'|null,
+ * @returns {{ sku: string|null, ambiguous: string[]|null, qty: number|null, offer: number|null, intent: 'accept'|'reject'|'push'|'ask'|null,
  *   phone: string|null, name: string|null, hasNumbers: boolean, needsFallback: boolean }}
  */
 export function parseBuyerTurn(text, products, ctx = {}) {
@@ -120,8 +142,18 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   // Remove the phone number before reading prices, or it would read as one huge number.
   const clean = phone ? String(text).replace(/(?:\+?91)?[\s-]*[6-9](?:[\s-]*\d){9}/, ' ') : String(text);
   const match = matchProduct(clean, products);
-  const sku = match?.sku ?? null;
-  const product = (products || []).find((p) => p.sku === (sku || ctx.activeSku));
+  // A word that fits several products ("chawal") means the one being bargained over, if it
+  // is one of them; otherwise it is ambiguous and the agent asks which.
+  let sku = match?.sku ?? null;
+  let ambiguous = null;
+  if (match && match.candidates.length > 1) {
+    if (ctx.activeSku && match.candidates.includes(ctx.activeSku)) sku = ctx.activeSku;
+    else {
+      ambiguous = match.candidates.slice(0, 3);
+      sku = null;
+    }
+  }
+  const product = (products || []).find((p) => p.sku === (sku || ambiguous?.[0] || ctx.activeSku));
   const unitWords = product?.unit ? unitWordsFor(product) : [];
   // The product's own name may carry numbers ("43 inch", "50 kg"): they are not a quantity or price.
   const forNumbers = match && /\d/.test(clean.slice(match.index, match.end)) ? `${clean.slice(0, match.index)} ${clean.slice(match.end)}` : clean;
@@ -160,8 +192,8 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const hasNumbers = nums.length > 0;
   // Fallback to the LLM extractor only when rules could not tell what the buyer means:
   // a price/quantity with no product in play, or words with no product and no intent.
-  const noProduct = !sku && !ctx.activeSku;
+  const noProduct = !sku && !ambiguous && !ctx.activeSku;
   const needsFallback = (noProduct && hasNumbers) || (noProduct && !intent && !name && !phone && /[\p{L}]{3,}/u.test(clean));
 
-  return { sku, qty, offer, intent, phone, name, hasNumbers, needsFallback };
+  return { sku, ambiguous, qty, offer, intent, phone, name, hasNumbers, needsFallback };
 }

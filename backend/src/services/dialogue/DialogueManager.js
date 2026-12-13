@@ -18,6 +18,35 @@ export const TEXTS = {
   escalate: { hinglish: 'Theek hai, main maalik se aapko call back karwata hoon.', hi: 'ठीक है, मैं मालिक से आपको कॉल बैक करवाता हूँ।', en: "Sure, I'll have the owner call you back shortly." },
   busy: { hinglish: 'Maaf kijiye, abhi line busy hai. Ek minute baad phir call kijiye.', hi: 'माफ़ कीजिए, अभी लाइन व्यस्त है। एक मिनट बाद फिर कॉल कीजिए।', en: 'Sorry, the line is busy right now. Please try again in a minute.' },
   injection: { hinglish: 'Main apna rate ya tareeka nahi badal sakta. Bataiye, kya maal chahiye?', hi: 'मैं अपना रेट या तरीका नहीं बदल सकता। बताइए, क्या माल चाहिए?', en: "I can't change how I work or my rates. Which item do you need?" },
+  areYouAi: {
+    hinglish: 'Haan ji, main is dukaan ka AI assistant hoon. Rate aur order main sambhalta hoon. Bataiye, kya chahiye?',
+    hi: 'हाँ जी, मैं इस दुकान का AI सहायक हूँ। रेट और ऑर्डर मैं संभालता हूँ। बताइए, क्या चाहिए?',
+    en: "Yes, I'm this shop's AI assistant. I handle rates and orders. What do you need?",
+  },
+};
+
+/** "Are you a human / an AI / a robot?" */
+const ARE_YOU_AI_RE =
+  /\b(are|r)\s+(you|u)\b.{0,20}\b(human|ai|a\.i\.|robot|bot|machine|computer|real|person|insaan|insan)\b|\b(aap|tum|kya aap|kya tum)\b.{0,20}\b(ai|a\.i\.|robot|bot|machine|computer|insaan|insan|asli)\b.{0,12}\b(ho|hain|hai)\b|\b(robot|bot|ai|machine)\s+(ho|hai|hain)\s*(kya)?\b|क्या आप.{0,15}(रोबोट|इंसान|एआई|AI|मशीन)|(रोबोट|इंसान|एआई|मशीन) हो/i;
+
+/** "What do you sell?" / "kya kya milta hai?" */
+const CATALOG_RE =
+  /\bwhat\b.{0,15}\b(do you|you)\s+(sell|have|stock|keep)\b|\bwhat\b.{0,12}\b(items|products|things)\b|\b(items|products)\b.{0,15}\b(available|do you have)\b|\bkya[\s-]+kya\b|\bkaun[\s-]+kaun\b|\bkya\s+(milta|milega|milte|rakhte|bechte|bikta|hai aapke paas|available)\b|\bkya\s+(maal|saamaan|saman)\s+(hai|milta)\b|\b(rate|price)\s*list\b|क्या[\s-]+क्या|कौन[\s-]+कौन|क्या मिलता/i;
+
+const CATALOG_TEXT = {
+  hinglish: (items, more) => `Hamare paas ${items}${more ? ', aur bhi kaafi kuch' : ''} hai. Kya chahiye?`,
+  hi: (items, more) => `हमारे पास ${items}${more ? ', और भी काफ़ी कुछ' : ''} है। क्या चाहिए?`,
+  en: (items, more) => `We have ${items}${more ? ', and more' : ''}. What do you need?`,
+};
+const WHICH_TEXT = {
+  hinglish: (names) => `${names.join(' ya ')}, kaunsa chahiye?`,
+  hi: (names) => `${names.join(' या ')}, कौन सा चाहिए?`,
+  en: (names) => `Which one: ${names.join(' or ')}?`,
+};
+const joinList = (names, lang) => {
+  if (names.length < 2) return names.join('');
+  const and = lang === 'en' ? 'and' : lang === 'hi' ? 'और' : 'aur';
+  return `${names.slice(0, -1).join(', ')} ${and} ${names.at(-1)}`;
 };
 
 /** Picks the LLM from DIALOGUE_PROVIDER (groq | stub). Returns null for stub or a missing key. */
@@ -57,6 +86,7 @@ export class DialogueManager {
     this.language = null;
     this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
     this.orderFlow = new OrderFlow();
+    this.pendingTurn = null; // { qty, offer, skus } while asking which of two products
     this.phraseActions = deps.phraseActions || config.groq.phraseActions;
     this.llmMs = []; // per LLM call, for the eval report
     this.usage = []; // per LLM call: { prompt, completion, reasoning, total, firstTokenMs, kind }
@@ -167,6 +197,8 @@ export class DialogueManager {
     this.language = lang;
     if (!text) return { done: { text: TEXTS.reprompt[lang], intent: 'reprompt', language: lang } };
 
+    if (ARE_YOU_AI_RE.test(text)) return { done: { text: TEXTS.areYouAi[lang], intent: 'are_you_ai', language: lang } };
+
     if (convo.isEscalation(text)) return { done: { text: TEXTS.escalate[lang], intent: 'escalate', language: lang } };
 
     if (detectInjection(text)) {
@@ -180,6 +212,27 @@ export class DialogueManager {
     if (this.orderFlow.active) {
       const o = this.orderFlow.handle(text, parsed, this.customer, lang);
       if (o) return { done: { ...o, language: lang } };
+    }
+
+    // "What do you sell?": name a few items, a category at a time when the shop has them.
+    if (!parsed.sku && !parsed.ambiguous && CATALOG_RE.test(text)) {
+      return { done: { text: this.#catalogLine(lang), intent: 'catalog', language: lang } };
+    }
+
+    // "Chawal" when the shop has two kinds: ask which, and keep the quantity / offer said.
+    if (parsed.ambiguous) {
+      this.pendingTurn = { qty: parsed.qty, offer: parsed.offer, skus: parsed.ambiguous };
+      const names = parsed.ambiguous.map((sku) => products.find((p) => p.sku === sku)?.name).filter(Boolean);
+      return { done: { text: (WHICH_TEXT[lang] || WHICH_TEXT.hinglish)(names), intent: 'which_product', language: lang } };
+    }
+    if (this.pendingTurn) {
+      const pending = this.pendingTurn;
+      this.pendingTurn = null;
+      if (parsed.sku && pending.skus.includes(parsed.sku)) {
+        const offer = parsed.offer ?? pending.offer;
+        const intent = parsed.offer == null && pending.offer != null && (!parsed.intent || parsed.intent === 'ask') ? 'push' : parsed.intent;
+        parsed = { ...parsed, qty: parsed.qty ?? pending.qty, offer, intent };
+      }
     }
 
     // Returning customer: recognised by phone or by the name asked for in the greeting.
@@ -327,6 +380,16 @@ export class DialogueManager {
     return this.customer.known
       ? `Arre ${name} ji, phir se swagat hai!${last ? ` Pichhli baar ${last.qty} ${last.unit || ''} ${last.productName} liya tha.` : ''} Aaj kya chahiye?`
       : `Namaste ${name} ji! Bataiye, kya chahiye?`;
+  }
+
+  /** "We have rice, atta, dal...": the shop's own summary if it has one, else a few product names. */
+  #catalogLine(lang) {
+    const own = this.clientConfig.catalogSummary?.[lang];
+    if (own) return own;
+    const products = this.clientConfig.products || [];
+    const names = products.slice(0, 6).map((p) => p.name);
+    if (!names.length) return TEXTS.reprompt[lang];
+    return (CATALOG_TEXT[lang] || CATALOG_TEXT.hinglish)(joinList(names, lang), products.length > names.length);
   }
 
   #matchFaq(text, loose) {

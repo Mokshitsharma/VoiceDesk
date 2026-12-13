@@ -121,7 +121,7 @@ export class OrderFlow {
       this.stage = null;
       return { text: T.cancelled[lang], intent: 'order_cancelled' };
     }
-    if (!parsed.phone && (parsed.sku || parsed.offer != null)) return null;
+    if (!parsed.phone && (parsed.sku || parsed.ambiguous || parsed.offer != null)) return null;
     const name = parsed.name || (this.lastAsk === 'name' || this.lastAsk === 'both' ? bareName(text) : null);
     if (parsed.phone || name) {
       if (parsed.phone) customer.phone = parsed.phone;

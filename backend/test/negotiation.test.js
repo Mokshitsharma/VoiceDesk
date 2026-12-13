@@ -42,7 +42,12 @@ test('number parser: digits, rupee signs, Hindi / English / Devanagari number wo
 test('buyer turn parser: product, quantity, offer, intent; phone numbers are not prices', () => {
   const p = (t, ctx) => parseBuyerTurn(t, DEMO_PRODUCTS, ctx);
   let r = p('bhai 20 bori chawal chahiye, kya rate hai');
-  assert.equal(r.sku, 'RICE-KOL-25');
+  assert.equal(r.sku, null, 'chawal fits two products: ambiguous');
+  assert.deepEqual(r.ambiguous, ['RICE-BAS-25', 'RICE-KOL-25']);
+  assert.equal(r.qty, 20);
+  assert.equal(p('chawal 1280 mein', { activeSku: 'RICE-KOL-25', lastOffer: 1300 }).sku, 'RICE-KOL-25', 'the product in play settles it');
+  r = p('bhai 20 bori kolam chawal chahiye, kya rate hai');
+  assert.equal(r.sku, 'RICE-KOL-25', 'a word only one product has decides it');
   assert.equal(r.qty, 20);
   assert.equal(r.offer, null);
   assert.equal(r.intent, 'ask');

@@ -51,7 +51,7 @@ test('browser voice: no audio frames; reply arrives as sentences, greeting first
   await waitFor(() => call.ws.events('agent_text').length);
   const greet = call.ws.events('agent_sentence');
   assert.ok(greet.length >= 1, 'greeting sent as sentences');
-  await call.say('chawal ka rate kya hai 20 bori');
+  await call.say('kolam chawal ka rate kya hai 20 bori');
   await call.say('1250 mein de do bhaiya');
   const sentences = call.ws.events('agent_sentence').map((e) => e.text);
   assert.ok(sentences.includes('Theek hai bhai, ₹1280 per bori.'), sentences.join(' | '));
@@ -63,7 +63,7 @@ test('browser voice: no audio frames; reply arrives as sentences, greeting first
 test('browser voice: turn metrics carry stt, first token, first sentence and client speech start', async () => {
   const call = browserCall();
   await waitFor(() => call.ws.events('agent_text').length);
-  await call.say('chawal ka rate kya hai 20 bori');
+  await call.say('kolam chawal ka rate kya hai 20 bori');
   await call.say('1250 mein de do bhaiya');
   await waitFor(() => call.ws.events('turn_metrics').length >= 2);
   const m = call.ws.events('turn_metrics').at(-1);
@@ -82,7 +82,7 @@ test('browser voice: a streamed sentence that breaks the guard is never sent; te
   const llm = new MockStreamLlm({ chunks: ['Bhai, ', '₹1200 ', 'chalega. ', 'Aur ₹1280 bhi.'] });
   const call = browserCall({ llm });
   await waitFor(() => call.ws.events('agent_text').length);
-  await call.say('chawal ka rate kya hai 20 bori');
+  await call.say('kolam chawal ka rate kya hai 20 bori');
   const r = await call.say('1250 mein de do bhaiya');
   const all = call.ws.events('agent_sentence').map((e) => e.text).join(' ');
   assert.doesNotMatch(all, /1200/);
@@ -95,7 +95,7 @@ test('browser voice: a promise in the second sentence stops the stream after the
   const llm = new MockStreamLlm({ chunks: ['Mushkil hai, par ₹1280 per bori laga dunga. ', 'Delivery free kar denge.'] });
   const call = browserCall({ llm });
   await waitFor(() => call.ws.events('agent_text').length);
-  await call.say('chawal ka rate kya hai 20 bori');
+  await call.say('kolam chawal ka rate kya hai 20 bori');
   const r = await call.say('1250 mein de do bhaiya');
   assert.equal(r.text, 'Mushkil hai, par ₹1280 per bori laga dunga.');
   assert.doesNotMatch(call.ws.events('agent_sentence').map((e) => e.text).join(' '), /[Dd]elivery/);
@@ -109,7 +109,7 @@ test('browser voice: barge-in cancels the speech and the LLM stream', async () =
   const greetId = call.ws.events('agent_text')[0].id;
   call.send({ type: 'speech_end', id: greetId });
   await waitFor(() => !call.handler.agentSpeaking);
-  call.stt.say('chawal ka rate kya hai 20 bori');
+  call.stt.say('kolam chawal ka rate kya hai 20 bori');
   call.ws.emit('message', pcmFrame(20, 0.3), true);
   call.send({ type: 'stop' });
   await waitFor(() => call.ws.events('agent_text').length >= 2);
@@ -183,7 +183,7 @@ test('browser voice: caller keeps talking while the agent speaks -> barge-in cou
 test('turn_metrics carry the seller-side detail for "Behind the scenes"', async () => {
   const call = browserCall();
   await waitFor(() => call.ws.events('agent_text').length);
-  await call.say('chawal ka rate kya hai 20 bori');
+  await call.say('kolam chawal ka rate kya hai 20 bori');
   await call.say('1250 mein de do bhaiya');
   await waitFor(() => call.ws.events('turn_metrics').length >= 2);
   const d = call.ws.events('turn_metrics').at(-1).detail;

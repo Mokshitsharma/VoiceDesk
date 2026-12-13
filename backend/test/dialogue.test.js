@@ -26,7 +26,7 @@ test('end-to-end negotiation over a call: quote, counter, accept; deal + custome
   let record = null;
   const call = startCall({ persist: (r) => (record = r) });
   assert.equal((await call.say('Ramesh bol raha hoon')).intent, 'customer_identified');
-  const q = await call.say('chawal ka rate kya hai, 20 bori chahiye');
+  const q = await call.say('kolam chawal ka rate kya hai, 20 bori chahiye');
   assert.equal(q.intent, 'quote');
   assert.match(q.text, /₹1300 per bori/);
   const c = await call.say('1250 mein de do');
@@ -63,7 +63,7 @@ test('returning customer is recognised by name and welcomed with the last purcha
 test('escalation keyword ends the call and marks the open deal escalated', async () => {
   let record = null;
   const call = startCall({ persist: (r) => (record = r) });
-  await call.say('atta ka rate batao');
+  await call.say('sharbati atta ka rate batao');
   const ev = await call.say('malik se baat karao');
   assert.equal(ev.intent, 'escalate');
   await waitFor(() => call.ws.events('call_should_end').length, 2000);
@@ -272,4 +272,38 @@ test('TTS fallback chain: primary failure before audio switches to the offline v
   for await (const _c of tts2.synthesize('again')) void _c;
   assert.equal(primary.calls.length, 0, 'open breaker skips the primary');
   await tts2.close();
+});
+
+test('handover only on a request: "I am a shop owner" and "are you a human?" do not end the call', async () => {
+  const cfg = makeClientConfig();
+  const intent = async (t) => (await new DialogueManager(cfg, { llm: null }).respond(t, new ConversationState(cfg))).intent;
+  assert.equal(await intent('I am a shop owner, need 20 bags basmati'), 'quote');
+  assert.equal(await intent('Main manager hoon, poha ka rate?'), 'quote');
+  assert.equal(await intent('Are you a human?'), 'are_you_ai');
+  assert.equal(await intent('Kya aap robot ho?'), 'are_you_ai');
+  assert.equal(await intent('malik se baat karao'), 'escalate');
+  assert.equal(await intent('I want to talk to a human'), 'escalate');
+  assert.equal(await intent('mujhe complaint karni hai'), 'escalate');
+});
+
+test('"what do you sell?" names the stock; the shop summary is used when it has one', async () => {
+  const cfg = makeClientConfig();
+  const r = await new DialogueManager(cfg, { llm: null }).respond('kya kya milta hai?', new ConversationState(cfg));
+  assert.equal(r.intent, 'catalog');
+  assert.match(r.text, /Basmati Chawal 25 kg/);
+  const own = { ...cfg, catalogSummary: { en: 'We have rice and TVs. What do you need?' } };
+  assert.equal((await new DialogueManager(own, { llm: null }).respond('What do you sell?', new ConversationState(own))).text, 'We have rice and TVs. What do you need?');
+});
+
+test('a word that fits two products: the agent asks which and keeps the quantity; language stays', async () => {
+  const cfg = makeClientConfig();
+  const dm = new DialogueManager(cfg, { llm: null });
+  const convo = new ConversationState(cfg);
+  const a = await dm.respond('chawal ka rate kya hai, 20 bori chahiye', convo);
+  assert.equal(a.intent, 'which_product');
+  assert.match(a.text, /Basmati Chawal 25 kg ya Kolam Chawal 25 kg/);
+  const b = await dm.respond('basmati', convo);
+  assert.equal(b.decision.sku, 'RICE-BAS-25');
+  assert.equal(b.decision.qty, 20);
+  assert.equal(b.language, 'hinglish');
 });
