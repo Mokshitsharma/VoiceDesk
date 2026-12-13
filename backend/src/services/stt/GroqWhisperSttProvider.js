@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { FormData } from 'undici';
 import { SttProvider } from './SttProvider.js';
 import { config } from '../../config/index.js';
 import { logger } from '../../util/logger.js';

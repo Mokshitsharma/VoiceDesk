@@ -19,7 +19,7 @@
     "loadtest": "node --import ./test/setup.mjs eval/loadtest.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.18.1"
   },
   "dependencies": {
     "chrono-node": "^2.10.1",
@@ -32,6 +32,7 @@
     "mongodb-memory-server": "^11.3.0",
     "mongoose": "^8.5.1",
     "pino": "^9.3.2",
+    "undici": "^7.30.5",
     "ws": "^8.18.0"
   },
   "devDependencies": {

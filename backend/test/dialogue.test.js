@@ -239,7 +239,7 @@ test('Groq LLM: URL, bearer auth, short replies, per-model reasoning options, us
   assert.equal(await oss.complete(messages, { maxTokens: 80, onUsage: (u) => usage.push(u) }), 'Theek hai.');
   assert.equal(seen.url, `${GROQ_BASE}/chat/completions`);
   assert.match(seen.headers.Authorization, /^Bearer /);
-  assert.equal(seen.body.max_completion_tokens, 80);
+  assert.equal(seen.body.max_completion_tokens, 80 + config.groq.reasoningHeadroomTokens, 'gpt-oss: reply budget + reasoning headroom');
   assert.equal(seen.body.reasoning_effort, 'low');
   assert.equal(seen.body.include_reasoning, false);
   assert.deepEqual([usage[0].prompt, usage[0].completion, usage[0].reasoning, usage[0].total], [300, 30, 12, 330]);

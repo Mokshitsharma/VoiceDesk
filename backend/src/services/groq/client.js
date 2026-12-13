@@ -1,7 +1,30 @@
+import { Agent, fetch as undiciFetch } from 'undici';
 import { config } from '../../config/index.js';
 import { recordHeaders, parseRateHeaders } from './quota.js';
 
 export const GROQ_BASE = 'https://api.groq.com/openai/v1';
+
+// One keep-alive pool for every Groq request. Node's default drops an idle connection after
+// 4 s, shorter than a caller's sentence, so each turn would pay for a new TLS handshake.
+const agent = new Agent({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 120_000, connections: 8 });
+const pooledFetch = (url, opts) => undiciFetch(url, { ...opts, dispatcher: agent });
+
+/**
+ * Opens (or refreshes) the pooled connection to Groq before the first real request of a call.
+ * GET /models carries no rate-limit headers and uses no tokens, so it does not touch the
+ * daily request or token budget (checked 13 Dec 2026). Never throws.
+ */
+export async function prewarmGroq({ fetchImpl = pooledFetch } = {}) {
+  if (!config.groq.apiKey) return null;
+  const t0 = performance.now();
+  try {
+    const res = await fetchImpl(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${config.groq.apiKey}` } });
+    await res.arrayBuffer().catch(() => {});
+    return Math.round(performance.now() - t0);
+  } catch {
+    return null;
+  }
+}
 // Waits longer than this are not worth holding a live caller for: give up and say "busy".
 const MAX_RETRY_WAIT_SEC = 8;
 
@@ -28,7 +51,7 @@ export class GroqBudgetError extends Error {
  *   fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void> }} opts
  * @returns {Promise<Response>} a 2xx response (body unread)
  */
-export async function groqPost(path, { model, json, form, signal, timeoutMs = config.groq.timeoutMs, fetchImpl = globalThis.fetch, sleep = defaultSleep }) {
+export async function groqPost(path, { model, json, form, signal, timeoutMs = config.groq.timeoutMs, fetchImpl = pooledFetch, sleep = defaultSleep }) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
     const onAbort = () => controller.abort();

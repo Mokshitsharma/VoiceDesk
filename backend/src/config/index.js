@@ -52,6 +52,8 @@ export const config = {
     evalModel: process.env.GROQ_EVAL_MODEL || 'qwen/qwen3.8-27b',
     sttModel: process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo',
     timeoutMs: num(process.env.GROQ_TIMEOUT_MS, 8000),
+    // Extra max_completion_tokens for gpt-oss's reasoning, on top of the reply budget.
+    reasoningHeadroomTokens: num(process.env.GROQ_REASONING_HEADROOM_TOKENS, 128),
     sttTimeoutMs: num(process.env.GROQ_STT_TIMEOUT_MS, 10000),
     // Stop new demo calls once any daily quota (requests or tokens / audio) reaches this share.
     budgetFraction: num(process.env.GROQ_BUDGET_FRACTION, 0.8),

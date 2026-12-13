@@ -10,6 +10,14 @@ import { quotaStatus, recordUsage } from './quota.js';
  *   counted in completion_tokens).
  * - qwen3: `reasoning_effort: "none"` disables reasoning.
  */
+/**
+ * gpt-oss always reasons, and its reasoning tokens count against max_completion_tokens: with
+ * a bare 80 the reply was cut off mid-sentence (13 Dec run: 64 of 80 tokens were reasoning).
+ * So reasoning models get this headroom on top of the reply budget. Only tokens actually
+ * generated are billed and counted.
+ */
+export const reasoningHeadroom = (model) => (/gpt-oss/i.test(model) ? config.groq.reasoningHeadroomTokens : 0);
+
 export function modelOptions(model) {
   if (/gpt-oss/i.test(model)) return { reasoning_effort: 'low', include_reasoning: false };
   if (/qwen3/i.test(model)) return { reasoning_effort: 'none' };
@@ -43,7 +51,7 @@ export class GroqLlm {
       model: this.model,
       messages,
       temperature,
-      max_completion_tokens: maxTokens,
+      max_completion_tokens: maxTokens + reasoningHeadroom(this.model),
       ...modelOptions(this.model),
       ...(json ? { response_format: { type: 'json_object' } } : {}),
       ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
@@ -64,8 +72,11 @@ export class GroqLlm {
     if (usage) await recordUsage(this.model, { tokens: usage.total });
     const ms = Math.round(performance.now() - t0);
     opts.onUsage?.({ ...(usage || {}), firstTokenMs: ms, totalMs: ms, model: this.model });
+    const finish = data.choices?.[0]?.finish_reason;
     const text = data.choices?.[0]?.message?.content?.trim();
-    if (!text) throw new Error(`groq returned empty content (finish_reason ${data.choices?.[0]?.finish_reason ?? '?'})`);
+    if (!text) throw new Error(`groq returned empty content (finish_reason ${finish ?? '?'})`);
+    // A reply cut off by the token limit is half a sentence: never speak it.
+    if (finish === 'length') throw new Error('groq reply truncated (finish_reason length)');
     return text;
   }
 
@@ -77,6 +88,7 @@ export class GroqLlm {
     const res = await groqPost('/chat/completions', { model: this.model, json: body, signal: opts.signal, fetchImpl: this.fetchImpl, sleep: this.sleep });
     const dec = new TextDecoder();
     let generatedChars = 0;
+    this.lastFinishReason = null;
     let buf = '';
     let usage = null;
     let firstTokenMs = null;
@@ -97,6 +109,7 @@ export class GroqLlm {
             continue;
           }
           if (j.usage) usage = usageOf(j.usage);
+          if (j.choices?.[0]?.finish_reason) this.lastFinishReason = j.choices[0].finish_reason;
           const delta = j.choices?.[0]?.delta?.content;
           if (delta) {
             if (firstTokenMs == null) firstTokenMs = Math.round(performance.now() - t0);

@@ -11,6 +11,7 @@ import { findCustomer } from '../services/customers.js';
 import { Client } from '../models/Client.js';
 import { enqueuePersistCall } from '../services/calls/postCall.js';
 import { inc } from '../util/metrics.js';
+import { prewarmGroq } from '../services/groq/client.js';
 
 const DEFAULT_CONFIG = new Client().config.toObject();
 
@@ -131,6 +132,9 @@ export class CallHandler {
       case 'start':
         this.convo?.transition(State.LISTENING);
         if (this.mode === 'agent') {
+          // Open the Groq connection while the greeting plays, so the first Whisper and LLM
+          // requests skip the TLS handshake (no tokens, no request quota used).
+          if (!this.deps.createStt && !this.deps.llm) prewarmGroq().then((ms) => ms != null && this.log.debug({ ms }, 'groq prewarmed'));
           // AI + recording disclosure is always spoken first (cannot be disabled per client).
           const intro = [config.security.aiDisclosure, this.clientConfig.greeting].filter(Boolean).join(' ');
           this.#speak(intro, 'greeting');

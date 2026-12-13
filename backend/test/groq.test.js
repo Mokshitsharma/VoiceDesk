@@ -166,3 +166,16 @@ test('fixed lines skip the LLM: first quote and clarify are templates by default
   assert.equal(phrasesWithLlm('counter'), true);
   assert.equal(phrasesWithLlm('quote', ['all']), true);
 });
+
+test('a reply cut off by the token limit is never used; qwen gets no reasoning headroom', async () => {
+  resetQuota();
+  let body;
+  const fetchImpl = async (_u, opts) => {
+    body = JSON.parse(opts.body);
+    return res(200, { choices: [{ message: { content: 'ठीक है भाई, ₹1270' }, finish_reason: 'length' }], usage: { prompt_tokens: 400, completion_tokens: 80, total_tokens: 480 } });
+  };
+  await assert.rejects(new GroqLlm({ model: 'openai/gpt-oss-120b', fetchImpl }).complete([{ role: 'user', content: 'x' }]), /truncated/);
+  await assert.rejects(new GroqLlm({ model: 'qwen/qwen3.8-27b', fetchImpl }).complete([{ role: 'user', content: 'x' }], { maxTokens: 80 }), /truncated/);
+  assert.equal(body.max_completion_tokens, 80);
+  resetQuota();
+});
