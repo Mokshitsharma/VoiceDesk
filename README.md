@@ -1,6 +1,12 @@
 # VoiceDesk: a voice agent that bargains like a wholesaler
 
-Live demo: **[DEMO LINK — add after deploying]**
+Call a wholesale shop from your browser and haggle over the price, in Hindi, English or Hinglish.
+Fixed rules decide every rupee; an LLM only says it; a guard checks every sentence before it is spoken.
+
+Live demo: **[DEMO LINK — add after deploying]** · Demo video: **[VIDEO LINK — add after recording]**
+
+![A call: the haggle written as a ledger, with the Behind the scenes panel](docs/screenshot-call.png)
+<!-- Replace with a GIF of a real call once recorded. -->
 
 ## The problem
 
@@ -9,40 +15,71 @@ rate hai? 20 bori chahiye. 1250 mein do na." The owner haggles on every one of t
 a mix of both, and the price they finally agree depends on mood and memory. A voice bot could take these
 calls, but a bot that lets an LLM pick prices will sooner or later agree to sell below cost.
 
-VoiceDesk is a live, public demo of a phone-style bargaining agent for a fictional Indore wholesaler. You
-call it from the browser and haggle by voice. A **deterministic negotiation engine** decides every action
-and every rupee; the LLM only turns that decision into a natural sentence, and a **floor guard** checks
-the sentence before it is spoken.
+VoiceDesk is a public demo of a phone-style bargaining agent for a fictional Indore wholesaler. A
+**deterministic negotiation engine** decides every action and every price, never below the seller's
+floor. The LLM only turns that decision into one or two natural sentences, and a **guard** rejects any
+sentence that names another price, promises something, or talks about delivery, credit or payment.
+
+## Why this stack: Groq's free tier and the browser's voice
+
+The whole demo runs for ₹0:
+
+- **Speech to text:** Groq Whisper (`whisper-large-v3-turbo`), one request per utterance (the server
+  detects the end of speech). Whisper's language detection is mapped to Hindi / English, Urdu → Hindi.
+- **LLM:** Groq chat completions, `openai/gpt-oss-20b` live (reasoning effort low, reasoning hidden),
+  streamed token by token. Quotes, greetings and other fixed lines use no LLM at all.
+- **Voice:** the caller's own browser (`speechSynthesis`). The server streams the reply sentence by
+  sentence and the browser speaks each one with a Hindi (`hi-IN`) or Indian English (`en-IN`) voice the
+  caller can change.
+
+The honest trade-off: browser voices differ between Chrome, Edge and Safari and between devices, some
+sound robotic, and some browsers have no Hindi voice at all (the page then says so and the agent replies
+in romanised Hinglish read by an English voice). A paid TTS would sound better and the same on every
+device; the browser voice keeps the demo free and adds no server latency.
 
 ## How it works
 
 ```
- browser mic ── 16 kHz Int16 PCM over WebSocket ──▶ CallHandler (VAD, barge-in, time limit)
-                                                        │
-                                   Sarvam saaras:v4 realtime STT (hi-IN, codemix)
-                                                        │ transcript
-                                                        ▼
-                    DialogueManager ── escalation keyword? ──▶ "owner will call back", end call
-                        │           ── prompt injection?  ──▶ fixed reply
-                        │           ── name / phone?      ──▶ returning-customer lookup (MongoDB)
-                        │           ── FAQ match?          ──▶ stored answer
-                        ▼
-              rule parser (product, qty, offer, intent; Hindi/English number words)
-                        │   └─ LLM JSON extraction only if the rules cannot tell
-                        ▼
-              NegotiationEngine ── action + exact price (never below floor)
-                        │
-              sarvam-105b phrases it (1-2 sentences, caller's language register)
-                        │
-              floor guard: every number in the reply checked ── fail ──▶ fixed template
-                        │
-              Sarvam Bulbul v4 Flash TTS (16 kHz linear16) ──▶ browser speaker
-                        │
-              call end ──▶ CallSession + one Deal per product + Customer update (MongoDB)
+ browser mic ── 16 kHz PCM over WebSocket ──▶ CallHandler (silence detection, barge-in, time limit)
+                                                   │ one WAV per utterance
+                                         Groq Whisper (speech to text, language)
+                                                   │ transcript
+                                                   ▼
+               DialogueManager ── escalation keyword? ──▶ "owner will call back", end call
+                   │           ── prompt injection?  ──▶ fixed reply
+                   │           ── name / phone?      ──▶ returning-customer lookup (MongoDB)
+                   │           ── FAQ match?          ──▶ stored answer
+                   ▼
+         rule parser (product, qty, offer, intent; Hindi/English number words)
+                   │   └─ LLM JSON extraction only if the rules cannot tell
+                   ▼
+         NegotiationEngine ── action + exact price (never below floor)
+                   │
+                   ├── quote / clarify / fixed lines: template, no LLM
+                   ▼
+         Groq LLM phrases it, streamed (1-2 sentences, caller's language)
+                   │
+         guard, per sentence: price, numbers, promises, topics ── fail ──▶ stop stream, template
+                   │
+         agent_sentence events ──▶ browser speechSynthesis (barge-in cancels speech and the stream)
+                   │
+         call end ──▶ CallSession + one Deal per product + Customer update (MongoDB)
 ```
 
-One Node.js process (Express + `ws`) serves the static pages in `frontend/`, the REST API and the
+One Node.js process (Express + `ws`) serves the built page (`frontend/dist`), the REST API and the
 `/call/connect` WebSocket. MongoDB holds businesses, calls, deals and customers. Redis is optional.
+
+**Streaming and barge-in.** The first sentence is sent as soon as its full stop arrives, after it passes
+the guard. If the caller talks over the agent (enough loud speech within the last second, louder than
+the agent's own voice coming back through the mic), the browser stops speaking, the server aborts the
+LLM stream, and that second of the caller's speech goes to Whisper so their first words are kept.
+
+**The page** (Vite + plain TypeScript, no framework: the page is one call screen, and a framework would
+add weight without removing code) shows the rate list, a language picker, live captions, the haggle
+written as a ledger, and a "Behind the scenes" panel per turn: detected language, what the rules
+understood, the engine's decision and why, the floor (labelled seller-side), what the LLM wrote, whether
+the guard replaced it, tokens, and a latency bar. The call ends with a summary slip that saves as a PNG.
+"How it works" (`/how.html`) has the architecture diagram and the latest eval tables.
 
 ### The negotiation engine
 
@@ -66,30 +103,33 @@ price. Prices are rounded to steps a seller would say (₹10 from ₹1000, ₹5 
 Settings per business (`Client.config.negotiation`): `maxRounds` (default 4), `concessionStyle`
 (`slow` | `normal`), `openingMarginPct` (opening quote above list price, capped at MRP), `allowFinalOffer`.
 
-### How the floor guard works
+### How the guard works
 
-The LLM is told the one price it may say. That is not trusted. `negotiation/guard.js`:
+The LLM is told the one price it may say, in a short prompt with output rules (1-2 sentences, the price
+once, no promises, never repeat the buyer's number, no questions about payment or delivery) and three
+example replies per language for the current action. That is not trusted. `negotiation/guard.js` checks
+each streamed sentence:
 
-1. removes the product's own name from the reply (so "carton of 96" is not read as ₹96);
+1. removes the product's own name (so "carton of 96" is not read as ₹96);
 2. pulls out every number, digits and spoken words alike ("₹480", "1,200", "chaar sau assi", "पाँच सौ");
-3. rejects the reply if any number in a price position (₹, rupaye, "mein", "per") is below the floor or is
-   not one of the decided prices (per-unit price, the lot total, a bulk-tier hint); if any other number is
-   not an allowed quantity; or if the decided price is missing;
-4. on rejection, speaks a fixed template for the same decision in the caller's language instead.
+3. rejects the sentence if any price is not one of the decided prices (per-unit price, the lot total, a
+   bulk-tier hint) or is below the floor, or if any other number is not an allowed quantity;
+4. rejects concession words ("discount", "kam kar denge", "छूट") unless the engine itself conceded,
+   any new offer ("free", "dekh lenge"), and any mention of delivery, credit / udhaar or payment terms
+   (`negotiation/commitments.js`, English, Hinglish and Devanagari);
+5. at the end, rejects a reply that never said the decided price.
 
-The engine itself is checked by a property-style test: 5,000 random negotiations (random settings,
-products, quantities, offers and intents; over 20,000 decisions) in which no decision or deal goes below
-the floor (`backend/test/negotiation.test.js`).
+A rejected sentence stops the stream; the caller hears a fixed template for the same decision in their
+language instead. The engine itself is checked by a property-style test: 5,000 random negotiations
+(over 20,000 decisions) in which no decision or deal goes below the floor.
 
 ### Languages
 
-`negotiation/language.js` classifies each caller turn as Hindi (Devanagari), English or Hinglish
-(romanised Hindi, or a mix), and the reply mirrors it: Devanagari Hindi, English, or romanised Hinglish.
-TTS uses `en-IN` for English and `hi-IN` for the other two, with a speaker per register
-(`SARVAM_TTS_SPEAKER_*`). The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised
-Hindi 1–99 plus sau / hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a
-Devanagari subset (1–20, the tens, common fives). Words that double as numbers ("de **do**", "**ek**
-baat", "**saath** mein") count only before a multiplier, unit or currency word.
+Hindi (Devanagari), English and Hinglish (romanised Hindi, or a mix). `negotiation/language.js`
+classifies each caller turn and the reply mirrors it; the caller can also pick a language on the page,
+which becomes Whisper's language hint. Units are said per language ("₹1300 प्रति बोरी", "per bori").
+The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised Hindi 1–99 plus sau /
+hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a Devanagari subset.
 
 ### Customers and deals
 
@@ -99,33 +139,66 @@ purchase. At call end the server writes one `Deal` per product discussed (`close
 `escalated`, final price, floor at that quantity, rounds) and creates or updates the `Customer` (last 10
 purchases, typical quantity = median).
 
-## Negotiation eval (text only, no voice cost)
+## Evaluation (real model, text mode)
 
-`npm run eval:mock` runs 60 scripted buyer personas (9 archetypes: hard bargainer, polite, bulk buyer,
-walks away, Hindi, English, Hinglish, lowballer, asks below cost; across the 20 demo products) through
-the real engine, dialogue manager and guard. `npm run eval` does the same with sarvam-105b phrasing every
-reply (uses Sarvam credits; falls back to the mock when `SARVAM_API_KEY` is unset). Results are written
-to [`backend/eval/results.md`](backend/eval/results.md).
+`npm run eval -- --limit 20` runs scripted buyer personas (9 archetypes: hard bargainer, polite, bulk
+buyer, walks away, Hindi, English, Hinglish, lowballer, asks below cost) through the real engine,
+dialogue manager and guard, with a real Groq model phrasing every reply. It prints the requests and
+tokens it expects to use, keeps under the 8K tokens-per-minute limit, and stops at 50% of the day's
+quota. `--benchmark a,b,c` compares models. `npm run eval:mock` runs offline.
 
-Latest run, **mock LLM** (it phrases the decided price, and 1 reply in 8 deliberately names a price below
-the floor to exercise the guard):
+Latest run ([`backend/eval/results.md`](backend/eval/results.md)): `openai/gpt-oss-120b`, 20 personas.
 
 | Metric | Value |
 |---|---|
-| Personas | 60 |
-| Close rate | 78.3% (47/60) |
-| Avg final price above floor (closed deals) | ₹19.1 per unit, 1.12% |
 | Floor violations (replies + deals) | **0** |
-| Avg concession rounds | 1.83 |
-| LLM replies replaced by the guard | 31 of 255 LLM calls |
-| Avg LLM latency | not measured (mock) |
+| Guard rewrite rate | 0% (0 of 63 LLM calls) |
+| Close rate | 80% (16/20) |
+| Avg final price above floor | ₹20.9 per unit, 1.2% |
+| Avg concession rounds | 1.8 |
+| LLM latency | p50 541 ms, p95 920 ms |
+| Tokens | 465 per LLM call, about 1,460 per negotiation |
 
-The buyers are scripted bots, so these numbers describe the engine against those bots, not against real
-people. A run with the real sarvam-105b has not been recorded yet.
+Model benchmark, same 20 personas ([`benchmark.md`](backend/eval/benchmark.md)):
+
+| Model | Guard rewrites | Floor violations | LLM p50 / p95 ms | Tokens per call |
+|---|---|---|---|---|
+| openai/gpt-oss-20b (live) | 0% | 0 | 465 / 647 | 444 |
+| openai/gpt-oss-120b (eval default) | 0% | 0 | 550 / 806 | 468 |
+| qwen/qwen3.8-27b | 17.5% (3.2% in another run) | 0 | 170 / 339 | 404 |
+
+The prompt's output rules and examples took the guard rewrite rate on qwen from **58.7% to 3.2%** on the
+same personas ([before](backend/eval/results-before.md) / [after](backend/eval/results-after.md)).
+The buyers are scripted bots, so close rate and margins describe this engine against those bots only.
+
+## Voice latency
+
+[`backend/eval/latency.md`](backend/eval/latency.md): 10 scripted calls (29 turns), caller WAV files
+streamed in real time through real Groq Whisper and the live LLM (`scripts/latency-report.mjs --voice`).
+
+| Stage | p50 | p95 |
+|---|---|---|
+| Whisper request (stt_ms) | 367 ms | 1,370 ms |
+| LLM first token | 445 ms | 617 ms |
+| Transcript to first checked sentence | 460 ms | 530 ms |
+| End of caller's speech to first sentence sent | 801 ms | 1,889 ms |
+
+Fixed replies (quotes) are ready in about 25 ms. The browser's own speech start was measured only in
+headless Edge (209–1,135 ms); `latency-report.mjs --db` reports it from real browser calls. The end of
+an utterance is detected after 700 ms of silence, which comes on top of these numbers.
+
+## Cost and free-tier limits
+
+Each call costs ₹0. What one demo call uses, measured: one Whisper request per utterance (billed as at
+least 10 s of audio), up to one LLM request per caller turn that needs phrasing, about 465 tokens each.
+The free tier gives each model 1,000 requests and 200K tokens a day (Whisper: 2,000 requests, 28,800
+audio seconds), so tokens run out first, at roughly a hundred full demo calls a day. The demo's own cap,
+`DAILY_VOICE_MINUTES_CAP=15` (about ten 90-second calls), is lower still. Limits seen on the key are
+logged at startup and daily, and shown at `GET /api/clients/me/limits`.
 
 ## Security for a public demo
 
-The call page is public and calls cost Sarvam credits, so:
+The call page is public and every call uses the Groq free-tier quota, so:
 
 - **Admin REST needs a per-business API key.** Every `/api/clients/*` route goes through
   `middleware/auth.js#requireApiKey` (`x-api-key` header) and reads/writes only `req.client`, never an id
@@ -137,14 +210,20 @@ The call page is public and calls cost Sarvam credits, so:
   `GET /demo-config` never returns a key.
 - **Origin check:** the browser `Origin` must be same-origin or listed in `ALLOWED_ORIGINS`, else the
   upgrade gets `403`.
-- **Demo caps** (env-configurable) are checked before any STT/TTS/LLM work starts; a refused call closes
+- **Demo caps** (env-configurable) are checked before any STT/LLM work starts; a refused call closes
   with `4429` after an `{type:"error", limit}` message the page shows:
-  - `DEMO_MAX_CALL_SECONDS=120`: the agent says goodbye and hangs up;
-  - `DEMO_MAX_CONCURRENT_CALLS=2`: counts every live call on the server;
-  - `DEMO_CALLS_PER_IP_PER_HOUR=3`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops;
+  - `DEMO_MAX_CALL_SECONDS=90`: the agent says goodbye and hangs up;
+  - `DEMO_MAX_CONCURRENT_CALLS=1`: counts every live call on the server;
+  - `DEMO_CALLS_PER_IP_PER_HOUR=2`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops;
   - `DAILY_VOICE_MINUTES_CAP=15`: each call reserves its maximum length up front and refunds the unused
     part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
     for today" with the `DEMO_VIDEO_URL` link.
+
+  - **Groq daily budget:** a demo call is refused ("demo limit reached for today") once the live LLM
+    or Whisper has used `GROQ_BUDGET_FRACTION` (0.8) of the day's requests (Groq's own counter, from
+    response headers) or tokens / audio seconds (counted by the server: Groq does not report daily
+    tokens). A Groq 429 is retried once if `retry-after` is 8 s or less; otherwise the caller hears a
+    short "busy" line, or a template reply when only the LLM is limited.
 
   Counters live in Redis when `REDIS_URL` is set, otherwise in MongoDB (so a sleeping Render instance does
   not reset the day's budget), otherwise in memory.
@@ -158,62 +237,62 @@ More in [`SECURITY.md`](SECURITY.md).
 ## Run it locally
 
 ```bash
+cd frontend && npm install && npm run build && cd ..   # the page, into frontend/dist
 cd backend
-cp .env.example .env        # set SARVAM_API_KEY for real voice; without it: echo STT/TTS + template replies
+cp .env.example .env        # set GROQ_API_KEY; without it: echo STT + template replies
 npm install
 npm run start:demo          # no MONGODB_URI -> in-memory MongoDB, demo wholesaler seeded, admin key printed
 ```
 
-Open <http://localhost:3000>, press **Call now**, allow the mic (headphones help), and try "Chawal ka
-rate kya hai, 20 bori chahiye", then offer less. With a real MongoDB: set `MONGODB_URI`, run
-`npm run seed:demo` once (it prints the demo business's admin key), then `npm start`.
+Open <http://localhost:3000> in Chrome or Edge, press **Call the shop**, allow the mic (headphones help),
+and try "Chawal ka rate kya hai, 20 bori chahiye", then offer less. For page work, `npm run dev` in
+`frontend/` serves it with hot reload and proxies the API and WebSocket to `:3000`.
 
-Admin panel: <http://localhost:3000/admin.html>, paste the business's key. Tabs: **Products** (add / edit /
-delete, all price fields, bulk tiers as `10@2300, 50@2260`, validated server-side), **Negotiation & voice**
-(the settings above, greeting, persona, default language, escalation keywords, FAQ), **Deals** (with
-margin above floor), **Customers** (with editable notes), **Calls** (transcripts).
+With a real MongoDB: set `MONGODB_URI`, run `npm run seed:demo` once (it prints the demo business's admin
+key), then `npm start`. Admin panel: <http://localhost:3000/admin.html>, paste the key. Tabs: Products
+(prices, bulk tiers, per-language unit words), Negotiation & voice, Deals, Customers, Calls (transcripts
+and per-turn timings).
 
 ## Deploy on Render (free)
 
 1. Create a free MongoDB Atlas cluster and copy its connection string.
 2. From `backend/`, run `MONGODB_URI="<atlas uri>" npm run seed:demo` once and keep the printed admin key.
-3. In the Sarvam dashboard, check your credit balance and set an alert or limit.
-4. Render → New → Blueprint → this repo. `render.yaml` creates one free Node web service with
-   `rootDir: backend`, `npm install`, `npm start` and health check `/healthz`.
-5. Fill in the `sync: false` values: `SARVAM_API_KEY`, `MONGODB_URI`, and optionally `DEMO_VIDEO_URL`,
-   `ALLOWED_ORIGINS`, `METRICS_TOKEN`. Providers and caps are already set in `render.yaml`.
+3. Create a Groq API key (free tier; no billing set up means no charges).
+4. Render → New → Blueprint → this repo. `render.yaml` creates one free Node web service (`rootDir:
+   backend`); its build installs the backend and builds the page; health check `/healthz` (reports
+   MongoDB and whether Groq answers).
+5. Fill in the `sync: false` values: `GROQ_API_KEY`, `MONGODB_URI`, and optionally `DEMO_VIDEO_URL`,
+   `ALLOWED_ORIGINS`, `METRICS_TOKEN`. Models and caps are already set in `render.yaml`.
 6. Put the service URL at the top of this README.
 
-The free instance sleeps after 15 idle minutes, and the first visit after that takes about a minute; the
-call page says "Waking up the server…" whenever the server takes more than 3 s to answer. The page picks
-`ws://` or `wss://` from the page's protocol.
+The free instance sleeps after 15 idle minutes; the first visit after that takes about a minute and the
+page says "Waking up the server…".
 
 ## Environment variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | 3000 | HTTP port (Render sets it) |
+| `GROQ_API_KEY` | – | Groq key (Whisper + LLM) |
+| `GROQ_LLM_MODEL` | `openai/gpt-oss-20b` | live phrasing + extraction model |
+| `GROQ_EVAL_MODEL` | `openai/gpt-oss-120b` | eval runs (a different model, so a separate daily quota) |
+| `GROQ_STT_MODEL` | `whisper-large-v3-turbo` | speech to text (`whisper-large-v3` if accuracy is poor) |
+| `GROQ_BUDGET_FRACTION` | 0.8 | share of a daily limit at which demo calls stop |
+| `GROQ_TPD_LIMIT` / `GROQ_STT_ASD_LIMIT` | 200000 / 28800 | daily tokens / audio seconds (not in Groq's headers) |
+| `GROQ_TIMEOUT_MS` / `GROQ_STT_TIMEOUT_MS` | 8000 / 10000 | request timeouts |
+| `GROQ_REASONING_HEADROOM_TOKENS` | 128 | extra completion tokens for gpt-oss reasoning |
+| `LLM_PHRASE_ACTIONS` | `counter,hold,accept,final_offer,walk_away_ok` | actions the LLM phrases (others use templates) |
+| `STT_PROVIDER` / `TTS_PROVIDER` / `DIALOGUE_PROVIDER` | `echo` / `echo` / `stub` | `groq` / `echo` / `groq` in production |
 | `MONGODB_URI` | – | required for calls and admin (`start:demo` starts an in-memory one) |
 | `REDIS_URL` | – | optional: config-cache invalidation across instances, demo counters |
-| `STT_PROVIDER` / `TTS_PROVIDER` | `echo` | `sarvam` \| `deepgram` \| `echo` |
-| `DIALOGUE_PROVIDER` | `stub` | `sarvam` \| `groq` \| `stub` (templates only) |
-| `SARVAM_API_KEY` | – | Sarvam key (STT, TTS, LLM) |
-| `SARVAM_STT_MODEL` / `_LANGUAGE` / `_MODE` | `saaras:v4` / `hi-IN` / `codemix` | realtime STT |
-| `SARVAM_TTS_MODEL` | `bulbul:v4-flash` | TTS model |
-| `SARVAM_TTS_SPEAKER_EN` / `_HI` / `_HINGLISH` | `simran_en_customer` / `shubh_enhi_ads` / `shubh_enhi_ads` | voice per reply language |
-| `SARVAM_TTS_PACE` | 1.1 | speaking pace |
-| `SARVAM_LLM_MODEL` / `SARVAM_LLM_TIMEOUT_MS` | `sarvam-105b` / 8000 | phrasing + extraction LLM |
-| `GROQ_API_KEY`, `GROQ_MODEL`, `DEEPGRAM_*` | – | fallback providers |
+| `DEMO_MAX_CALL_SECONDS` | 90 | demo call length |
+| `DEMO_MAX_CONCURRENT_CALLS` | 1 | live calls allowed when a demo call starts |
+| `DEMO_CALLS_PER_IP_PER_HOUR` | 2 | demo calls per caller IP per hour |
+| `DAILY_VOICE_MINUTES_CAP` | 15 | demo voice minutes per UTC day |
+| `DEMO_VIDEO_URL` | – | link shown when the daily limit is reached |
+| `VAD_SILENCE_MS` | 700 | silence that ends an utterance |
+| `VAD_BROWSER_BARGE_IN_MS` / `_ENERGY_FACTOR` | 300 / 2.5 | loud speech within 1 s that interrupts the agent |
 | `TRUST_PROXY` | 1 | proxy hops in front; 0 with no proxy |
 | `ALLOWED_ORIGINS` | – | extra browser origins for WS + CORS |
-| `WS_AUTH_TIMEOUT_MS` | 5000 | time allowed for the auth message |
-| `DEMO_MAX_CALL_SECONDS` | 120 | demo call length |
-| `DEMO_MAX_CONCURRENT_CALLS` | 2 | live calls allowed when a demo call starts |
-| `DEMO_CALLS_PER_IP_PER_HOUR` | 3 | demo calls per caller IP per hour |
-| `DAILY_VOICE_MINUTES_CAP` | 15 | demo voice minutes per UTC day |
-| `DEMO_VIDEO_URL` | – | link shown when the daily cap is reached |
-| `MAX_CONCURRENT_CALLS`, `…_PER_IP`, `…_PER_CLIENT`, `MAX_CALLS_PER_IP_PER_MIN` | 20, 3, 5, 6 | keyed-call caps |
-| `CLIENT_RATE_LIMIT_MAX` / `_WINDOW_MS` | 60 / 60000 | REST limit per business |
 | `AI_DISCLOSURE` | English sentence | spoken before every greeting |
 | `METRICS_TOKEN` | – | bearer token for `/metrics` (open if unset) |
 | `RETENTION_DAYS` | 30 | TTL for stored calls and turns |
@@ -222,75 +301,87 @@ Full list with comments: [`backend/.env.example`](backend/.env.example).
 
 ## Interfaces
 
-**WebSocket `/call/connect`**: binary frames both ways are mono Int16LE PCM at 16 kHz. Client → server
-text: the auth message (first), `{type:"mode",value:"agent"|"echo"}`, `{type:"start"}`, `{type:"stop"}`.
-Server → client: `ready` (with the AI/recording `disclosure`), `partial_transcript`, `transcript`,
-`agent_text` (its `intent` is the engine action), `negotiation` (`action`, `product`, `unit`, `qty`,
-`price`), `agent_speaking`, `interrupted`, `call_should_end` (`reason`: `escalated`, `demo_time_limit`,
-`max_duration`, `turn_limit`, `stt_error`, `stt_unavailable`, `server_shutdown`), `error` (`code`,
-`reason`, optional `limit`: `daily_limit` | `busy` | `ip_limit`). Close codes: `4401` auth failed, `4429`
-over a cap, `4503` auth lookup unavailable, `1009` frame too large. Limits: 64 KB per message, 32 KB per
-audio frame, 100 audio frames/s, 200 turns, 15 minutes per keyed call (120 s for demo calls).
+**WebSocket `/call/connect`**: binary frames from the browser are mono Int16LE PCM at 16 kHz. Client →
+server text: the auth message (first), `{type:"voice",value:"browser",hindiVoice}`,
+`{type:"language",value:"auto"|"hi"|"en"|"hinglish"}`, `{type:"mode",value:"agent"|"echo"}`,
+`{type:"start"}`, `{type:"stop"}`, and `speech_start` (`id`, `ms`) / `speech_end` (`id`) from the
+browser's voice. Server → client: `ready` (with the AI/recording `disclosure`), `transcript` (with
+Whisper's `language`), `agent_sentence` (`id`, `index`, `text`, `language`), `agent_text` (whole reply,
+`final`), `negotiation` (`action`, `product`, `unit`, `qty`, `price`, buyer's `offer`), `agent_speaking`,
+`interrupted`, `turn_metrics` (timings, tokens and the Behind the scenes detail), `call_should_end`,
+`error`. Close codes: `4401` auth failed, `4429` over a cap, `4503` auth lookup unavailable.
 
-**REST** (all need `x-api-key`): `GET /api/clients/me`, `PATCH /api/clients/me/config` (`greeting`,
-`voicePersona`, `language`, `products`, `negotiation`, `faqKnowledgeBase`, `escalationKeywords`),
-`GET /me/calls`, `GET /me/deals`, `GET /me/customers`, `PATCH /me/customers/:id` (`name`, `phone`,
-`notes`), `GET /me/analytics`. Public: `GET /demo-config`, `/healthz`, `/readyz`, `/metrics`.
+**REST** (all need `x-api-key`): `GET /api/clients/me`, `PATCH /api/clients/me/config`, `GET /me/calls`
+(with per-turn timings), `GET /me/deals`, `GET /me/customers`, `PATCH /me/customers/:id`,
+`GET /me/analytics`, `GET /me/limits` (Groq limits and today's usage). Public: `GET /demo-config` (rate
+list without floor or cost prices), `/eval/results`, `/healthz`, `/readyz`, `/metrics`.
 
 ## Tests
 
 ```bash
 cd backend
-npm test             # 65 tests, offline: mock STT/TTS/LLM, mongodb-memory-server, no keys
+npm test             # 92 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
+cd ../frontend && npm run build   # type check + build
 ```
 
-Covered: the number parser (Hindi / English / Hinglish / Devanagari), buyer-turn parsing, language
-detection, the engine (including the 5,000-negotiation floor property test), the floor guard and its
-templates, the LLM extraction fallback, Sarvam STT/TTS wire format against a fake socket, Sarvam/Groq chat
-requests, demo caps and the daily budget, WS and REST auth, tenant isolation, product validation,
-customer and deal persistence, barge-in, backpressure and the demo time limit. CI runs lint, coverage,
-`npm audit` and gitleaks (`.github/workflows/ci.yml`).
+Covered: the number parser, buyer-turn parsing, language detection, the engine (including the
+5,000-negotiation floor property test), the guard (the exact gpt-oss reply that offered a discount plus
+30 bad replies in three languages), Groq requests, rate-limit headers, 429 handling and the daily budget,
+sentence streaming, per-sentence guarding, barge-in cancelling the LLM stream, demo caps, WS and REST
+auth, tenant isolation, and customer and deal persistence. CI runs lint, coverage, `npm audit`, the page
+build and gitleaks.
+
+Live checks with the real key: `node scripts/groq-turn.mjs` (one negotiation per model, tokens and
+latency), `node scripts/whisper-check.mjs file.wav`, `node scripts/voice-call.mjs a.wav b.wav` (a full
+voice call without a browser).
 
 ## Layout
 
 ```
 backend/
-  scripts/   create-client.mjs, seed-demo.mjs, demo-start.mjs, eval-negotiation.mjs
-  eval/      results.md (negotiation eval), loadtest.mjs + lib.mjs (WebSocket load test)
+  scripts/   seed-demo, create-client, demo-start, eval-negotiation, latency-report, voice-call,
+             groq-turn, whisper-check
+  eval/      results.md, benchmark.md, results-before/after.md, latency.md, loadtest.mjs
   src/
-    ws/          CallHandler, demo limiter, call-slot limiter, audio helpers
-    middleware/  auth.js: API-key resolution (REST + WS) and requireApiKey
+    ws/          CallHandler (browser voice, barge-in, turn metrics), demo and call-slot limiters
+    middleware/  auth.js: API-key resolution (REST + WS)
     services/
-      negotiation/  NegotiationEngine, pricing, parser, numbers, language, guard, phrasing
-      dialogue/     DialogueManager; Sarvam + Groq chat providers; conversation state
-      stt/ tts/     Sarvam (primary), Deepgram (fallback), echo stubs; provider interfaces
+      groq/         client (keep-alive pool, 429 retry), GroqLlm (streaming), quota, Whisper languages
+      negotiation/  NegotiationEngine, pricing, parser, numbers, language, units, guard, commitments,
+                    phrasing (prompt + examples), explain
+      speech/       sentence splitter for streamed replies
+      dialogue/     DialogueManager, conversation state
+      stt/ tts/     Groq Whisper, echo stubs; provider interfaces (TTS: mock only, the browser speaks)
       calls/        post-call persistence queue (calls, deals, customers)
-    models/       Client (products, negotiation, isPublicDemo, apiKey), CallSession, Deal, Customer
+    models/       Client, CallSession + CallTurn, Deal, Customer
     demo/         seed data: 20-product Indore wholesaler
-    api/          REST routes scoped to req.client
-frontend/      Vite + TypeScript page (index.html call page, how.html, src/), built to dist/; public/ has the admin panel and AudioWorklet
-render.yaml    Render free blueprint
-bargain/       an earlier Python (FastAPI) prototype of the same idea; not used by this service or the Render deploy
+frontend/    Vite + TypeScript: index.html (call), how.html, src/; public/ has the admin panel and the
+             AudioWorklet; built to dist/
+render.yaml  Render free blueprint
+bargain/     an earlier Python (FastAPI) prototype; not used by this service
 ```
 
-## Limits and what is not verified
+## Known issues and what is not verified
 
-- **Not yet run against the live Sarvam APIs.** The STT/TTS/LLM request shapes follow docs.sarvam.ai and
-  are tested against fakes. Three details the docs do not spell out are handled defensively: the raw JSON
-  of realtime STT `transcript.*` events (text read from `text` or `data.text`), whether `linear16` TTS audio
-  ever carries a WAV header (stripped if present), and the exact bulbul:v4-flash speaker ids (the defaults
-  are the docs' examples; set `SARVAM_TTS_SPEAKER_*` from the voices page).
-- Hinglish replies are written in Roman script and spoken with `hi-IN`; how natural Bulbul sounds on them
-  has not been checked by ear.
+- **Voice quality depends on the caller's browser.** Some browsers have no Hindi voice; the agent then
+  answers in romanised Hinglish read by an English voice.
+- **Whisper on real Hindi and Hinglish speech is not measured yet.** The scripted calls used the Windows
+  English text-to-speech voice as the caller; on romanised Hinglish it produced "Shual Karate Kia Hai"
+  for "chawal ka rate kya hai". Switch `GROQ_STT_MODEL` to `whisper-large-v3` if real callers show the
+  same.
+- **Barge-in thresholds** were tuned with a recorded caller in headless Edge, not with laptop speakers
+  and a real room; the server logs the mic level whenever the caller talks over the agent without
+  interrupting it, to tune `VAD_BROWSER_BARGE_IN_*`.
+- Groq does not report daily tokens, so the server counts them; tokens used by other programs on the same
+  key are not seen.
 - The rule parser is keyword-based: unusual phrasing falls back to the LLM extractor or a clarifying
-  question. Devanagari number words beyond the listed subset are not parsed (digits are).
-- Eval buyers are scripted bots, and eval latency comes from a mock.
-- Per-IP caps are easy to dodge with many IPs; the concurrency cap and the daily budget are the real ceiling.
-- One instance; keyed-call caps are per process.
-- [`docs/architecture.md`](docs/architecture.md) and the ADRs describe the earlier receptionist version;
-  their pipeline, auth and caching parts still apply.
+  question.
+- Eval buyers are scripted bots.
+- No English subtitle under Hindi captions: on Groq it would cost an extra LLM request per turn.
+- Per-IP caps are easy to dodge with many IPs; the concurrency cap and the daily budgets are the real
+  ceiling. One instance; keyed-call caps are per process.
 
 ## Load test
 

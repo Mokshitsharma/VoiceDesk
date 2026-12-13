@@ -20,10 +20,10 @@ bargain over rice, atta, oil, sugar or dal in Hindi, English or Hinglish. The ag
 
 You can interrupt it mid-sentence, just like a real call.
 
-**How it works:** your browser streams audio over a WebSocket. Sarvam saaras:v4 turns speech into
-text, the negotiation engine decides the price, sarvam-105b phrases it, and Bulbul v4 Flash speaks it.
+**How it works:** your browser streams audio over a WebSocket. Groq Whisper turns speech into text,
+the negotiation engine decides the price, an LLM on Groq phrases it, and your browser speaks it.
 
-Allow microphone access, then press **Call now**. Headphones work best. Calls are capped at
-2 minutes, 3 calls per network per hour, and a daily total.
+Allow microphone access, then press **Call the shop**. Headphones work best. Calls are capped at
+90 seconds, 2 calls per network per hour, and a daily total.
 
-**Code:** [github.com/Mokshitsharma/VoiceDesk---AI-Voice-calling-agent](https://github.com/Mokshitsharma/VoiceDesk---AI-Voice-calling-agent)
+**Code:** [github.com/Mokshitsharma/VoiceDesk](https://github.com/Mokshitsharma/VoiceDesk)

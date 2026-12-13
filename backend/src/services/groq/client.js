@@ -18,9 +18,10 @@ export async function prewarmGroq({ fetchImpl = pooledFetch } = {}) {
   if (!config.groq.apiKey) return null;
   const t0 = performance.now();
   try {
-    const res = await fetchImpl(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${config.groq.apiKey}` } });
+    const res = await fetchImpl(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${config.groq.apiKey}` }, signal: AbortSignal.timeout(3000) });
     await res.arrayBuffer().catch(() => {});
-    return Math.round(performance.now() - t0);
+    // The connection is open either way; a non-2xx (bad key) still means Groq is not usable.
+    return res.ok ? Math.round(performance.now() - t0) : null;
   } catch {
     return null;
   }

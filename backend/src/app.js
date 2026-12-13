@@ -21,6 +21,18 @@ import { breakers } from './util/circuitBreaker.js';
 import { postCallQueue } from './services/calls/postCall.js';
 import { admitDemoCall, releaseDemoCall, demoSecondsLeft } from './ws/demoLimiter.js';
 import { liveBudgetOk } from './services/groq/quota.js';
+import { prewarmGroq } from './services/groq/client.js';
+
+/** Groq reachability for /healthz: GET /models (no quota used), at most once a minute. */
+let groqCheck = { at: 0, value: null };
+async function groqReachable() {
+  if (!config.groq.apiKey) return { configured: false };
+  if (Date.now() - groqCheck.at > 60_000) {
+    const ms = await prewarmGroq();
+    groqCheck = { at: Date.now(), value: { configured: true, reachable: ms != null, ms } };
+  }
+  return { ...groqCheck.value, checkedAt: new Date(groqCheck.at).toISOString() };
+}
 import { Client } from './models/Client.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -152,8 +164,9 @@ export function createServer({
   });
 
   // Liveness: the process is up.
-  app.get('/healthz', (_req, res) =>
-    res.json({ ok: true, mongo: mongoReady(), providers: config.providers, uptime: process.uptime() }),
+  // Liveness also reports MongoDB and whether Groq answers (never fails the check on Groq).
+  app.get('/healthz', async (_req, res) =>
+    res.json({ ok: true, mongo: mongoReady(), groq: await groqReachable(), providers: config.providers, uptime: process.uptime() }),
   );
   // Readiness: can take new calls (DB up, not draining).
   app.get('/readyz', (_req, res) => {

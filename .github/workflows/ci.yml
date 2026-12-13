@@ -25,6 +25,22 @@ jobs:
       - run: npm run coverage
       - run: npm audit --omit=dev --audit-level=high
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # Type check (tsc) and Vite build of the call and How it works pages.
+      - run: npm run build
+
   secrets:
     runs-on: ubuntu-latest
     steps:
