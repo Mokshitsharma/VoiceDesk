@@ -55,7 +55,9 @@ export const config = {
     apiKey: process.env.GROQ_API_KEY || '',
     llmModel: process.env.GROQ_LLM_MODEL || 'openai/gpt-oss-20b', // live calls
     // A different model for the eval, so test runs draw on a separate per-model daily quota.
-    evalModel: process.env.GROQ_EVAL_MODEL || 'qwen/qwen3.8-27b',
+    // Eval runs use a different model from the live one (separate daily quota). gpt-oss-120b
+    // phrases like the live gpt-oss-20b (0 guard rewrites in eval/benchmark.md); qwen did not.
+    evalModel: process.env.GROQ_EVAL_MODEL || 'openai/gpt-oss-120b',
     sttModel: process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo',
     timeoutMs: num(process.env.GROQ_TIMEOUT_MS, 8000),
     // Extra max_completion_tokens for gpt-oss's reasoning, on top of the reply budget.
