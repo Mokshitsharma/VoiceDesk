@@ -18,6 +18,7 @@ import { prewarmGroq } from '../services/groq/client.js';
 import { splitSentences } from '../services/speech/sentences.js';
 import { explainDecision } from '../services/negotiation/explain.js';
 import { observe } from '../util/metrics.js';
+import { azureTtsAvailable, synthesizeSentence, moodFor } from '../services/tts/AzureTts.js';
 
 /** Mic frames kept while the agent talks (browser voice): the barge-in window, handed to STT if the caller cuts in. */
 const BARGE_KEEP_MS = 1000;
@@ -41,6 +42,9 @@ export function isEchoOf(text, agentTexts) {
 }
 const round = (v) => (v == null ? null : Math.round(v));
 
+/** "hi-IN-MadhurNeural" -> "Madhur". */
+const voiceName = (v) => /-([A-Za-z]+?)(?:Multilingual)?Neural$/.exec(v)?.[1] || v;
+
 /** A typed profile name made safe to speak and to put in a prompt: letters only, two words. */
 export function spokenName(name) {
   const words = String(name ?? '').normalize('NFKC').replace(/[^\p{L}\p{M}\s]/gu, ' ').trim().split(/\s+/).filter((w) => w.length >= 2);
@@ -49,6 +53,8 @@ export function spokenName(name) {
 }
 
 const DEFAULT_CONFIG = new Client().config.toObject();
+// After this many server-voice failures in a row, the rest of the call uses the browser's voice.
+const MAX_VOICE_FAILURES = 3;
 
 const TIME_UP = {
   hinglish: 'Demo ka time khatam ho gaya. Call karne ke liye shukriya!',
@@ -133,6 +139,9 @@ export class CallHandler {
     this.bargeStats = { peak: 0, run: 0 };
     this.echoLevel = 0; // browser voice: mic energy of the agent's own voice coming back
     this.recentAgent = []; // { text, at } said by the agent, for the echo check
+    this.serverVoice = false; // browser voice + Azure audio per sentence (see #onVoice)
+    this.voiceFailures = 0;
+    this.voiceReady = null; // the pending voice decision, if the page asked for server audio
 
     ws.on('message', (data, isBinary) => this.#onMessage(data, isBinary));
     ws.on('close', () => this.#onClose());
@@ -194,11 +203,10 @@ export class CallHandler {
           // Open the Groq connection while the greeting plays, so the first Whisper and LLM
           // requests skip the TLS handshake (no tokens, no request quota used).
           if (!this.deps.createStt && !this.deps.llm) prewarmGroq().then((ms) => ms != null && this.log.debug({ ms }, 'groq prewarmed'));
-          // AI + recording disclosure is always spoken first (cannot be disabled per client).
-          const name = this.dialogue.customer.name;
-          const greeting = name && this.clientConfig.greetingKnown ? this.clientConfig.greetingKnown.replace('{name}', name) : this.clientConfig.greeting;
-          const intro = [config.security.aiDisclosure, greeting].filter(Boolean).join(' ');
-          this.#speak(intro, 'greeting');
+          // The greeting waits for the voice decision: the Hindi server voice gets Devanagari.
+          const greet = () => !this.closed && this.#speak(this.#intro(), 'greeting');
+          if (this.voiceReady) this.voiceReady.then(greet);
+          else greet();
         }
         break;
       case 'stop':
@@ -210,6 +218,8 @@ export class CallHandler {
         if (msg.value === 'browser') {
           this.browserVoice = true;
           this.dialogue.romanOnly = msg.hindiVoice === false;
+          // The page can play server audio: use the Azure voice if it is set up and in budget.
+          if (msg.serverAudio === true) this.voiceReady = this.#onVoice();
         }
         break;
       case 'language':
@@ -245,6 +255,44 @@ export class CallHandler {
     }
   }
 
+  /**
+   * Decides the call's voice: Azure (one fixed Hindi voice) when a key is set and this month's
+   * character cap is not reached; else the browser keeps speaking. Tells the page either way.
+   */
+  async #onVoice() {
+    let ok = false;
+    try {
+      ok = this.deps.synthesize ? true : await azureTtsAvailable();
+    } catch (err) {
+      this.log.warn({ err: err.message }, 'azure tts budget check failed');
+    }
+    this.serverVoice = ok;
+    if (ok) {
+      this.dialogue.romanOnly = false;
+      this.dialogue.devanagari = true;
+      if (this.dialogue.language === 'hinglish') this.dialogue.language = 'hi';
+    }
+    this.#send({ type: 'voice_info', server: ok, name: ok ? voiceName(config.azureTts.voice) : null });
+  }
+
+  /** The reply language right now; Hinglish is written in Devanagari for the Hindi server voice. */
+  #replyLang() {
+    const l = this.dialogue.language || this.clientConfig.language || 'hinglish';
+    return l === 'hinglish' && this.dialogue.devanagari ? 'hi' : l;
+  }
+
+  /** AI + recording disclosure, always first (cannot be disabled per client), then the greeting. */
+  #intro() {
+    const hi = this.dialogue.devanagari;
+    const name = this.dialogue.customer.name;
+    const c = this.clientConfig;
+    const known = hi ? c.greetingKnownHi || c.greetingKnown : c.greetingKnown;
+    const plain = hi ? c.greetingHi || c.greeting : c.greeting;
+    const greeting = name && known ? known.replace('{name}', name) : plain;
+    const disclosure = hi && config.security.aiDisclosureHi ? config.security.aiDisclosureHi : config.security.aiDisclosure;
+    return [disclosure, greeting].filter(Boolean).join(' ');
+  }
+
   #attachStt() {
     if (!this.deps.createStt && !sttAvailable()) {
       this.log.warn('stt circuit open — ending call politely');
@@ -277,7 +325,7 @@ export class CallHandler {
       // Free-tier limit (429 after one retry, or today's budget used up): say so, then end.
       if (err.code === 'RATE_LIMITED' || err.code === 'BUDGET_EXHAUSTED') {
         this.log.warn({ err: err.message }, 'stt over its limit — busy line, ending call');
-        const lang = this.dialogue.language || this.clientConfig.language || 'hinglish';
+        const lang = this.#replyLang();
         this.#speak(TEXTS.busy[lang] || TEXTS.busy.hinglish, 'busy').finally(() => this.#endCall(err.code === 'BUDGET_EXHAUSTED' ? 'daily_limit' : 'busy'));
         return;
       }
@@ -527,13 +575,39 @@ export class CallHandler {
     sp.sentences.push(text);
     sp.chars += text.length;
     this.recentAgent.push({ text, at: Date.now() });
-    this.#send({ type: 'agent_sentence', id: sp.id, index: sp.sentences.length - 1, text, language: this.dialogue.language || this.clientConfig.language || 'hinglish' });
+    const index = sp.sentences.length - 1;
+    const audio = this.serverVoice;
+    this.#send({ type: 'agent_sentence', id: sp.id, index, text, language: this.#replyLang(), audio });
+    if (audio) this.#sendAudio(sp, index, text);
+  }
+
+  /** Server voice: the sentence's MP3, sent when ready; on failure the page speaks it itself. */
+  #sendAudio(sp, index, text) {
+    const mood = moodFor(sp.intent === 'reply' ? this.dialogue.currentIntent : sp.intent);
+    const synth = this.deps.synthesize || synthesizeSentence;
+    Promise.resolve()
+      .then(() => synth(text, { mood, signal: sp.abort.signal }))
+      .then((buf) => {
+        this.voiceFailures = 0;
+        if (sp.abort.signal.aborted) return;
+        this.#send({ type: 'agent_audio', id: sp.id, index, mood, mime: 'audio/mpeg', data: Buffer.from(buf).toString('base64') });
+      })
+      .catch((err) => {
+        if (sp.abort.signal.aborted) return;
+        this.log.warn({ err: err.message, code: err.code }, 'server voice failed — the page speaks this sentence');
+        this.#send({ type: 'agent_audio', id: sp.id, index, error: true });
+        if (++this.voiceFailures >= MAX_VOICE_FAILURES && this.serverVoice) {
+          this.serverVoice = false;
+          this.#send({ type: 'voice_info', server: false, name: null });
+        }
+      });
   }
 
   /** If the browser never reports speech_end (tab hidden, no voices), stop waiting after a while. */
   #armSpeechTimeout(sp) {
     if (!sp.sentences.length) return this.#finishSpeech(sp);
-    const ms = Math.max(2000, sp.chars * 90) + 3000;
+    // Server voice: allow for the audio being made before the page can play it.
+    const ms = Math.max(2000, sp.chars * 90) + (this.serverVoice ? 7000 : 3000);
     sp.timer = setTimeout(() => this.#finishSpeech(sp), ms);
     sp.timer.unref?.();
   }
@@ -594,7 +668,7 @@ export class CallHandler {
   async #timeUp() {
     if (this.closed || this.ending) return;
     if (this.isPublicDemo && this.mode === 'agent') {
-      const lang = this.dialogue.language || this.clientConfig.language || 'hinglish';
+      const lang = this.#replyLang();
       await this.#speak(TIME_UP[lang] || TIME_UP.hinglish, 'time_up').catch(() => {});
       return this.#endCall('demo_time_limit');
     }

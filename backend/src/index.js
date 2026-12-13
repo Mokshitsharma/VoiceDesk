@@ -8,6 +8,7 @@ import { configureDemoLimiter } from './ws/demoLimiter.js';
 import mongoose from 'mongoose';
 import { RedisCounterStore, MongoCounterStore } from './util/counterStore.js';
 import { configureQuota, startLimitLogging } from './services/groq/quota.js';
+import { configureAzureTts } from './services/tts/AzureTts.js';
 import { GroqLlm } from './services/groq/GroqLlm.js';
 
 async function main() {
@@ -21,10 +22,12 @@ async function main() {
     // Demo rate limits survive restarts / span instances when Redis is there; memory otherwise.
     configureDemoLimiter({ store: new RedisCounterStore(redis) });
     configureQuota({ store: new RedisCounterStore(redis) });
+    configureAzureTts({ store: new RedisCounterStore(redis) });
   } else if (mongoose.connection.readyState === 1) {
     // No Redis: keep demo counters in MongoDB so a sleeping/restarted instance keeps today's usage.
     configureDemoLimiter({ store: new MongoCounterStore(mongoose.connection.db) });
     configureQuota({ store: new MongoCounterStore(mongoose.connection.db) });
+    configureAzureTts({ store: new MongoCounterStore(mongoose.connection.db) });
   }
 
   // Groq's free limits may change: read them from the headers now and once a day, and log them.

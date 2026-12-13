@@ -6,7 +6,7 @@ export const MAX_HISTORY_TURNS = 4;
 
 const REGISTER = {
   hinglish: 'Hinglish in Roman script, like an Indore shopkeeper',
-  hi: 'Hindi in Devanagari script',
+  hi: 'everyday spoken Hindi in Devanagari script, the way an Indore shopkeeper talks (common trade words like rate, order, packet written in Devanagari)',
   en: 'simple Indian English',
 };
 

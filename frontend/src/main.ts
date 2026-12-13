@@ -52,6 +52,7 @@ const els = {
   again: $<HTMLButtonElement>('againBtn'),
   saveSlip: $<HTMLButtonElement>('saveSlip'),
   creditModel: $('creditModel'),
+  creditVoice: $('creditVoice'),
 };
 
 type Lang = 'auto' | 'hi' | 'en' | 'hinglish';
@@ -364,6 +365,9 @@ function onEvent(e: ServerEvent) {
       break;
     case 'error':
       if (e.limit === 'daily_limit') endReason = 'daily_limit';
+      break;
+    case 'voice_info':
+      els.creditVoice.textContent = e.server && e.name ? `voice: ${e.name} by Azure AI Speech` : 'voice by your browser';
       break;
     case 'prices_applied':
       els.sellerStatus.textContent = e.restarted?.length

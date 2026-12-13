@@ -42,6 +42,9 @@ export const DEMO_SHOPS = {
     sellerRole: 'salesperson at a wholesale-and-retail store',
     greeting: 'Namaste, Malwa Mart, Indore. Chawal, atta, dal, tel se lekar TV aur fridge tak, sab milta hai. Bataiye kya chahiye? Aur aapka shubh naam?',
     greetingKnown: 'Namaste {name} ji, Malwa Mart, Indore. Chawal, atta, dal, tel se lekar TV aur fridge tak, sab milta hai. Bataiye kya chahiye?',
+    // The same greetings in Devanagari, for the Hindi server voice.
+    greetingHi: 'नमस्ते, मालवा मार्ट, इंदौर। चावल, आटा, दाल, तेल से लेकर टीवी और फ्रिज तक, सब मिलता है। बताइए क्या चाहिए? और आपका शुभ नाम?',
+    greetingKnownHi: 'नमस्ते {name} जी, मालवा मार्ट, इंदौर। चावल, आटा, दाल, तेल से लेकर टीवी और फ्रिज तक, सब मिलता है। बताइए क्या चाहिए?',
     voicePersona: 'friendly, sharp Indori shopkeeper; respectful; packaged goods have a fixed shelf price, cases and bulk can be discussed',
     language: 'hinglish',
     negotiation: { maxRounds: 4, concessionStyle: 'normal', openingMarginPct: 0, allowFinalOffer: true },
@@ -60,10 +63,10 @@ export const DEMO_SHOPS = {
     categories: CATEGORIES,
     products: STORE_PRODUCTS,
     faq: [
-      { question: 'shop timing open close kab khulti', answer: 'Malwa Mart subah das se raat nau baje tak khula hai, Ravivaar band.' },
-      { question: 'shop location address kahan where', answer: 'Hum Siyaganj, Indore mein hain. Yeh demo ki dukaan hai, asli nahi.' },
-      { question: 'warranty guarantee', answer: 'Electronics par company warranty milti hai, bill ke saath.' },
-      { question: 'case carton peti quantity', answer: 'Case rate bulk quantity par lagta hai, rate list mein har item ke saath likha hai.' },
+      { question: 'shop timing open close kab khulti', answer: 'Malwa Mart subah das se raat nau baje tak khula hai, Ravivaar band.', answerHi: 'मालवा मार्ट सुबह दस से रात नौ बजे तक खुला है, रविवार बंद।' },
+      { question: 'shop location address kahan where', answer: 'Hum Siyaganj, Indore mein hain. Yeh demo ki dukaan hai, asli nahi.', answerHi: 'हम सियागंज, इंदौर में हैं। यह डेमो की दुकान है, असली नहीं।' },
+      { question: 'warranty guarantee', answer: 'Electronics par company warranty milti hai, bill ke saath.', answerHi: 'इलेक्ट्रॉनिक्स पर कंपनी की वारंटी मिलती है, बिल के साथ।' },
+      { question: 'case carton peti quantity', answer: 'Case rate bulk quantity par lagta hai, rate list mein har item ke saath likha hai.', answerHi: 'केस रेट थोक मात्रा पर लगता है, रेट लिस्ट में हर आइटम के साथ लिखा है।' },
     ],
   },
 };
@@ -108,6 +111,8 @@ export function shopConfig(shopId, edits = [], validate) {
       sellerRole: shop.sellerRole,
       greeting: shop.greeting,
       greetingKnown: shop.greetingKnown,
+      greetingHi: shop.greetingHi,
+      greetingKnownHi: shop.greetingKnownHi,
       voicePersona: shop.voicePersona,
       language: shop.language,
       negotiation: shop.negotiation,

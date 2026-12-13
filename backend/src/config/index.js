@@ -32,6 +32,18 @@ export const config = {
     dialogue: process.env.DIALOGUE_PROVIDER || 'stub', // groq | stub
   },
 
+  // The agent's voice on live calls: Azure Speech (free F0 tier, 500k characters a month) when
+  // AZURE_SPEECH_KEY is set; otherwise, or once this month's cap is used, the browser speaks.
+  azureTts: {
+    key: process.env.AZURE_SPEECH_KEY || '',
+    region: process.env.AZURE_SPEECH_REGION || 'centralindia',
+    voice: process.env.AZURE_TTS_VOICE || 'hi-IN-MadhurNeural',
+    // Stop using Azure for the month a little before the free 500k characters run out.
+    monthlyCharCap: num(process.env.AZURE_TTS_MONTHLY_CHAR_CAP, 450_000),
+    format: 'audio-24khz-48kbitrate-mono-mp3',
+    timeoutMs: num(process.env.AZURE_TTS_TIMEOUT_MS, 8000),
+  },
+
   // Caps on /call/connect — each call opens a paid STT websocket + per-turn
   // paid TTS/LLM calls. Per-IP/global stay as defense-in-depth against a
   // leaked key or raw abuse; per-client is the primary cap now that every
@@ -96,6 +108,8 @@ export const config = {
     // Spoken before the business greeting on every agent call.
     aiDisclosure:
       process.env.AI_DISCLOSURE ?? 'You are speaking with an automated AI assistant, and this call may be recorded.',
+    // The same notice in Devanagari, spoken when the Hindi server voice (Azure) is on.
+    aiDisclosureHi: process.env.AI_DISCLOSURE_HI ?? 'यह एक AI डेमो कॉल है, और कॉल रिकॉर्ड हो सकती है।',
   },
 
   // Per-call resource limits (backpressure + memory).
