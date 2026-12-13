@@ -127,8 +127,9 @@ export const config = {
     callsPerIpPerHour: num(process.env.DEMO_CALLS_PER_IP_PER_HOUR, 2),
     dailyVoiceMinutesCap: num(process.env.DAILY_VOICE_MINUTES_CAP, 15),
     videoUrl: process.env.DEMO_VIDEO_URL || '',
-    // Demo calls need the visitor's profile (name, email, role) first: DEMO_REQUIRE_PROFILE=false turns it off.
+    // Demo calls need the visitor's profile (name, mobile, email, role) first: DEMO_REQUIRE_PROFILE=false turns it off.
     requireProfile: process.env.DEMO_REQUIRE_PROFILE !== 'false',
-    leadsPerIpPerHour: num(process.env.DEMO_LEADS_PER_IP_PER_HOUR, 5),
+    // Demo calls per account (mobile number) per India day; then "try again tomorrow".
+    callsPerAccountPerDay: num(process.env.DEMO_CALLS_PER_ACCOUNT_PER_DAY, 3),
   },
 };

@@ -25,7 +25,7 @@ import { prewarmGroq } from './services/groq/client.js';
 import { publicShops, shopConfig, SHOP_IDS } from './demo/shops.js';
 import { validateProducts } from './services/negotiation/pricing.js';
 import { extractPhone } from './services/negotiation/parser.js';
-import { Lead, LEAD_ROLES, newLeadToken, hashLeadToken, findLeadByToken as defaultFindLead } from './models/Lead.js';
+import { Lead, LEAD_ROLES, newLeadToken, hashLeadToken, findLeadByToken as defaultFindLead, takeAccountCall as defaultTakeAccountCall } from './models/Lead.js';
 
 /** Groq reachability for /healthz: GET /models (no quota used), at most once a minute. */
 let groqCheck = { at: 0, value: null };
@@ -91,6 +91,7 @@ export function createServer({
   resolveApiKey = defaultResolveApiKey,
   resolveDemoClient = defaultResolveDemoClient,
   findLead = defaultFindLead,
+  takeAccountCall = defaultTakeAccountCall,
   mongoReady = defaultMongoReady,
   handlerDeps = {},
 } = {}) {
@@ -163,15 +164,9 @@ export function createServer({
     });
   });
 
-  // The visitor's profile before the demo. Returns a token the page keeps; demo calls send it.
-  const leadLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000,
-    limit: () => config.demo.leadsPerIpPerHour,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    message: { error: 'Too many profiles from this network. Try again in an hour.' },
-  });
-  app.post('/demo/lead', leadLimiter, async (req, res, next) => {
+  // The visitor's profile before the demo: one account per mobile number (filling it in again
+  // updates that account). Returns a token the page keeps; demo calls send it.
+  app.post('/demo/lead', async (req, res, next) => {
     try {
       if (!mongoReady()) return res.status(503).json({ error: 'The demo is not available right now.' });
       const b = req.body || {};
@@ -180,14 +175,18 @@ export function createServer({
       const email = str(b.email, 120).toLowerCase();
       const company = str(b.company, 80);
       const phoneRaw = str(b.phone, 20);
-      const phone = phoneRaw ? extractPhone(phoneRaw) : '';
+      const phone = extractPhone(phoneRaw);
       if (name.length < 2) return res.status(400).json({ error: 'Please enter your name.', field: 'name' });
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email address.', field: 'email' });
-      if (phoneRaw && !phone) return res.status(400).json({ error: 'Enter a 10-digit Indian mobile number, or leave it empty.', field: 'phone' });
+      if (!phone) return res.status(400).json({ error: 'Please enter your 10-digit mobile number.', field: 'phone' });
       if (!LEAD_ROLES.includes(b.role)) return res.status(400).json({ error: 'Please pick what you do.', field: 'role' });
       if (b.consent !== true) return res.status(400).json({ error: 'Please agree to be contacted about this demo.', field: 'consent' });
       const token = newLeadToken();
-      await Lead.create({ name, email, phone: phone || '', role: b.role, company, tokenHash: hashLeadToken(token) });
+      await Lead.updateOne(
+        { phone },
+        { $set: { name, email, role: b.role, company, tokenHash: hashLeadToken(token) } },
+        { upsert: true },
+      );
       res.status(201).json({ token, name });
     } catch (err) {
       next(err);
@@ -362,6 +361,19 @@ export function createServer({
           logger.warn({ reason: admission.code }, 'demo call rejected');
           return fail(429, admission.reason, admission.code);
         }
+        // Per account (mobile number): N demo calls a day, counted only once the call is admitted.
+        if (lead?._id) {
+          let ok = false;
+          try {
+            ok = await takeAccountCall(lead._id, config.demo.callsPerAccountPerDay);
+          } catch (err) {
+            logger.error({ err: err.message }, 'account call count failed');
+          }
+          if (!ok) {
+            await releaseDemoCall(admission, 0);
+            return fail(429, 'demo calls for this number are used up today; try again tomorrow', 'account_daily_limit');
+          }
+        }
       }
       const slot = await tryAcquireCallSlot(ip, clientId);
       if (!slot.ok) {
@@ -383,12 +395,7 @@ export function createServer({
         const r = shopConfig(shopId, msg.products, validateProducts);
         callConfig = (r.config ?? shopConfig(shopId, [], validateProducts).config);
       }
-      if (lead?._id && mongoReady()) {
-        Lead.updateOne(
-          { _id: lead._id },
-          { $inc: { calls: 1 }, $set: { lastCallAt: new Date() }, ...(shopId ? { $addToSet: { shopsTried: shopId } } : {}) },
-        ).catch(() => {});
-      }
+      if (lead?._id && shopId && mongoReady()) Lead.updateOne({ _id: lead._id }, { $addToSet: { shopsTried: shopId } }).catch(() => {});
       const handler = new CallHandler(
         ws,
         client,

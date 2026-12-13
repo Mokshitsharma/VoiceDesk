@@ -9,7 +9,6 @@ import { Deal } from '../src/models/Deal.js';
 import { Customer } from '../src/models/Customer.js';
 import { Order } from '../src/models/Order.js';
 import { Lead } from '../src/models/Lead.js';
-import { config } from '../src/config/index.js';
 import { CallSession, CallTurn } from '../src/models/CallSession.js';
 import { persistCall, enqueuePersistCall } from '../src/services/calls/postCall.js';
 import { findCustomer } from '../src/services/customers.js';
@@ -258,10 +257,9 @@ test('booked orders: stored once per call, listed per business, status editable 
 });
 
 test('demo profile: validated, stored with a hashed token; only the demo business sees leads', async () => {
-  config.demo.leadsPerIpPerHour = 50;
   const post = (body) => fetch(`${base}/demo/lead`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const good = { name: 'Asha Rao', email: 'Asha@Example.com', phone: '98265 43210', role: 'recruiter', company: 'Acme', consent: true };
-  for (const [over, field] of [[{ name: '' }, 'name'], [{ email: 'nope' }, 'email'], [{ phone: '123' }, 'phone'], [{ role: 'ceo' }, 'role'], [{ consent: false }, 'consent']]) {
+  for (const [over, field] of [[{ name: '' }, 'name'], [{ email: 'nope' }, 'email'], [{ phone: '123' }, 'phone'], [{ phone: '' }, 'phone'], [{ role: 'ceo' }, 'role'], [{ consent: false }, 'consent']]) {
     const r = await post({ ...good, ...over });
     assert.equal(r.status, 400, field);
     assert.equal((await r.json()).field, field);
@@ -277,10 +275,25 @@ test('demo profile: validated, stored with a hashed token; only the demo busines
   assert.equal(String((await findLeadByToken(token))._id), String(stored._id));
   assert.equal(await findLeadByToken('x'.repeat(30)), null);
 
+  // the same number again: same account, new token, old token no longer works
+  const again = await (await post({ ...good, name: 'Asha R' })).json();
+  assert.equal(await Lead.countDocuments({ phone: '9826543210' }), 1);
+  assert.equal(await findLeadByToken(token), null);
+  const acct = await findLeadByToken(again.token);
+  assert.equal(acct.name, 'Asha R');
+
+  // N calls a day per account, then refused until the next India day
+  const { takeAccountCall } = await import('../src/models/Lead.js');
+  const day1 = new Date('2026-12-13T10:00:00Z');
+  assert.equal(await takeAccountCall(acct._id, 2, day1), true);
+  assert.equal(await takeAccountCall(acct._id, 2, day1), true);
+  assert.equal(await takeAccountCall(acct._id, 2, day1), false);
+  assert.equal(await takeAccountCall(acct._id, 2, new Date('2026-12-13T19:00:00Z')), true, 'after midnight in India');
+
   assert.equal((await api('/me/leads', A.apiKey)).status, 404);
   const demo = await Client.create({ businessName: 'Demo', isPublicDemo: true, config: makeClientConfig() });
   const leads = await (await api('/me/leads', demo.apiKey)).json();
-  assert.equal(leads[0].name, 'Asha Rao');
+  assert.equal(leads[0].name, 'Asha R');
   assert.equal(leads[0].tokenHash, undefined);
   await Client.deleteOne({ _id: demo._id });
 });

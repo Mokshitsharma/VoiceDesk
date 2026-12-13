@@ -14,6 +14,7 @@ const tenantDemo = makeClient({ greeting: 'Demo shop here.' });
 const KEYS = { vd_keyA: tenantA, vd_keyB: tenantB };
 let demoEnabled = true;
 let sttCreated = 0;
+let accountCalls = 0;
 const persisted = [];
 
 let srv;
@@ -26,7 +27,8 @@ before(async () => {
   config.demo.requireProfile = false; // turned on in the profile test only
   srv = createServer({
     resolveApiKey: async (k) => KEYS[k] || null,
-    findLead: async (t) => (t === 'lead-token-for-the-ws-tests-1234' ? { _id: null, name: 'Asha' } : null),
+    findLead: async (t) => (t === 'lead-token-for-the-ws-tests-1234' ? { _id: 'lead1', name: 'Asha' } : null),
+    takeAccountCall: async () => (accountCalls++ < 1),
     resolveDemoClient: async () => (demoEnabled ? tenantDemo : null),
     mongoReady: () => true,
     handlerDeps: { createStt: () => (sttCreated++, new ScriptedStt()), tts: new MockTts(), llm: new MockLlm(), persist: (r) => persisted.push(r) },
@@ -323,6 +325,10 @@ test('demo profile: without a valid profile token a demo call is refused with no
     await waitFor(() => ok.msgs.find((m) => m.type === 'agent_text'));
     ok.ws.close();
     await closed(ok);
+    // the same account again today: try again tomorrow
+    const again = connect({ first: JSON.stringify({ type: 'auth', demo: true, lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.3' });
+    assert.equal((await closed(again)).code, 4429);
+    assert.equal(again.msgs.find((m) => m.type === 'error')?.limit, 'account_daily_limit');
   } finally {
     config.demo.requireProfile = false;
   }
