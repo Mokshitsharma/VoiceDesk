@@ -9,7 +9,7 @@
  */
 import mongoose from 'mongoose';
 import { config } from '../src/config/index.js';
-import { Client } from '../src/models/Client.js';
+import { Client, generateApiKey } from '../src/models/Client.js';
 import { DEMO_CLIENT } from '../src/demo/seedData.js';
 
 if (!config.mongodbUri) {
@@ -17,6 +17,8 @@ if (!config.mongodbUri) {
   process.exit(1);
 }
 const reset = process.argv.includes('--reset');
+// --new-key: replace the demo business's admin key (e.g. after it was shared by mistake).
+const newKey = process.argv.includes('--new-key');
 
 await mongoose.connect(config.mongodbUri);
 // Only one public demo client may exist.
@@ -28,8 +30,10 @@ if (!client) {
 } else {
   client.isPublicDemo = true;
   if (reset) client.config = DEMO_CLIENT.config;
+  if (newKey) client.apiKey = generateApiKey();
   await client.save();
   console.log(reset ? 'Demo business reset to seed data.' : 'Demo business already exists (use --reset to overwrite its config).');
+  if (newKey) console.log('New admin key issued; the old one no longer works (allow up to a minute on a running server).');
 }
 console.log(`  id:        ${client._id}`);
 console.log(`  name:      ${client.businessName}`);
