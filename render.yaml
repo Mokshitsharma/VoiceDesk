@@ -37,13 +37,13 @@ services:
       - key: AI_DISCLOSURE
         value: "Yeh ek AI demo call hai, aur call record ho sakti hai."
       - key: DEMO_MAX_CALL_SECONDS
-        value: "90"
+        value: "120"
       - key: DEMO_MAX_CONCURRENT_CALLS
         value: "1"
       - key: DEMO_CALLS_PER_IP_PER_HOUR
         value: "2"
       - key: DAILY_VOICE_MINUTES_CAP
-        value: "15"
+        value: "30"
       - key: GROQ_API_KEY
         sync: false
       - key: MONGODB_URI # e.g. a free MongoDB Atlas M0 cluster; run `npm run seed:demo` against it once

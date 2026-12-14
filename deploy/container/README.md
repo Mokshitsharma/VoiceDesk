@@ -24,6 +24,6 @@ You can interrupt it mid-sentence, just like a real call.
 the negotiation engine decides the price, an LLM on Groq phrases it, and your browser speaks it.
 
 Allow microphone access, then press **Call the shop**. Headphones work best. Calls are capped at
-90 seconds, 2 calls per network per hour, and a daily total.
+2 minutes, 2 calls per network per hour, and a daily total.
 
 **Code:** [github.com/Mokshitsharma/VoiceDesk](https://github.com/Mokshitsharma/VoiceDesk)

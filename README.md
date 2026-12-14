@@ -232,7 +232,8 @@ Each call costs ₹0. What one demo call uses, measured: one Whisper request per
 least 10 s of audio), up to one LLM request per caller turn that needs phrasing, about 465 tokens each.
 The free tier gives each model 1,000 requests and 200K tokens a day (Whisper: 2,000 requests, 28,800
 audio seconds), so tokens run out first, at roughly a hundred full demo calls a day. The demo's own cap,
-`DAILY_VOICE_MINUTES_CAP=15` (about ten 90-second calls), is lower still. Limits seen on the key are
+`DAILY_VOICE_MINUTES_CAP=30` (fifteen 2-minute calls at most, more as most calls end sooner), is
+lower still. Limits seen on the key are
 logged at startup and daily, and shown at `GET /api/clients/me/limits`.
 
 ## Security for a public demo
@@ -251,12 +252,12 @@ The call page is public and every call uses the Groq free-tier quota, so:
   upgrade gets `403`.
 - **Demo caps** (env-configurable) are checked before any STT/LLM work starts; a refused call closes
   with `4429` after an `{type:"error", limit}` message the page shows:
-  - `DEMO_MAX_CALL_SECONDS=90`: the agent says goodbye and hangs up;
+  - `DEMO_MAX_CALL_SECONDS=120`: the agent says goodbye and hangs up;
   - `DEMO_MAX_CONCURRENT_CALLS=1`: counts every live call on the server;
   - `DEMO_CALLS_PER_IP_PER_HOUR=2`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops; only
     for calls without a profile (with one, the per-account daily limit applies instead);
   - `DEMO_CALLS_PER_IP_PER_DAY=10`: every demo call, profile or not;
-  - `DAILY_VOICE_MINUTES_CAP=15`: each call reserves its maximum length up front and refunds the unused
+  - `DAILY_VOICE_MINUTES_CAP=30`: each call reserves its maximum length up front and refunds the unused
     part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
     for today" with the `DEMO_VIDEO_URL` link.
 
@@ -324,10 +325,10 @@ page says "Waking up the server…".
 | `STT_PROVIDER` / `TTS_PROVIDER` / `DIALOGUE_PROVIDER` | `echo` / `echo` / `stub` | `groq` / `echo` / `groq` in production |
 | `MONGODB_URI` | – | required for calls and admin (`start:demo` starts an in-memory one) |
 | `REDIS_URL` | – | optional: config-cache invalidation across instances, demo counters |
-| `DEMO_MAX_CALL_SECONDS` | 90 | demo call length |
+| `DEMO_MAX_CALL_SECONDS` | 120 | demo call length |
 | `DEMO_MAX_CONCURRENT_CALLS` | 1 | live calls allowed when a demo call starts |
 | `DEMO_CALLS_PER_IP_PER_HOUR` | 2 | demo calls per caller IP per hour |
-| `DAILY_VOICE_MINUTES_CAP` | 15 | demo voice minutes per UTC day |
+| `DAILY_VOICE_MINUTES_CAP` | 30 | demo voice minutes per UTC day |
 | `DEMO_VIDEO_URL` | – | link shown when the daily limit is reached |
 | `DEMO_REQUIRE_PROFILE` | true | visitors fill in the profile before a demo call |
 | `DEMO_CALLS_PER_ACCOUNT_PER_DAY` | 3 | demo calls per account (browser) per India day |
