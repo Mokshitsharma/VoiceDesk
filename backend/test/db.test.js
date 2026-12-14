@@ -275,12 +275,24 @@ test('demo profile: validated, stored with a hashed token; only the demo busines
   assert.equal(String((await findLeadByToken(token))._id), String(stored._id));
   assert.equal(await findLeadByToken('x'.repeat(30)), null);
 
-  // the same number again: same account, new token, old token no longer works
-  const again = await (await post({ ...good, name: 'Asha R' })).json();
+  // with its token: the same account is updated, the token stays
+  const again = await post({ ...good, name: 'Asha R', token });
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).token, token);
   assert.equal(await Lead.countDocuments({ phone: '9826543210' }), 1);
-  assert.equal(await findLeadByToken(token), null);
-  const acct = await findLeadByToken(again.token);
+  const acct = await findLeadByToken(token);
   assert.equal(acct.name, 'Asha R');
+
+  // someone else typing the same number: a new account; Asha's is untouched
+  const other = await post({ ...good, name: 'Mallory', email: 'm@example.com' });
+  assert.equal(other.status, 201);
+  const otherToken = (await other.json()).token;
+  assert.notEqual(otherToken, token);
+  assert.equal((await findLeadByToken(token)).name, 'Asha R');
+  assert.equal((await findLeadByToken(otherToken)).name, 'Mallory');
+  assert.equal(await Lead.countDocuments({ phone: '9826543210' }), 2);
+  // a made-up token is not an account: a new one is made
+  assert.equal((await post({ ...good, token: 'x'.repeat(30) })).status, 201);
 
   // N calls a day per account, then refused until the next India day
   const { takeAccountCall } = await import('../src/models/Lead.js');
@@ -293,7 +305,7 @@ test('demo profile: validated, stored with a hashed token; only the demo busines
   assert.equal((await api('/me/leads', A.apiKey)).status, 404);
   const demo = await Client.create({ businessName: 'Demo', isPublicDemo: true, config: makeClientConfig() });
   const leads = await (await api('/me/leads', demo.apiKey)).json();
-  assert.equal(leads[0].name, 'Asha R');
-  assert.equal(leads[0].tokenHash, undefined);
+  assert.ok(leads.some((l) => l.name === 'Asha R') && leads.some((l) => l.name === 'Mallory'));
+  assert.ok(leads.every((l) => l.tokenHash === undefined));
   await Client.deleteOne({ _id: demo._id });
 });

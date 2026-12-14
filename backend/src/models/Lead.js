@@ -4,10 +4,12 @@ import { createHash, randomBytes } from 'node:crypto';
 const { Schema } = mongoose;
 
 /**
- * A visitor's account for the public demo, one per mobile number: filling in the profile again
- * with the same number updates the same account (and its daily call count). The page keeps a
- * random token; only its SHA-256 hash is stored, and a demo call must present the token.
- * Name, email and phone are what the visitor typed; nothing verifies them.
+ * A visitor's account for the public demo, one per browser: the page keeps a random token (only
+ * its SHA-256 hash is stored) and a demo call must present it. Filling in the profile again with
+ * that token updates the same account. Not keyed by mobile number: nothing verifies the number,
+ * so typing someone else's must not take over their account. Name, email and phone are what the
+ * visitor typed. Fresh accounts cannot get round the limits: calls are also capped per network
+ * per day (demoLimiter).
  */
 export const LEAD_ROLES = ['recruiter', 'founder', 'business_owner', 'other'];
 
@@ -15,7 +17,7 @@ const LeadSchema = new Schema(
   {
     name: { type: String, required: true },
     email: { type: String, required: true },
-    phone: { type: String, required: true, unique: true },
+    phone: { type: String, required: true, index: true },
     role: { type: String, enum: LEAD_ROLES, required: true },
     company: { type: String, default: '' },
     tokenHash: { type: String, required: true, unique: true },
@@ -33,6 +35,13 @@ export const hashLeadToken = (token) => createHash('sha256').update(String(token
 export const newLeadToken = () => randomBytes(24).toString('base64url');
 
 export const Lead = mongoose.model('Lead', LeadSchema);
+
+/** Older databases have a unique index on phone (one account per number): replace it. */
+export async function migrateLeadIndexes() {
+  const indexes = await Lead.collection.indexes().catch(() => []);
+  if (indexes.some((i) => i.name === 'phone_1' && i.unique)) await Lead.collection.dropIndex('phone_1');
+  await Lead.createIndexes();
+}
 
 /** Today's date in India, so "try again tomorrow" means tomorrow for the visitor. */
 export const indiaDay = (now = new Date()) => new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);

@@ -125,11 +125,13 @@ export const config = {
     maxCallSeconds: num(process.env.DEMO_MAX_CALL_SECONDS, 90),
     maxConcurrentCalls: num(process.env.DEMO_MAX_CONCURRENT_CALLS, 1), // counts every live call
     callsPerIpPerHour: num(process.env.DEMO_CALLS_PER_IP_PER_HOUR, 2),
+    // Every demo call, profile or not, per network per day (offices and mobile networks share IPs).
+    callsPerIpPerDay: num(process.env.DEMO_CALLS_PER_IP_PER_DAY, 10),
     dailyVoiceMinutesCap: num(process.env.DAILY_VOICE_MINUTES_CAP, 15),
     videoUrl: process.env.DEMO_VIDEO_URL || '',
     // Demo calls need the visitor's profile (name, mobile, email, role) first: DEMO_REQUIRE_PROFILE=false turns it off.
     requireProfile: process.env.DEMO_REQUIRE_PROFILE !== 'false',
-    // Demo calls per account (mobile number) per India day; then "try again tomorrow".
+    // Demo calls per account (one per browser) per India day; then "try again tomorrow".
     callsPerAccountPerDay: num(process.env.DEMO_CALLS_PER_ACCOUNT_PER_DAY, 3),
   },
 };

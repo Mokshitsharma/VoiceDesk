@@ -365,3 +365,21 @@ test('demo callers with a profile are not held to the per-network hourly cap (th
   assert.ok(a.ok && b.ok && c.ok);
   for (const x of [a, b, c]) await releaseDemoCall(x, 0);
 });
+
+test('demo caps: profile callers skip the hourly IP cap but not the daily one (made-up profiles)', async () => {
+  const { admitDemoCall, resetDemoLimiter, configureDemoLimiter } = await import('../src/ws/demoLimiter.js');
+  const old = { ...config.demo };
+  resetDemoLimiter();
+  configureDemoLimiter({ now: () => Date.parse('2026-12-14T06:00:00Z') });
+  Object.assign(config.demo, { callsPerIpPerHour: 1, callsPerIpPerDay: 3, dailyVoiceMinutesCap: 60, maxConcurrentCalls: 5 });
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await admitDemoCall('10.9.9.9', 0, { perAccount: true })).ok, true, `call ${i + 1}`);
+    const fourth = await admitDemoCall('10.9.9.9', 0, { perAccount: true });
+    assert.equal(fourth.ok, false);
+    assert.equal(fourth.code, 'ip_limit');
+    assert.equal((await admitDemoCall('10.9.9.8', 0, { perAccount: true })).ok, true, 'other networks unaffected');
+  } finally {
+    Object.assign(config.demo, old);
+    resetDemoLimiter();
+  }
+});

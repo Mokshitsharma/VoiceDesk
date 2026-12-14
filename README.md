@@ -136,13 +136,15 @@ hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and 
 ### The demo: profile, one store, live prices
 
 - **Profile first.** A visitor gives name, mobile number, email and what they do (recruiter, CEO or
-  founder, business owner, other), plus an optional company. One account per mobile number: filling
-  it in again updates the same account. The page keeps a random token; the server stores only its
-  hash. The agent greets the visitor by that name and books orders with that number, so it does not
+  founder, business owner, other), plus an optional company. One account per browser: the page keeps
+  a random token (the server stores only its hash) and filling the form in again with it updates the
+  same account. The mobile number is not a key, since nothing verifies it: typing someone else's
+  number makes a new account instead of taking over theirs. The agent greets the visitor by that name and books orders with that number, so it does not
   ask for either again. Visitors are listed by `GET /api/clients/me/leads` (public demo business only).
-- **A daily limit per account, not per profile.** Each mobile number gets
-  `DEMO_CALLS_PER_ACCOUNT_PER_DAY` (3) calls per day (India time); then the page says to try again
-  tomorrow. A call is counted only once it is let through, so a busy line costs nothing.
+- **Daily limits per account and per network.** Each account gets `DEMO_CALLS_PER_ACCOUNT_PER_DAY`
+  (3) calls per day (India time); then the page says to try again tomorrow. Every network (IP) gets
+  `DEMO_CALLS_PER_IP_PER_DAY` (10), so new profiles with made-up numbers cannot get round the account
+  limit. A call is counted only once it is let through, so a busy line costs nothing.
 - **One store, three sections** (`backend/src/demo/shops.js`): Malwa Mart, 12 items. Staples by the
   bori (bargain at any quantity), packaged goods (fixed shelf price, bargainable case rate) and
   electronics (a little room on one piece, dealer rates from 5). The page shows the rate list by
@@ -252,7 +254,8 @@ The call page is public and every call uses the Groq free-tier quota, so:
   - `DEMO_MAX_CALL_SECONDS=90`: the agent says goodbye and hangs up;
   - `DEMO_MAX_CONCURRENT_CALLS=1`: counts every live call on the server;
   - `DEMO_CALLS_PER_IP_PER_HOUR=2`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops; only
-    for calls without a profile (with one, the per-number daily limit applies instead);
+    for calls without a profile (with one, the per-account daily limit applies instead);
+  - `DEMO_CALLS_PER_IP_PER_DAY=10`: every demo call, profile or not;
   - `DAILY_VOICE_MINUTES_CAP=15`: each call reserves its maximum length up front and refunds the unused
     part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
     for today" with the `DEMO_VIDEO_URL` link.
@@ -327,7 +330,8 @@ page says "Waking up the server…".
 | `DAILY_VOICE_MINUTES_CAP` | 15 | demo voice minutes per UTC day |
 | `DEMO_VIDEO_URL` | – | link shown when the daily limit is reached |
 | `DEMO_REQUIRE_PROFILE` | true | visitors fill in the profile before a demo call |
-| `DEMO_CALLS_PER_ACCOUNT_PER_DAY` | 3 | demo calls per mobile number per India day |
+| `DEMO_CALLS_PER_ACCOUNT_PER_DAY` | 3 | demo calls per account (browser) per India day |
+| `DEMO_CALLS_PER_IP_PER_DAY` | 10 | demo calls per caller IP per day, with or without a profile |
 | `VAD_SILENCE_MS` | 700 | silence that ends an utterance |
 | `VAD_BROWSER_BARGE_IN_MS` / `_ENERGY_FACTOR` | 400 / 2.5 | loud speech within 1 s that interrupts the agent (and at least twice the agent's own echo, measured at the start of each reply) |
 | `TRUST_PROXY` | 1 | proxy hops in front; 0 with no proxy |

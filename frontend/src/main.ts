@@ -240,6 +240,7 @@ els.profileForm.addEventListener('submit', async (ev) => {
     role: String(f.get('role') || ''),
     company: String(f.get('company') || ''),
     consent: f.get('consent') === 'on',
+    token: lead?.token, // updates this browser's account instead of making a new one
   };
   els.profileError.hidden = true;
   try {

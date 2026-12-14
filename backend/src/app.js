@@ -156,8 +156,9 @@ export function createServer({
     });
   });
 
-  // The visitor's profile before the demo: one account per mobile number (filling it in again
-  // updates that account). Returns a token the page keeps; demo calls send it.
+  // The visitor's profile before the demo: one account per browser. Returns a token the page
+  // keeps; demo calls send it. With the page's current token the same account is updated;
+  // without one a new account is made (the mobile number is never a key: nothing verifies it).
   app.post('/demo/lead', async (req, res, next) => {
     try {
       if (!mongoReady()) return res.status(503).json({ error: 'The demo is not available right now.' });
@@ -173,12 +174,14 @@ export function createServer({
       if (!phone) return res.status(400).json({ error: 'Please enter your 10-digit mobile number.', field: 'phone' });
       if (!LEAD_ROLES.includes(b.role)) return res.status(400).json({ error: 'Please pick what you do.', field: 'role' });
       if (b.consent !== true) return res.status(400).json({ error: 'Please agree to be contacted about this demo.', field: 'consent' });
+      const fields = { name, email, phone, role: b.role, company };
+      const current = await findLead(b.token);
+      if (current) {
+        await Lead.updateOne({ _id: current._id }, { $set: fields });
+        return res.status(200).json({ token: b.token, name });
+      }
       const token = newLeadToken();
-      await Lead.updateOne(
-        { phone },
-        { $set: { name, email, role: b.role, company, tokenHash: hashLeadToken(token) } },
-        { upsert: true },
-      );
+      await Lead.create({ ...fields, tokenHash: hashLeadToken(token) });
       res.status(201).json({ token, name });
     } catch (err) {
       next(err);

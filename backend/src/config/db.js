@@ -1,6 +1,16 @@
 import mongoose from 'mongoose';
 import Redis from 'ioredis';
 import { config } from './index.js';
+import { migrateLeadIndexes } from '../models/Lead.js';
+
+/** One-off index changes on connect; a failure is logged, never fatal. */
+async function migrate() {
+  try {
+    await migrateLeadIndexes();
+  } catch (err) {
+    logger.warn({ err: err.message }, 'lead index migration failed');
+  }
+}
 import { logger } from '../util/logger.js';
 
 /**
@@ -19,6 +29,7 @@ export async function connectMongo() {
   try {
     await mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 10_000 });
     logger.info('MongoDB connected');
+    await migrate();
     return mongoose.connection;
   } catch (err) {
     logger.warn({ err: err.message }, 'MongoDB unavailable — continuing without it, retrying in the background');
@@ -41,6 +52,7 @@ function retryMongo(delayMs = 5000) {
       if (mongoose.connection.readyState === 1) return void (retrying = false);
       try {
         await mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 10_000 });
+        await migrate();
         retrying = false;
         logger.info('MongoDB connected (after retry)');
       } catch (err) {
