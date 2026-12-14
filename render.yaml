@@ -46,10 +46,6 @@ services:
         value: "15"
       - key: GROQ_API_KEY
         sync: false
-      - key: PIPER_TTS_URL # the voice Space (tts-space/), e.g. https://<user>-voicedesk-voice.hf.space
-        sync: false
-      - key: PIPER_TTS_KEY # the Space's TTS_KEY secret; without URL + key the browser speaks
-        sync: false
       - key: MONGODB_URI # e.g. a free MongoDB Atlas M0 cluster; run `npm run seed:demo` against it once
         sync: false
       - key: DEMO_VIDEO_URL # shown when today's demo minutes are used up (optional)

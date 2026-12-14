@@ -12,7 +12,6 @@ import { guardReply, safeTemplate, checkReply } from '../negotiation/guard.js';
 import { SentenceSplitter, splitSentences } from '../speech/sentences.js';
 import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
 import { OrderFlow } from './orderFlow.js';
-import { devanagariName } from '../tts/devanagariName.js';
 
 export const TEXTS = {
   reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
@@ -88,9 +87,6 @@ export class DialogueManager {
     this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
     this.orderFlow = new OrderFlow();
     this.pendingTurn = null; // { qty, offer, skus } while asking which of two products
-    this.romanOnly = false; // browser with no Hindi voice: Hindi replies in Roman script
-    this.devanagari = false; // Hindi server voice: Hinglish replies in Devanagari
-    this.currentIntent = null; // the reply being produced: an engine action or a fixed line
     this.phraseActions = deps.phraseActions || config.groq.phraseActions;
     this.llmMs = []; // per LLM call, for the eval report
     this.usage = []; // per LLM call: { prompt, completion, reasoning, total, firstTokenMs, kind }
@@ -138,7 +134,6 @@ export class DialogueManager {
       const closed = this.engine.deals().filter((d) => d.outcome === 'closed');
       const next = this.orderFlow.start(closed, this.customer, r.language);
       if (next) {
-        this.currentIntent = next.intent;
         if (opts.onSentence) for (const s of splitSentences(next.text)) opts.onSentence(s);
         return { ...r, text: `${r.text} ${next.text}`.trim() };
       }
@@ -151,8 +146,6 @@ export class DialogueManager {
       if (opts.onSentence) for (const s of splitSentences(t)) opts.onSentence(s);
     };
     const prep = await this.#prepare(userText, convo);
-    // What this reply does (an engine action or a fixed line): the server voice's mood.
-    this.currentIntent = prep.done ? prep.done.intent : prep.decision.action;
     if (prep.done) {
       emit(prep.done.text);
       return prep.done;
@@ -201,9 +194,6 @@ export class DialogueManager {
     // Browser with no Hindi voice: Devanagari would be read out by an English voice (or not at
     // all), so Hindi callers get romanised Hinglish replies instead.
     if (lang === 'hi' && this.romanOnly) lang = 'hinglish';
-    // Hindi server voice (Azure): it reads Devanagari well and Roman-script Hindi badly, so
-    // Hinglish callers get the same words written in Devanagari.
-    if (lang === 'hinglish' && this.devanagari) lang = 'hi';
     this.language = lang;
     if (!text) return { done: { text: TEXTS.reprompt[lang], intent: 'reprompt', language: lang } };
 
@@ -252,7 +242,7 @@ export class DialogueManager {
 
     if (!parsed.sku && !parsed.hasNumbers) {
       const faq = this.#matchFaq(text, !this.engine.activeSku);
-      if (faq) return { done: { text: (lang === 'hi' && faq.answerHi) || faq.answer, intent: 'faq', language: lang } };
+      if (faq) return { done: { text: faq.answer, intent: 'faq', language: lang } };
     }
 
     if (parsed.needsFallback && this.llm) {
@@ -383,8 +373,8 @@ export class DialogueManager {
     if (lang === 'hi') {
       if (!name) return 'धन्यवाद, नंबर नोट कर लिया। बताइए, क्या चाहिए?';
       return this.customer.known
-        ? `अरे ${devanagariName(name)} जी, फिर से स्वागत है!${last ? ` पिछली बार ${last.qty} ${last.unit || ''} ${last.productNameHi || last.productName} लिया था।` : ''} आज क्या चाहिए?`
-        : `नमस्ते ${devanagariName(name)} जी! बताइए, क्या चाहिए?`;
+        ? `अरे ${name} जी, फिर से स्वागत है!${last ? ` पिछली बार ${last.qty} ${last.unit || ''} ${last.productName} लिया था।` : ''} आज क्या चाहिए?`
+        : `नमस्ते ${name} जी! बताइए, क्या चाहिए?`;
     }
     if (!name) return 'Shukriya, number note kar liya. Bataiye, kya chahiye?';
     return this.customer.known

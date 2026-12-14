@@ -7,24 +7,8 @@
  * Every product: cost < floor <= tier prices <= selling <= MRP. The visitor's price edits are
  * applied on top for their own calls (see shopConfig).
  */
-// Product names in Devanagari, spoken by the Hindi server voice (it cannot read Latin script).
-const NAME_HI = {
-  'ST-RICE-25': 'बासमती चावल 25 किलो',
-  'ST-ATTA-10': 'चक्की आटा 10 किलो',
-  'ST-DAL-25': 'तुअर दाल 25 किलो',
-  'ST-SUGAR-50': 'शक्कर 50 किलो',
-  'PK-OIL-1': 'सनफ्लावर तेल 1 लीटर',
-  'PK-TEA-250': 'चाय पत्ती 250 ग्राम',
-  'PK-SOAP-4': 'नहाने का साबुन, चार का पैक',
-  'PK-BISCUIT': 'बिस्कुट, फैमिली पैक',
-  'EL-TV-43': 'स्मार्ट एलईडी टीवी 43 इंच',
-  'EL-FRIDGE': 'फ्रिज 250 लीटर',
-  'EL-FAN': 'छत का पंखा 1200 एमएम',
-  'EL-MIXER': 'मिक्सर ग्राइंडर 750 वाट',
-};
-
 const P = (category, sku, name, aliases, unit, mrp, sellingPrice, costPrice, floorPrice, bulkTiers, retailBargain = true) => ({
-  category, sku, name, nameHi: NAME_HI[sku], aliases, unit, mrp, sellingPrice, costPrice, floorPrice, retailBargain,
+  category, sku, name, aliases, unit, mrp, sellingPrice, costPrice, floorPrice, retailBargain,
   bulkTiers: bulkTiers.map(([minQty, pricePerUnit]) => ({ minQty, pricePerUnit })),
 });
 
@@ -58,9 +42,6 @@ export const DEMO_SHOPS = {
     sellerRole: 'salesperson at a wholesale-and-retail store',
     greeting: 'Namaste, Malwa Mart, Indore. Chawal, atta, dal, tel se lekar TV aur fridge tak, sab milta hai. Bataiye kya chahiye? Aur aapka shubh naam?',
     greetingKnown: 'Namaste {name} ji, Malwa Mart, Indore. Chawal, atta, dal, tel se lekar TV aur fridge tak, sab milta hai. Bataiye kya chahiye?',
-    // The same greetings in Devanagari, for the Hindi server voice.
-    greetingHi: 'नमस्ते, मालवा मार्ट, इंदौर। चावल, आटा, दाल, तेल से लेकर टीवी और फ्रिज तक, सब मिलता है। बताइए क्या चाहिए? और आपका शुभ नाम?',
-    greetingKnownHi: 'नमस्ते {name} जी, मालवा मार्ट, इंदौर। चावल, आटा, दाल, तेल से लेकर टीवी और फ्रिज तक, सब मिलता है। बताइए क्या चाहिए?',
     voicePersona: 'friendly, sharp Indori shopkeeper; respectful; packaged goods have a fixed shelf price, cases and bulk can be discussed',
     language: 'hinglish',
     negotiation: { maxRounds: 4, concessionStyle: 'normal', openingMarginPct: 0, allowFinalOffer: true },
@@ -79,10 +60,10 @@ export const DEMO_SHOPS = {
     categories: CATEGORIES,
     products: STORE_PRODUCTS,
     faq: [
-      { question: 'shop timing open close kab khulti', answer: 'Malwa Mart subah das se raat nau baje tak khula hai, Ravivaar band.', answerHi: 'मालवा मार्ट सुबह दस से रात नौ बजे तक खुला है, रविवार बंद।' },
-      { question: 'shop location address kahan where', answer: 'Hum Siyaganj, Indore mein hain. Yeh demo ki dukaan hai, asli nahi.', answerHi: 'हम सियागंज, इंदौर में हैं। यह डेमो की दुकान है, असली नहीं।' },
-      { question: 'warranty guarantee', answer: 'Electronics par company warranty milti hai, bill ke saath.', answerHi: 'इलेक्ट्रॉनिक्स पर कंपनी की वारंटी मिलती है, बिल के साथ।' },
-      { question: 'case carton peti quantity', answer: 'Case rate bulk quantity par lagta hai, rate list mein har item ke saath likha hai.', answerHi: 'केस रेट थोक मात्रा पर लगता है, रेट लिस्ट में हर आइटम के साथ लिखा है।' },
+      { question: 'shop timing open close kab khulti', answer: 'Malwa Mart subah das se raat nau baje tak khula hai, Ravivaar band.' },
+      { question: 'shop location address kahan where', answer: 'Hum Siyaganj, Indore mein hain. Yeh demo ki dukaan hai, asli nahi.' },
+      { question: 'warranty guarantee', answer: 'Electronics par company warranty milti hai, bill ke saath.' },
+      { question: 'case carton peti quantity', answer: 'Case rate bulk quantity par lagta hai, rate list mein har item ke saath likha hai.' },
     ],
   },
 };
@@ -127,8 +108,6 @@ export function shopConfig(shopId, edits = [], validate) {
       sellerRole: shop.sellerRole,
       greeting: shop.greeting,
       greetingKnown: shop.greetingKnown,
-      greetingHi: shop.greetingHi,
-      greetingKnownHi: shop.greetingKnownHi,
       voicePersona: shop.voicePersona,
       language: shop.language,
       negotiation: shop.negotiation,

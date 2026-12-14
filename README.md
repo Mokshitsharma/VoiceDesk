@@ -22,7 +22,7 @@ VoiceDesk is a public demo of a phone-style bargaining agent for a fictional Ind
 floor. The LLM only turns that decision into one or two natural sentences, and a **guard** rejects any
 sentence that names another price, promises something, or talks about delivery, credit or payment.
 
-## Why this stack: Groq's free tier and a free Hindi voice
+## Why this stack: Groq's free tier and the browser's voice
 
 The whole demo runs for ₹0:
 
@@ -30,27 +30,14 @@ The whole demo runs for ₹0:
   detects the end of speech). Whisper's language detection is mapped to Hindi / English, Urdu → Hindi.
 - **LLM:** Groq chat completions, `openai/gpt-oss-20b` live (reasoning effort low, reasoning hidden),
   streamed token by token. Quotes, greetings and other fixed lines use no LLM at all.
-- **Voice:** one fixed male Indian Hindi voice, [Piper](https://github.com/OHF-Voice/piper1-gpl)
-  `hi_IN-rohan-medium` (trained on IIT Madras's Indic TTS Hindi recordings), served from a free Hugging
-  Face Space ([`tts-space/`](tts-space/), no account card, no per-character cost). The server turns
-  each sentence into a short MP3 (~0.2-0.6 s) as soon as the LLM finishes it and the page plays them
-  in order. Mood is in the voice: each reply's intent sets Piper's speaking speed and the page's
-  playback pitch (a deal is quicker and brighter, the last price slower and graver, a counter a little
-  reluctant). Hinglish callers hear the same everyday Hindi in Devanagari, with product and caller
-  names converted too, since a Hindi voice spells out Latin letters.
-- **Fallback:** the caller's own browser (`speechSynthesis`) speaks any sentence that is not mostly
-  Devanagari (an English reply), any sentence whose MP3 fails or is late, the whole call after three
-  failures in a row, and every call while the Space is asleep (it sleeps after 48 h idle; the check
-  that finds it asleep also wakes it for the next call) or `PIPER_TTS_URL` is unset. Azure AI Speech
-  (`AZURE_SPEECH_KEY`, free F0 but needs a card) is still supported as an alternative.
+- **Voice:** the caller's own browser (`speechSynthesis`). The server streams the reply sentence by
+  sentence and the browser speaks each one with a Hindi (`hi-IN`) or Indian English (`en-IN`) voice the
+  caller can change.
 
-### The voice Space
-
-[`tts-space/`](tts-space/) is the whole voice service: a FastAPI app around Piper with the rohan
-voice baked into its Docker image. Create a Hugging Face Space (Docker SDK, free CPU), push that
-folder to it, and set the Space secret `TTS_KEY` to a long random string. On the VoiceDesk server set
-`PIPER_TTS_URL` (the Space's `https://<user>-<space>.hf.space` address) and `PIPER_TTS_KEY` (the same
-string). Requests without the key are refused. The rohan voice is licensed for non-commercial use.
+The honest trade-off: browser voices differ between Chrome, Edge and Safari and between devices, some
+sound robotic, and some browsers have no Hindi voice at all (the page then says so and the agent replies
+in romanised Hinglish read by an English voice). A paid TTS would sound better and the same on every
+device; the browser voice keeps the demo free and adds no server latency.
 
 ## How it works
 
@@ -354,12 +341,11 @@ Full list with comments: [`backend/.env.example`](backend/.env.example).
 ## Interfaces
 
 **WebSocket `/call/connect`**: binary frames from the browser are mono Int16LE PCM at 16 kHz. Client →
-server text: the auth message (first), `{type:"voice",value:"browser",hindiVoice,serverAudio}`,
+server text: the auth message (first), `{type:"voice",value:"browser",hindiVoice}`,
 `{type:"language",value:"auto"|"hi"|"en"|"hinglish"}`, `{type:"mode",value:"agent"|"echo"}`,
 `{type:"start"}`, `{type:"stop"}`, and `speech_start` (`id`, `ms`) / `speech_end` (`id`) from the
 browser's voice. Server → client: `ready` (with the AI/recording `disclosure`), `transcript` (with
-Whisper's `language`), `voice_info` (`server`, `name`), `agent_sentence` (`id`, `index`, `text`,
-`language`, `audio`), `agent_audio` (`id`, `index`, `mood`, base64 MP3 `data`, or `error`), `agent_text` (whole reply,
+Whisper's `language`), `agent_sentence` (`id`, `index`, `text`, `language`), `agent_text` (whole reply,
 `final`), `negotiation` (`action`, `product`, `unit`, `qty`, `price`, buyer's `offer`), `agent_speaking`,
 `interrupted`, `turn_metrics` (timings, tokens and the Behind the scenes detail), `call_should_end`,
 `error`. Close codes: `4401` auth failed, `4429` over a cap, `4503` auth lookup unavailable.
@@ -406,8 +392,7 @@ backend/
                     phrasing (prompt + examples), explain
       speech/       sentence splitter for streamed replies
       dialogue/     DialogueManager, conversation state
-      stt/ tts/     Groq Whisper; server voice (serverVoice.js): Piper Space (PiperTts.js), or Azure
-                    (AzureTts.js); moods.js; devanagariName.js; echo stubs
+      stt/ tts/     Groq Whisper, echo stubs; provider interfaces (TTS: mock only, the browser speaks)
       calls/        post-call persistence queue (calls, deals, customers)
     models/       Client, CallSession + CallTurn, Deal, Customer
     demo/         the demo store (shops.js) and the seed business (seedData.js)

@@ -1,8 +1,7 @@
 /**
  * One call: mic -> 16 kHz PCM16 frames over the WebSocket, server events back.
  * The API key (if any) goes in the first message, never the URL.
- * Echo mode plays the server's PCM back; agent replies arrive as text (plus an MP3 per sentence
- * when the server has a voice) and are spoken by voice.ts.
+ * Echo mode plays the server's PCM back; agent replies arrive as text and are spoken by voice.ts.
  */
 import * as voice from './voice';
 
@@ -68,8 +67,7 @@ export class Call {
       clearTimeout(wake);
       const key = this.o.apiKey.trim();
       ws.send(JSON.stringify(key ? { type: 'auth', apiKey: key } : { type: 'auth', demo: true, ...(this.o.demo || {}) }));
-      // serverAudio: this page can play the server's voice (Azure) when the server has one.
-      ws.send(JSON.stringify({ type: 'voice', value: 'browser', hindiVoice: voice.supported && voice.hasHindiVoice(), serverAudio: true }));
+      ws.send(JSON.stringify({ type: 'voice', value: 'browser', hindiVoice: voice.supported && voice.hasHindiVoice() }));
       ws.send(JSON.stringify({ type: 'language', value: this.o.language }));
       ws.send(JSON.stringify({ type: 'mode', value: this.o.mode }));
       ws.send(JSON.stringify({ type: 'start' }));
@@ -113,9 +111,6 @@ export class Call {
     switch (msg.type) {
       case 'agent_sentence':
         voice.speak(msg as any);
-        break;
-      case 'agent_audio':
-        voice.audio(msg as any);
         break;
       case 'agent_text':
         if (msg.final && msg.id) voice.replyComplete(msg.id);

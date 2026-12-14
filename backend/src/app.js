@@ -117,8 +117,6 @@ export function createServer({
           fontSrc: ["'self'", 'https://fonts.gstatic.com'],
           connectSrc: ["'self'", 'ws:', 'wss:'],
           imgSrc: ["'self'", 'data:'],
-          // The server voice's MP3s are played from blob: URLs.
-          mediaSrc: ["'self'", 'blob:'],
           frameAncestors: ["'none'"],
         },
       },
