@@ -135,6 +135,9 @@ hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and 
 
 ### The demo: profile, one store, live prices
 
+- **Talk or type.** During a call the visitor can type a line (or tap a ready-made one) instead of
+  speaking, for a quiet office; with no microphone at all, an agent call still works typed only. The
+  shop answers out loud either way. A browser without a Hindi voice is named next to the call button.
 - **Profile first.** A visitor gives name, mobile number, email and what they do (recruiter, CEO or
   founder, business owner, other), plus an optional company. One account per browser: the page keeps
   a random token (the server stores only its hash) and filling the form in again with it updates the
@@ -348,7 +351,8 @@ Full list with comments: [`backend/.env.example`](backend/.env.example).
 **WebSocket `/call/connect`**: binary frames from the browser are mono Int16LE PCM at 16 kHz. Client →
 server text: the auth message (first), `{type:"voice",value:"browser",hindiVoice}`,
 `{type:"language",value:"auto"|"hi"|"en"|"hinglish"}`, `{type:"mode",value:"agent"|"echo"}`,
-`{type:"start"}`, `{type:"stop"}`, and `speech_start` (`id`, `ms`) / `speech_end` (`id`) from the
+`{type:"start"}`, `{type:"stop"}`, `{type:"text",text}` (a typed line, handled like a transcript;
+agent mode, one per 1.5 s, 300 characters), and `speech_start` (`id`, `ms`) / `speech_end` (`id`) from the
 browser's voice. Server → client: `ready` (with the AI/recording `disclosure`), `transcript` (with
 Whisper's `language`), `agent_sentence` (`id`, `index`, `text`, `language`), `agent_text` (whole reply,
 `final`), `negotiation` (`action`, `product`, `unit`, `qty`, `price`, buyer's `offer`), `agent_speaking`,

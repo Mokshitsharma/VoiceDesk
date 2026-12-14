@@ -44,6 +44,10 @@ const els = {
   behindBtn: $<HTMLButtonElement>('behindBtn'),
   behind: $('behind'),
   hang: $<HTMLButtonElement>('hangBtn'),
+  sayForm: $<HTMLFormElement>('sayForm'),
+  sayInput: $<HTMLInputElement>('sayInput'),
+  sayChips: $('sayChips'),
+  voiceWarn: $('voiceWarn'),
   capYou: $('capYou'),
   capShop: $('capShop'),
   transcript: $('transcript'),
@@ -119,6 +123,36 @@ function showTry() {
   els.try1.lang = els.try2.lang = lang() === 'hi' ? 'hi' : 'en';
 }
 document.querySelectorAll('input[name=lang]').forEach((r) => r.addEventListener('change', showTry));
+
+/* ---------- typing instead of talking, during the call ---------- */
+
+function say(text: string) {
+  const t = text.trim();
+  if (!t || !call) return;
+  call.say(t);
+  els.sayInput.value = '';
+}
+els.sayForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  say(els.sayInput.value);
+});
+/** One-tap lines for a typed call: the try-saying lines plus a yes and a goodbye. */
+function showChips() {
+  const l = lang();
+  const lines = book.shop?.tryLines?.[l === 'auto' ? 'hinglish' : l] || [];
+  const extra = l === 'en' ? ['Okay, done.', 'Yes, book it.'] : l === 'hi' ? ['ठीक है, पक्का।', 'हाँ, बुक कर दो।'] : ['Theek hai, done.', 'Haan, book kar do.'];
+  els.sayChips.replaceChildren(
+    ...[...lines, ...extra].map((line) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = line;
+      b.lang = /[ऀ-ॿ]/.test(line) ? 'hi' : 'en';
+      b.addEventListener('click', () => say(line));
+      return b;
+    }),
+  );
+}
 showTry();
 
 /* ---------- voices ---------- */
@@ -143,6 +177,9 @@ function fillVoices() {
     : !voice.hasHindiVoice()
       ? 'This browser has no Hindi voice, so the shop replies in Hinglish (Roman script). Chrome and Edge have Hindi voices.'
       : '';
+  // Shown next to the call button too, not only inside "Voices and options".
+  els.voiceWarn.textContent = els.voiceNote.textContent;
+  els.voiceWarn.hidden = !els.voiceNote.textContent;
 }
 fillVoices();
 voice.onVoicesChanged(fillVoices);
@@ -288,6 +325,7 @@ const STATUS_TEXT: Partial<Record<CallStatus, string>> = {
   connecting: 'Dialling…',
   waking: 'Waking up the server. Free hosting sleeps when idle; this can take up to a minute.',
   live: 'Connected. The shop answers first.',
+  no_mic: 'No microphone, so type your lines below. The shop answers out loud.',
 };
 
 function view(which: 'profile' | 'intro' | 'live' | 'after') {
@@ -299,6 +337,7 @@ function view(which: 'profile' | 'intro' | 'live' | 'after') {
 
 function onStatus(s: CallStatus, detail?: string) {
   if (STATUS_TEXT[s]) els.liveState.textContent = STATUS_TEXT[s]!;
+  if (s === 'no_mic') els.sayInput.focus();
   if (s === 'mic_denied') {
     view('intro');
     notice('The page cannot hear you: microphone access is blocked. Allow it from the lock icon in the address bar, then call again.');
@@ -309,9 +348,9 @@ function onStatus(s: CallStatus, detail?: string) {
       demo.limitReached = true;
       limitNotice();
     } else if (detail === 'account_daily_limit') {
-      notice('This mobile number has used today\'s demo calls. Try again tomorrow.');
+      notice('You have used today\'s demo calls. Try again tomorrow.');
     } else if (detail === 'ip_limit') {
-      notice('Too many demo calls from your network this hour. Try again later.');
+      notice('Too many demo calls from your network for now. Try again later.');
     } else if (detail === 'no_profile') {
       forgetProfile();
       return;
@@ -446,6 +485,8 @@ async function startCall() {
   els.transcript.replaceChildren();
   els.capYou.textContent = '';
   els.capShop.textContent = '';
+  els.sayInput.value = '';
+  showChips();
   els.call.disabled = true;
   calledAt = Date.now();
   view('live');

@@ -111,6 +111,7 @@ export class CallHandler {
     const knownName = spokenName(known?.name);
     if (knownName) this.dialogue.customer.name = knownName;
     if (known?.phone && /^[6-9]\d{9}$/.test(known.phone)) this.dialogue.customer.phone = known.phone;
+    this.lastTypedAt = 0; // typed lines (see #onTyped)
     this.timings = []; // per-turn { stt_ms, llm_ms, tts_ms, total_ms, intent }
     this.frameWindowStart = Date.now();
     this.framesInWindow = 0;
@@ -225,6 +226,9 @@ export class CallHandler {
         break;
       case 'speech_start':
         this.#onSpeechStart(msg);
+        break;
+      case 'text':
+        this.#onTyped(msg.text);
         break;
       case 'prices':
         this.#onPrices(msg);
@@ -390,6 +394,19 @@ export class CallHandler {
     this.stt?.endUtterance();
   }
 
+  /**
+   * A line typed on the page instead of spoken (a quiet office, no microphone): handled like a
+   * transcript. Browser-voice agent calls only; one line every 1.5 s at most, 300 characters.
+   */
+  #onTyped(raw) {
+    if (this.mode !== 'agent' || !this.browserVoice || this.closed || typeof raw !== 'string') return;
+    const text = raw.replace(/\s+/g, ' ').trim().slice(0, 300);
+    const now = Date.now();
+    if (!text || now - this.lastTypedAt < 1500) return;
+    this.lastTypedAt = now;
+    this.#onCallerUtterance(text, { typed: true }).catch((err) => this.log.error({ err: err.message }, 'typed line handling failed'));
+  }
+
   async #onCallerUtterance(text, meta = {}) {
     if (this.closed) return;
     if (this.convo.turns.length >= config.callLimits.maxTurnsPerCall) {
@@ -398,7 +415,7 @@ export class CallHandler {
     }
     this.convo.addTurn('caller', text);
     this.convo.transition(State.THINKING);
-    this.#send({ type: 'transcript', speaker: 'caller', text, ...(meta.language ? { language: meta.language } : {}) });
+    this.#send({ type: 'transcript', speaker: 'caller', text, ...(meta.language ? { language: meta.language } : {}), ...(meta.typed ? { typed: true } : {}) });
     if (this.browserVoice) return this.#browserTurn(text, meta);
 
     const { text: reply, intent, decision } = await this.dialogue.respond(text, this.convo);
@@ -426,7 +443,8 @@ export class CallHandler {
    * stream as well as the browser's speech.
    */
   async #browserTurn(text, meta) {
-    const turn = this.endedTurns.shift() ?? null;
+    // A typed line has no utterance timer of its own (and must not take a spoken one's).
+    const turn = meta.typed ? null : (this.endedTurns.shift() ?? null);
     const tFinal = performance.now();
     turn?.mark('stt_final');
     const sp = this.#beginSpeech('reply');

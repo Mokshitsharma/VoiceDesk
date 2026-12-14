@@ -206,3 +206,25 @@ test('language pick from the page sets the reply language and the STT hint', asy
   assert.equal(call.stt.lang, null);
   call.ws.close();
 });
+
+test('browser voice: a typed line is a turn like speech; empty, too fast or echo-mode lines are ignored', async () => {
+  const call = browserCall();
+  await waitFor(() => call.ws.events('agent_text').length);
+  await waitFor(() => !call.handler.speech, 3000);
+  const before = call.ws.events('agent_text').length;
+  call.send({ type: 'text', text: '  kolam chawal ka rate kya hai   20 bori ' });
+  call.send({ type: 'text', text: 'second line too soon' });
+  call.send({ type: 'text', text: '   ' });
+  await waitFor(() => call.ws.events('agent_text').length > before, 3000);
+  const heard = call.ws.events('transcript');
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0].text, 'kolam chawal ka rate kya hai 20 bori');
+  assert.equal(heard[0].typed, true);
+  assert.match(call.ws.events('agent_text').at(-1).text, /1300/);
+  call.send({ type: 'mode', value: 'echo' });
+  call.handler.lastTypedAt = 0;
+  call.send({ type: 'text', text: 'echo mode: ignored' });
+  await tick(20);
+  assert.equal(call.ws.events('transcript').length, 1);
+  call.ws.close();
+});

@@ -44,7 +44,7 @@
           <label class="check"><input type="checkbox" name="consent" /> You may contact me about this demo.</label>
           <p class="form-error" id="profileError" role="alert" hidden></p>
           <button class="stamp small-stamp" type="submit"><span class="stamp-text">Continue to the demo</span></button>
-          <p class="small">Each mobile number gets a few demo calls a day.</p>
+          <p class="small">Each visitor gets a few demo calls a day.</p>
         </form>
       </section>
 
@@ -55,7 +55,7 @@
           <p class="lede" id="shopDesc">A wholesale-and-retail store in Indore: staples by the bori, packaged goods, and electronics.</p>
 
           <ol class="steps" aria-label="How this call works">
-            <li><strong>You are a buyer.</strong> Ask for any item on the rate list and say how many you need.</li>
+            <li><strong>You are a buyer.</strong> Ask for any item on the rate list and say how many you need. Talk, or type if you can't.</li>
             <li><strong>Haggle.</strong> Offer a lower price. Fixed rules pick every counter-offer and never go below the shop's lowest price; the AI only says it.</li>
             <li><strong>Agree, then book.</strong> Say "theek hai" or "done" and the agent reads the order back to you.</li>
             <li><strong>Play the seller.</strong> Open "Change prices", even during the call, and hear the next reply use your price.</li>
@@ -70,6 +70,7 @@
             <span class="stamp-text">Call the shop</span>
           </button>
           <p class="small" id="demoInfo">Checking the demo line…</p>
+          <p class="small voice-warn" id="voiceWarn" hidden></p>
 
           <fieldset class="langs">
             <legend>You will speak</legend>
@@ -146,6 +147,13 @@
               <p class="cap cap-you" id="capYou"></p>
               <p class="cap cap-shop" id="capShop"></p>
             </div>
+
+            <form class="say" id="sayForm" autocomplete="off">
+              <label class="sr-only" for="sayInput">Type instead of talking</label>
+              <input id="sayInput" maxlength="300" placeholder="Can't talk right now? Type here, e.g. 2250 mein de do" />
+              <button type="submit" class="quiet">Send</button>
+            </form>
+            <div class="chips" id="sayChips" aria-label="Quick lines"></div>
 
             <div class="ledger" id="ledger" aria-label="The haggle so far">
               <div class="ledger-head"><span>You offered</span><span>Shop's rate</span></div>

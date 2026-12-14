@@ -197,6 +197,34 @@ button.quiet[aria-expanded='true'] { background: var(--ink); color: var(--paper)
 .live.with-behind .live-body { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 
 .captions { min-height: 7rem; }
+
+/* typing instead of talking */
+.say { display: flex; gap: 0.5rem; margin-top: 0.5rem; max-width: 40rem; }
+.say input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1.5px solid var(--rule);
+  border-radius: 999px;
+  padding: 0.45rem 1rem;
+}
+.say input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; max-width: 40rem; }
+.chip {
+  font: inherit;
+  font-size: var(--step--1);
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px dashed var(--ink-soft);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.chip:hover { border-style: solid; color: var(--ink); }
+.voice-warn { color: var(--alta); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .cap { margin: 0 0 0.6rem; max-width: 34ch; }
 .cap-you { color: var(--ink-soft); font-size: var(--step-1); }
 .cap-you:not(:empty)::before { content: 'You: '; }

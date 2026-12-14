@@ -20,7 +20,7 @@ export interface CallOptions {
   onStatus: (s: CallStatus, detail?: string) => void;
   onLevel: (mic: number, agent: number) => void;
 }
-export type CallStatus = 'mic' | 'mic_denied' | 'connecting' | 'waking' | 'live' | 'rejected' | 'ended' | 'error';
+export type CallStatus = 'mic' | 'mic_denied' | 'no_mic' | 'connecting' | 'waking' | 'live' | 'rejected' | 'ended' | 'error';
 
 function rms(f: Float32Array): number {
   let sum = 0;
@@ -50,11 +50,15 @@ export class Call {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch {
-      this.o.onStatus('mic_denied');
-      return;
+      // No microphone (blocked or none): an agent call still works with typed lines.
+      if (this.o.mode !== 'agent') {
+        this.o.onStatus('mic_denied');
+        return;
+      }
+      this.mic = null;
     }
     this.ctx = new AudioContext();
-    await this.ctx.audioWorklet.addModule('/recorder-worklet.js');
+    if (this.mic) await this.ctx.audioWorklet.addModule('/recorder-worklet.js');
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     this.o.onStatus('connecting');
@@ -72,7 +76,7 @@ export class Call {
       ws.send(JSON.stringify({ type: 'mode', value: this.o.mode }));
       ws.send(JSON.stringify({ type: 'start' }));
       this.wireMic();
-      this.o.onStatus('live');
+      this.o.onStatus(this.mic ? 'live' : 'no_mic');
     };
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) return this.play(ev.data);
@@ -100,6 +104,11 @@ export class Call {
       clearTimeout(wake);
       this.o.onStatus('error');
     };
+  }
+
+  /** A line typed instead of spoken; the server treats it like a transcript. */
+  say(text: string) {
+    this.send({ type: 'text', text });
   }
 
   /** A control message during the call (e.g. new prices). */
