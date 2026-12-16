@@ -138,3 +138,28 @@ test('"I am leaving" is not a name; real introductions still are', async () => {
   assert.equal(extractName('Hello, I am Suresh from Dewas'), 'Suresh');
   assert.equal(extractName('Ramesh bol raha hoon'), 'Ramesh');
 });
+
+test('finality guard: "fixed" or "final" only when the engine said the price will not move', () => {
+  // The 16 Dec call: the engine countered, the LLM said the rate was fixed.
+  for (const [action, reply] of [
+    ['counter', 'I’m sorry, the rate is fixed at ₹1280 per bori.'],
+    ['counter', "That's my final price, ₹1280 per bori."],
+    ['hold', "Sorry, I can't go lower than ₹1280 per bori."],
+    ['counter', 'Chaliye ₹1280 per bori, fixed hai.'],
+    ['hold', '₹1280 प्रति बोरी, इससे कम नहीं होगा।'],
+  ]) {
+    const r = checkReply(reply, D(action));
+    assert.equal(r.ok, false, `${action}: ${reply}`);
+    assert.equal(reasonKind(r.reason), 'finality', `${action}: ${reply} -> ${r.reason}`);
+    assert.doesNotMatch(guardReply(reply, D(action), 'en').text, /fixed|final|can'?t go lower|cannot go lower/i);
+  }
+  for (const [d, reply] of [
+    [D('final_offer'), "My final price is ₹1280 per bori, I can't go lower."],
+    [D('walk_away_ok'), 'No problem, I cannot go lower than ₹1280 per bori.'],
+    [{ ...D('hold'), fixedPrice: true }, 'At this quantity ₹1280 per bori is a fixed price.'],
+    [D('counter'), "I'm afraid I can't go that low. It's ₹1280 per bori."],
+  ]) {
+    const r = checkReply(reply, d);
+    assert.equal(r.ok, true, `${d.action}: ${reply} -> ${r.reason}`);
+  }
+});

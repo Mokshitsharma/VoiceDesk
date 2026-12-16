@@ -12,8 +12,8 @@ const REGISTER = {
 
 const ACTION_GUIDE = {
   quote: 'Tell the buyer our rate.',
-  counter: 'State our new rate. Sound reluctant but friendly.',
-  hold: 'Do not lower the price. Say our rate is already fair.',
+  counter: 'State our new rate. Sound reluctant but friendly. Do not call it fixed, final or our last price: it can still be discussed.',
+  hold: 'Do not lower the price. Say our rate is already fair. Do not call it fixed, final or our last price.',
   accept: 'Agree. The deal is done at this rate. Thank the buyer.',
   final_offer: 'This is our last price. Say clearly it cannot go lower.',
   walk_away_ok: 'Politely say we cannot go lower, and the buyer is welcome to call back.',

@@ -15,7 +15,7 @@ import { unitIn, unitWordsFor } from './units.js';
  * Anything else, or an empty reply, is replaced by the safe template for the decision.
  *
  * Every rejection reason starts with its kind ("price:", "number:", "missing:", "empty",
- * "offer:", "concession:", "topic:") so the eval can count rewrites per kind.
+ * "offer:", "concession:", "topic:", "finality:") so the eval can count rewrites per kind.
  */
 
 /** Kind of a guard rejection reason, for per-reason counts. */
@@ -67,7 +67,7 @@ export function checkReply(reply, decision, { requirePrice = true } = {}) {
   if (requirePrice && decision.price != null && !saysPrice) {
     return { ok: false, reason: 'missing: decided price not said', amounts };
   }
-  const c = findCommitment(bare, decision.action);
+  const c = findCommitment(bare, decision.action, { fixedPrice: !!decision.fixedPrice });
   if (c) return { ok: false, reason: `${c.kind}: "${c.term}"`, amounts };
   return { ok: true, amounts, saysPrice };
 }

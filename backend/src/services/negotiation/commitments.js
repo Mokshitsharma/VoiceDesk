@@ -8,6 +8,9 @@
  *              calling it the last price is what the engine decided.
  *   topic      always rejected: delivery, credit/udhaar, payment terms and freebies. The engine
  *              does not decide these yet (FAQ answers, which are fixed text, still can).
+ *   finality   rejected unless the engine made its final offer, let the buyer walk away, or the
+ *              price is a fixed retail price: calling a price "fixed", "final" or "the lowest
+ *              we can go" while the engine is still bargaining misleads the caller.
  *
  * Terms are matched case-insensitively as whole words (Unicode letters and marks count as
  * word characters, so Devanagari works). Multi-word terms allow any run of spaces.
@@ -29,6 +32,16 @@ export const COMMITMENT_TERMS = {
     // Hindi (Devanagari)
     'कम कर', 'कम कर देंगे', 'कम कर दूँगा', 'कम हो जाएगा', 'सबसे कम', 'आख़िरी', 'आखिरी', 'अंतिम', 'बेस्ट प्राइस', 'लास्ट प्राइस',
   ],
+  finality: [
+    // English
+    'fixed', 'fixed price', 'fixed rate', 'non-negotiable', 'not negotiable', 'no bargaining', 'no negotiation',
+    'final', 'final price', 'final rate', 'last price', 'last rate', "can't go lower", 'cannot go lower', 'can not go lower',
+    "won't go lower", 'no lower', "can't go below", 'cannot go below', "can't reduce", 'cannot reduce',
+    // Hinglish
+    'fixed hai', 'fix rate', 'fix hai', 'aakhri', 'akhri', 'isse neeche nahi', 'isse kam nahi', 'mol bhaav nahi', 'mol-bhaav nahi',
+    // Hindi (Devanagari)
+    'तय रेट', 'फिक्स', 'आख़िरी', 'आखिरी', 'अंतिम', 'इससे नीचे नहीं', 'इससे कम नहीं', 'मोल-भाव नहीं',
+  ],
   topic: [
     // English
     'delivery', 'deliver', 'delivered', 'shipping', 'transport', 'credit', 'payment', 'pay later', 'upi', 'cash', 'cheque', 'emi', 'instalment', 'installment', 'advance', 'invoice', 'gst bill',
@@ -41,6 +54,8 @@ export const COMMITMENT_TERMS = {
 
 // Actions where the engine itself gave ground, so describing that concession is allowed.
 export const CONCESSION_ACTIONS = new Set(['counter', 'final_offer']);
+// Actions where the engine itself said the price will not move, so saying so is allowed.
+export const FINALITY_ACTIONS = new Set(['final_offer', 'walk_away_ok']);
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const termSrc = (t) => esc(t).replace(/\s+/g, '\\s+');
@@ -59,12 +74,14 @@ const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ');
 /**
  * @param {string} text reply with the product name already removed
  * @param {string} action engine action
- * @returns {{ kind: 'offer'|'concession'|'topic', term: string } | null} first violation
+ * @param {{ fixedPrice?: boolean }} [opts] fixedPrice: a fixed retail price, which may be called fixed
+ * @returns {{ kind: 'offer'|'concession'|'topic'|'finality', term: string } | null} first violation
  */
-export function findCommitment(text, action) {
-  const t = String(text ?? '');
-  for (const kind of ['topic', 'offer', 'concession']) {
+export function findCommitment(text, action, { fixedPrice = false } = {}) {
+  const t = String(text ?? '').replace(/[‘’]/g, "'"); // curly apostrophes: "can’t"
+  for (const kind of ['topic', 'offer', 'concession', 'finality']) {
     if (kind === 'concession' && CONCESSION_ACTIONS.has(action)) continue;
+    if (kind === 'finality' && (fixedPrice || FINALITY_ACTIONS.has(action))) continue;
     const m = COMPILED[kind].re.exec(t);
     if (m) {
       const hit = norm(m[0]);
