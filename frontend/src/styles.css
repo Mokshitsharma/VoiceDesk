@@ -174,6 +174,8 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 .rail-nav a[aria-current='page'] { opacity: 1; background: rgb(255 255 255 / 0.1); box-shadow: inset 3px 0 0 var(--marigold); }
 .rail-foot { margin-top: auto; display: grid; gap: 0.5rem; padding: 0 0.5rem; font-size: var(--s-1); }
 .rail-foot a { color: var(--on-rail); }
+.credit { color: var(--ink); font-weight: 500; }
+.credit a { color: var(--accent-strong); }
 
 .workspace { min-width: 0; padding: clamp(1.25rem, 3.5vw, 2.75rem) clamp(1rem, 3.5vw, 3rem); display: flex; flex-direction: column; min-height: 100vh; outline: none; }
 .pane { max-width: 1180px; width: 100%; }
