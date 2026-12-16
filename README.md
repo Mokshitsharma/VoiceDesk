@@ -393,7 +393,7 @@ profile; returns the call token), `GET /demo-config` (the demo store with its ed
 
 ```bash
 cd backend
-npm test             # 133 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
+npm test             # 135 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
 cd ../frontend && npm run build   # type check + build
