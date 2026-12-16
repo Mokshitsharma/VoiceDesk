@@ -33,11 +33,11 @@ export const DEMO_PRODUCTS = [
 ];
 
 export const DEMO_CLIENT = {
-  businessName: 'Malwa Wholesale Traders (demo)',
+  businessName: 'T-Mart (demo)',
   industry: 'fmcg-wholesale',
   isPublicDemo: true,
   config: {
-    greeting: 'Namaste, Malwa Wholesale Traders, Indore se bol raha hoon. Bataiye kya maal chahiye? Aur aapka shubh naam?',
+    greeting: 'Namaste, T-Mart se bol raha hoon. Bataiye kya maal chahiye? Aur aapka shubh naam?',
     voicePersona: 'friendly, sharp Indori wholesale seller; respectful, never rude',
     language: 'hinglish',
     products: DEMO_PRODUCTS,

@@ -21,9 +21,15 @@ const reset = process.argv.includes('--reset');
 const newKey = process.argv.includes('--new-key');
 
 await mongoose.connect(config.mongodbUri);
-// Only one public demo client may exist.
-await Client.updateMany({ isPublicDemo: true, businessName: { $ne: DEMO_CLIENT.businessName } }, { $set: { isPublicDemo: false } });
-let client = await Client.findOne({ businessName: DEMO_CLIENT.businessName });
+// Only one public demo client may exist. An existing one (even under an old name) is kept and
+// renamed, so its id, admin key, calls and orders carry over.
+let client = (await Client.findOne({ businessName: DEMO_CLIENT.businessName })) || (await Client.findOne({ isPublicDemo: true }));
+await Client.updateMany({ isPublicDemo: true, ...(client ? { _id: { $ne: client._id } } : {}) }, { $set: { isPublicDemo: false } });
+if (client && client.businessName !== DEMO_CLIENT.businessName) {
+  console.log(`Renaming demo business "${client.businessName}" to "${DEMO_CLIENT.businessName}".`);
+  client.businessName = DEMO_CLIENT.businessName;
+  client.config.greeting = DEMO_CLIENT.config.greeting;
+}
 if (!client) {
   client = await Client.create(DEMO_CLIENT);
   console.log('Demo business created.');
