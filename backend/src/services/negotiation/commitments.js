@@ -11,6 +11,8 @@
  *   finality   rejected unless the engine made its final offer, let the buyer walk away, or the
  *              price is a fixed retail price: calling a price "fixed", "final" or "the lowest
  *              we can go" while the engine is still bargaining misleads the caller.
+ *   agreement  rejected unless the engine accepted: "okay, take it at ₹89" or "deal" on a
+ *              counter-offer sounds like the price is agreed when it is not.
  *
  * Terms are matched case-insensitively as whole words (Unicode letters and marks count as
  * word characters, so Devanagari works). Multi-word terms allow any run of spaces.
@@ -42,6 +44,15 @@ export const COMMITMENT_TERMS = {
     // Hindi (Devanagari)
     'तय रेट', 'फिक्स', 'आख़िरी', 'आखिरी', 'अंतिम', 'इससे नीचे नहीं', 'इससे कम नहीं', 'मोल-भाव नहीं',
   ],
+  agreement: [
+    // English
+    'take it', 'you can take it', 'take it at', "it's a deal", 'it is a deal', 'deal', 'deal done', 'done deal', 'done', 'agreed', 'we agree',
+    'you got it', "you've got it", 'sold', 'booked', 'confirmed', 'settled', 'fine, take it',
+    // Hinglish
+    'pakka', 'pakki', 'done hai', 'deal hai', 'le jao', 'le lijiye', 'le lo',
+    // Hindi (Devanagari)
+    'पक्का', 'डील', 'ले जाइए', 'ले लीजिए', 'ले लो',
+  ],
   topic: [
     // English
     'delivery', 'deliver', 'delivered', 'shipping', 'transport', 'credit', 'payment', 'pay later', 'upi', 'cash', 'cheque', 'emi', 'instalment', 'installment', 'advance', 'invoice', 'gst bill',
@@ -56,6 +67,8 @@ export const COMMITMENT_TERMS = {
 export const CONCESSION_ACTIONS = new Set(['counter', 'final_offer']);
 // Actions where the engine itself said the price will not move, so saying so is allowed.
 export const FINALITY_ACTIONS = new Set(['final_offer', 'walk_away_ok']);
+// Only an accepted deal may be called agreed.
+export const AGREEMENT_ACTIONS = new Set(['accept']);
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const termSrc = (t) => esc(t).replace(/\s+/g, '\\s+');
@@ -75,11 +88,12 @@ const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ');
  * @param {string} text reply with the product name already removed
  * @param {string} action engine action
  * @param {{ fixedPrice?: boolean }} [opts] fixedPrice: a fixed retail price, which may be called fixed
- * @returns {{ kind: 'offer'|'concession'|'topic'|'finality', term: string } | null} first violation
+ * @returns {{ kind: 'offer'|'concession'|'topic'|'finality'|'agreement', term: string } | null} first violation
  */
 export function findCommitment(text, action, { fixedPrice = false } = {}) {
   const t = String(text ?? '').replace(/[‘’]/g, "'"); // curly apostrophes: "can’t"
-  for (const kind of ['topic', 'offer', 'concession', 'finality']) {
+  for (const kind of ['topic', 'offer', 'concession', 'finality', 'agreement']) {
+    if (kind === 'agreement' && AGREEMENT_ACTIONS.has(action)) continue;
     if (kind === 'concession' && CONCESSION_ACTIONS.has(action)) continue;
     if (kind === 'finality' && (fixedPrice || FINALITY_ACTIONS.has(action))) continue;
     const m = COMPILED[kind].re.exec(t);

@@ -163,3 +163,22 @@ test('finality guard: "fixed" or "final" only when the engine said the price wil
     assert.equal(r.ok, true, `${d.action}: ${reply} -> ${r.reason}`);
   }
 });
+
+test('agreement words are blocked unless the engine accepted', async () => {
+  const { findCommitment } = await import('../src/services/negotiation/commitments.js');
+  for (const t of ['Okay, take it at ₹89 per kg.', "It's a deal at ₹89.", 'Done, ₹89 per kg.', 'Agreed, ₹89 per kg.', 'Pakka, ₹89 per kg.'])
+    for (const a of ['counter', 'hold', 'final_offer', 'walk_away_ok', 'quote']) assert.equal(findCommitment(t, a)?.kind, 'agreement', `${a}: ${t}`);
+  assert.equal(findCommitment('Done, ₹89 per kg. Thank you!', 'accept'), null);
+  assert.equal(findCommitment('Okay, I can come down to ₹89 per kg.', 'counter'), null);
+});
+
+test('no example reply breaks the commitment guard for its own action', async () => {
+  const { EXAMPLES } = await import('../src/services/negotiation/phrasing.js');
+  const { findCommitment } = await import('../src/services/negotiation/commitments.js');
+  for (const [lang, acts] of Object.entries(EXAMPLES))
+    for (const [a, fs] of Object.entries(acts))
+      for (const f of fs) {
+        const t = f('₹89', 'kg', 'Rice');
+        assert.equal(findCommitment(t, a), null, `${lang} ${a}: ${t}`);
+      }
+});
