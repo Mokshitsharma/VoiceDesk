@@ -9,6 +9,8 @@ import { DialogueManager } from '../src/services/dialogue/DialogueManager.js';
 import { ConversationState } from '../src/services/dialogue/conversationState.js';
 
 const cfg = (edits) => shopConfig(DEFAULT_SHOP, edits, validateProducts).config;
+// The store's own config with the name-and-number step off, for tests about prices only.
+const cfgNoIntake = (edits) => ({ ...cfg(edits), askContact: false });
 
 test('one demo store: it passes the product rules, every product has a known section, no aliases reach the page', () => {
   assert.deepEqual(SHOP_IDS, ['store']);
@@ -82,7 +84,7 @@ test('numbers inside a product name are not read as quantity or price', () => {
 });
 
 test('"what do you sell?" gets the store summary of all three sections', async () => {
-  const c = { ...cfg(), businessName: 'T-Mart' };
+  const c = { ...cfgNoIntake(), businessName: 'T-Mart' };
   const r = await new DialogueManager(c, { llm: null }).respond('kya kya milta hai', new ConversationState(c));
   assert.equal(r.intent, 'catalog');
   assert.match(r.text, /rice.*oil.*TVs/);
@@ -90,7 +92,7 @@ test('"what do you sell?" gets the store summary of all three sections', async (
 });
 
 test('English-only store: Hindi, Devanagari and Hinglish callers all get English replies', async () => {
-  const c = cfg();
+  const c = cfgNoIntake();
   assert.equal(c.englishOnly, true);
   for (const said of ['basmati chawal ka rate kya hai, 20 bori chahiye', 'बासमती चावल का रेट क्या है', 'What is the rate for basmati rice?']) {
     const r = await new DialogueManager(c, { llm: null }).respond(said, new ConversationState(c));
@@ -100,7 +102,7 @@ test('English-only store: Hindi, Devanagari and Hinglish callers all get English
 });
 
 test('English-only store: "can you do 90" is an offer of ₹90 a kg, not 2 of anything', async () => {
-  const c = cfg();
+  const c = cfgNoIntake();
   const dm = new DialogueManager(c, { llm: null });
   const state = new ConversationState(c);
   await dm.respond('What is the rate for basmati rice? I need 20 bags.', state);
@@ -139,7 +141,7 @@ test('weight maths: a price per bag, quintal or ton becomes a price per kg; a lo
 });
 
 test('weight maths: the reply says the rate per kg and the total, and the guard allows "50 tons"', async () => {
-  const c = cfg();
+  const c = cfgNoIntake();
   const dm = new DialogueManager(c, { llm: null });
   const r = await dm.respond('What is the rate for basmati rice? I need 50 tons.', new ConversationState(c));
   assert.equal(r.decision.qty, 50000);
@@ -148,4 +150,40 @@ test('weight maths: the reply says the rate per kg and the total, and the guard 
   assert.ok(r.decision.allowedNumbers.includes(50), '50 (tons) may be repeated');
   const { checkReply } = await import('../src/services/negotiation/guard.js');
   assert.equal(checkReply('For 50 tons it is ₹90 per kg, so ₹45,00,000 in total.', r.decision).ok, true);
+});
+
+test('no sign-up: the agent asks every new caller for name and number, then answers the held request', async () => {
+  const c = cfg();
+  assert.equal(c.askContact, true);
+  const dm = new DialogueManager(c, { llm: null });
+  const st = new ConversationState(c);
+  const r1 = await dm.respond('What is the rate for basmati rice? I need 50 tons.', st);
+  assert.equal(r1.intent, 'ask_contact');
+  assert.match(r1.text, /name and 10-digit mobile number/);
+  const r2 = await dm.respond('Asha Verma', st);
+  assert.equal(r2.intent, 'ask_contact');
+  assert.match(r2.text, /Thanks, Asha Verma\. And your 10-digit mobile number/);
+  const r3 = await dm.respond('98765 43210', st);
+  assert.equal(r3.decision?.qty, 50000, 'the held 50 tons request is answered');
+  assert.match(r3.text, /^Thanks, Asha Verma\./);
+  assert.match(r3.text, /₹90 per kg/);
+  assert.equal(dm.customer.phone, '9876543210');
+});
+
+test('no sign-up: name and number in one line; "hello" is not a name; gives up after three asks', async () => {
+  const c = cfg();
+  let dm = new DialogueManager(c, { llm: null });
+  let r = await dm.respond('My name is Ravi Kumar and my number is 9123456780', new ConversationState(c));
+  assert.equal(r.intent, 'customer_identified');
+  assert.match(r.text, /Thanks, Ravi Kumar\. What do you need today\?/);
+  dm = new DialogueManager(c, { llm: null });
+  const st = new ConversationState(c);
+  r = await dm.respond('hello', st);
+  assert.equal(r.intent, 'ask_contact');
+  assert.equal(dm.customer.name, null);
+  r = await dm.respond('I just want rice', st);
+  assert.equal(r.intent, 'ask_contact');
+  r = await dm.respond('basmati rice 20 kg', st);
+  assert.notEqual(r.intent, 'ask_contact', 'after three asks the call carries on');
+  assert.equal(r.decision?.qty, 20);
 });

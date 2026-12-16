@@ -40,11 +40,13 @@ export const DEMO_SHOPS = {
   store: {
     id: 'store',
     label: 'T-Mart',
-    description: 'A wholesale-and-retail store: staples by the bag, packaged goods, and electronics.',
+    description: 'A wholesale-and-retail store: staples by weight (retail or wholesale), packaged goods, and electronics.',
     businessName: 'T-Mart',
     sellerRole: 'salesperson at a wholesale-and-retail store',
-    greeting: 'Hello, this is T-Mart. We have everything from rice, flour, dal and oil to TVs and fridges. What do you need today? And may I have your name?',
-    greetingKnown: 'Hello {name}, this is T-Mart. We have everything from rice, flour, dal and oil to TVs and fridges. What do you need today?',
+    greeting: 'Hello, this is T-Mart. We have everything from rice, flour, dal and oil to TVs and fridges. Before we start, may I have your name and 10-digit mobile number?',
+    greetingKnown: 'Hello {name}, this is T-Mart. We have everything from rice, flour, dal and oil to TVs and fridges. May I have your 10-digit mobile number?',
+    // The agent asks every new caller for their name and mobile number (no sign-up on the page).
+    askContact: true,
     voicePersona: 'friendly, sharp shopkeeper; polite; packaged goods have a fixed shelf price, cases and bulk can be discussed',
     language: 'en',
     // English only for now: replies, speech-to-text and the page all use English. The Hindi and
@@ -117,6 +119,7 @@ export function shopConfig(shopId, edits = [], validate) {
       voicePersona: shop.voicePersona,
       language: shop.language,
       englishOnly: !!shop.englishOnly,
+      askContact: !!shop.askContact,
       negotiation: shop.negotiation,
       catalogSummary: shop.catalogSummary,
       products,

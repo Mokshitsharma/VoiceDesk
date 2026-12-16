@@ -23,43 +23,17 @@
       </nav>
       <div class="rail-foot">
         <a href="/how.html">How it works</a>
-        <p class="rail-user" id="railUser" hidden></p>
-        <button type="button" class="link link-light" id="notMe" hidden>Switch profile</button>
       </div>
     </aside>
 
     <main id="main" class="workspace">
       <!-- ========== Live call ========== -->
       <div class="pane" id="paneCall" data-pane="call">
-        <!-- First visit: who is trying the demo -->
-        <section class="profile" id="profile" hidden aria-labelledby="profileTitle">
-          <div class="pane-head">
-            <h1 id="profileTitle">Set up your demo profile</h1>
-            <p class="lede">One short form, then you can call T-Mart's agent. Each profile gets a few calls a day.</p>
-          </div>
-          <form class="panel profile-form" id="profileForm" novalidate>
-            <label class="field">Your name<input name="name" autocomplete="name" required maxlength="60" /></label>
-            <label class="field">Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="10 digits" maxlength="20" /></label>
-            <label class="field">Email<input name="email" type="email" autocomplete="email" required maxlength="120" /></label>
-            <fieldset class="choices">
-              <legend>What do you do?</legend>
-              <label><input type="radio" name="role" value="recruiter" /> <span>Recruiter or hiring manager</span></label>
-              <label><input type="radio" name="role" value="founder" /> <span>CEO or founder</span></label>
-              <label><input type="radio" name="role" value="business_owner" /> <span>I run a business</span></label>
-              <label><input type="radio" name="role" value="other" /> <span>Something else</span></label>
-            </fieldset>
-            <label class="field">Company (optional)<input name="company" autocomplete="organization" maxlength="80" /></label>
-            <label class="check"><input type="checkbox" name="consent" /> You may contact me about this demo.</label>
-            <p class="form-error" id="profileError" role="alert" hidden></p>
-            <button class="btn" type="submit">Save and continue</button>
-          </form>
-        </section>
-
         <!-- Before the call -->
         <section class="intro" id="intro" hidden aria-labelledby="hello">
           <div class="pane-head">
             <h1 id="hello">Call T-Mart</h1>
-            <p class="lede" id="shopDesc">A wholesale-and-retail store: staples by the bag, packaged goods, and electronics.</p>
+            <p class="lede" id="shopDesc">A wholesale-and-retail store: staples by weight (retail or wholesale), packaged goods, and electronics.</p>
           </div>
 
           <div class="intro-grid">
@@ -97,7 +71,8 @@
             </div>
 
             <ol class="panel steps" aria-label="How this call works">
-              <li><strong>Ask for an item.</strong> Name anything from the catalog and how many you need. Talk, or type if you can't.</li>
+              <li><strong>Tell the agent your name and number.</strong> It asks every new caller. No sign-up needed.</li>
+              <li><strong>Ask for an item.</strong> Name anything from the catalog and how many you need: kg, quintals, tons or bags. Talk, or type if you can't.</li>
               <li><strong>Make an offer.</strong> Fixed rules pick every counter-offer and never go below the shop's lowest price.</li>
               <li><strong>Agree and book.</strong> Say "okay, done" and the agent reads the order back to you.</li>
               <li><strong>Play the seller.</strong> Change a price in <a href="#catalog">Catalog and prices</a>, even during the call, and hear the next reply use it.</li>
@@ -139,6 +114,7 @@
             </div>
 
             <div class="side">
+              <aside class="panel bill" id="bill" aria-label="Bill" aria-live="polite"></aside>
               <aside class="panel seller" id="seller" hidden aria-label="Change prices">
                 <h2>Change prices</h2>
                 <p class="small">You are the seller. A change applies from the agent's next reply. An item still being bargained starts again from the new price.</p>

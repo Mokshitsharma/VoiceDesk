@@ -129,8 +129,9 @@ export const config = {
     callsPerIpPerDay: num(process.env.DEMO_CALLS_PER_IP_PER_DAY, 10),
     dailyVoiceMinutesCap: num(process.env.DAILY_VOICE_MINUTES_CAP, 30),
     videoUrl: process.env.DEMO_VIDEO_URL || '',
-    // Demo calls need the visitor's profile (name, mobile, email, role) first: DEMO_REQUIRE_PROFILE=false turns it off.
-    requireProfile: process.env.DEMO_REQUIRE_PROFILE !== 'false',
+    // Demo calls need the visitor's profile (name, mobile, email, role) first. Off by default:
+    // the agent asks each caller for name and number on the call. DEMO_REQUIRE_PROFILE=true turns it on.
+    requireProfile: process.env.DEMO_REQUIRE_PROFILE === 'true',
     // Demo calls per account (one per browser) per India day; then "try again tomorrow".
     callsPerAccountPerDay: num(process.env.DEMO_CALLS_PER_ACCOUNT_PER_DAY, 3),
   },

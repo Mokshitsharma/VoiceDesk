@@ -56,7 +56,7 @@ const spaced = (phone) => phone.split('').join(' ');
 function readBack(order, customer, lang) {
   const items = order.items.map((it) => {
     const u = unitLabelsFor(it)[lang] || it.unit || '';
-    if (lang === 'en') return `${it.qty} ${u} ${it.productName} at ₹${fmtPrice(it.price)} each`;
+    if (lang === 'en') return `${Number(it.qty).toLocaleString('en-IN')} ${u} of ${it.productName} at ₹${fmtPrice(it.price)} per ${u}`;
     if (lang === 'hi') return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} प्रति ${u}`;
     return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} per ${u}`;
   });
@@ -78,7 +78,7 @@ function booked(customer, lang) {
 }
 
 /** A bare answer to "your name?": one or two words, no digits, not a yes / no. */
-function bareName(text) {
+export function bareName(text) {
   const t = String(text).trim().replace(/[.!?,।]+$/u, '');
   if (!t || /\d/.test(t) || YES_RE.test(t) || NO_RE.test(t)) return null;
   const words = t.split(/\s+/);

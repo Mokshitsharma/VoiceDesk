@@ -75,7 +75,6 @@ a { color: var(--accent-strong); text-underline-offset: 3px; }
 .btn-hang { font: 600 var(--s-1) var(--font); color: #fff; background: var(--floor); border: 0; border-radius: 999px; padding: 0.5rem 1.1rem; cursor: pointer; }
 .btn-hang:hover { background: #9a330a; }
 button.link { font: inherit; background: none; border: 0; padding: 0; color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.rail button.link-light { color: var(--on-rail); }
 
 /* =====================================================================
    Landing page
@@ -175,7 +174,6 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 .rail-nav a[aria-current='page'] { opacity: 1; background: rgb(255 255 255 / 0.1); box-shadow: inset 3px 0 0 var(--marigold); }
 .rail-foot { margin-top: auto; display: grid; gap: 0.5rem; padding: 0 0.5rem; font-size: var(--s-1); }
 .rail-foot a { color: var(--on-rail); }
-.rail-user { opacity: 0.75; }
 
 .workspace { min-width: 0; padding: clamp(1.25rem, 3.5vw, 2.75rem) clamp(1rem, 3.5vw, 3rem); display: flex; flex-direction: column; min-height: 100vh; outline: none; }
 .pane { max-width: 1180px; width: 100%; }
@@ -196,15 +194,6 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 .check { display: flex; gap: 0.5rem; align-items: center; font-size: var(--s-1); }
 .check input { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; }
 .form-error, .edit-error { color: var(--floor); font-size: var(--s-1); font-weight: 500; }
-.profile-form { display: grid; gap: 1rem; max-width: 34rem; }
-.profile-form .btn { justify-self: start; }
-.choices { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
-.choices legend { font-weight: 500; font-size: var(--s-1); margin-bottom: 0.4rem; }
-.choices label { display: flex; }
-.choices input { position: absolute; opacity: 0; }
-.choices span { flex: 1; padding: 0.55rem 0.75rem; border: 1.5px solid var(--line); border-radius: var(--r-sm); cursor: pointer; font-size: var(--s-1); }
-.choices input:checked + span { border-color: var(--accent); background: var(--accent-tint); }
-.choices input:focus-visible + span { outline: 3px solid var(--marigold); outline-offset: 2px; }
 
 /* ---------- before the call ---------- */
 .intro-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
@@ -274,8 +263,7 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 }
 .orb[data-who='shop'] span { background: var(--accent); }
 
-.live-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; margin-top: 1.5rem; }
-.live.with-behind .live-body { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.live-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem; margin-top: 1.5rem; align-items: start; }
 .captions { min-height: 6.5rem; display: grid; gap: 0.6rem; align-content: start; }
 .cap { max-width: 42ch; }
 .cap-you { color: var(--you); font-size: var(--s1); }
@@ -311,8 +299,27 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 .transcript .who { font-size: var(--s-1); font-weight: 600; color: var(--you); padding-top: 0.1rem; }
 .transcript .shop .who { color: var(--accent); }
 
-.side { display: grid; gap: 1.25rem; align-content: start; }
-.side:not(:has(aside:not([hidden]))) { display: none; }
+.side { display: grid; gap: 1.25rem; align-content: start; position: sticky; top: 1rem; }
+
+/* The bill: built live from the haggle, always on the right during a call. */
+.bill-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+.bill-head h2 { font-size: var(--s2); }
+.bill-status { font-size: var(--s-1); font-weight: 600; padding: 0.2rem 0.7rem; border-radius: 999px; background: var(--canvas); color: var(--ink-soft); }
+.bill-status.s-agreed { background: #fff6dd; color: #8a5a00; }
+.bill-status.s-booked { background: var(--accent); color: #fff; }
+.bill-to { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 1rem; margin: 0 0 1rem; font-size: var(--s-1); }
+.bill-to dt { color: var(--ink-soft); }
+.bill-to dd { margin: 0; font-weight: 550; }
+.bill-empty { color: var(--ink-soft); padding: 1rem 0; border-top: 1px dashed var(--line); }
+.bill-lines { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bill-lines th, .bill-lines td { padding: 0.6rem 0.25rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.bill-lines thead th { font-size: var(--s-1); color: var(--ink-soft); font-weight: 500; }
+.bill-lines .num { text-align: right; white-space: nowrap; }
+.bill-lines tbody th { font-weight: 550; }
+.bill-qty { display: block; font-weight: 400; font-size: var(--s-1); color: var(--ink-soft); }
+.bill-lines tr.agreed .bill-qty { color: #8a5a00; }
+.bill-lines tfoot th, .bill-lines tfoot td { border-bottom: 0; border-top: 2px solid var(--ink); font-size: var(--s1); font-weight: 700; padding-top: 0.75rem; }
+.bill .small { margin-top: 0.75rem; }
 .seller h2, .behind h2 { font-size: var(--s1); margin-bottom: 0.4rem; }
 #sellerRows { display: grid; gap: 0.6rem; margin-top: 0.75rem; max-height: 70vh; overflow: auto; }
 .seller .edit-row { grid-template-columns: 1fr 1fr; }
@@ -374,7 +381,8 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 /* ---------- small screens ---------- */
 @media (max-width: 1000px) {
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .intro-grid, .live.with-behind .live-body { grid-template-columns: minmax(0, 1fr); }
+  .intro-grid, .live-body { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; }
 }
 @media (max-width: 820px) {
   .hero, .flow { grid-template-columns: minmax(0, 1fr); }
@@ -391,7 +399,6 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 }
 @media (max-width: 560px) {
   .feature-grid { grid-template-columns: minmax(0, 1fr); }
-  .choices { grid-template-columns: minmax(0, 1fr); }
   .site-top nav a:not(.btn) { display: none; }
   .ladder-scale { margin-right: 4.5rem; }
   .ladder-rows li { grid-template-columns: 3.25rem 1fr 4rem; }

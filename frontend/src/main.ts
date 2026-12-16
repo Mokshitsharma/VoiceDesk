@@ -3,19 +3,16 @@ import './styles.css';
 import * as voice from './voice';
 import { Call, type CallStatus, type ServerEvent } from './call';
 import { Ledger } from './ledger';
+import { Bill } from './bill';
 import { renderTurn, type TurnMetrics } from './behind';
 import { buildSummary, renderSlip, saveSlipImage, type Summary } from './summary';
 import { PriceBook, renderRateList, renderEditor, goalTarget, units, type Shop } from './prices';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
-  profile: $('profile'),
-  profileForm: $<HTMLFormElement>('profileForm'),
-  profileError: $('profileError'),
   hello: $('hello'),
   shopDesc: $('shopDesc'),
   goal: $('goal'),
-  notMe: $<HTMLButtonElement>('notMe'),
   editBtn: $<HTMLButtonElement>('editBtn'),
   editor: $('editor'),
   editorRows: $('editorRows'),
@@ -57,7 +54,6 @@ const els = {
   creditModel: $('creditModel'),
   storeName: $('storeName'),
   lineStatus: $('lineStatus'),
-  railUser: $('railUser'),
   historyTable: $('historyTable'),
   historyRows: $('historyRows'),
   historyEmpty: $('historyEmpty'),
@@ -80,21 +76,16 @@ interface DemoConfig {
 }
 
 let demo: DemoConfig = { enabled: false, businessName: null, maxCallSeconds: 90, limitReached: false, minutesLeftToday: 0, videoUrl: null };
-const LEAD_STORAGE = 'voicedesk_profile';
-
-interface LeadInfo {
-  token: string;
-  name: string;
-}
-function storedLead(): LeadInfo | null {
+// No sign-up: the agent asks each caller for name and number on the call. A profile saved by an
+// older version of the page is still sent, so a server with DEMO_REQUIRE_PROFILE=true accepts it.
+function storedLeadToken(): string | null {
   try {
-    const v = JSON.parse(localStorage.getItem(LEAD_STORAGE) || 'null');
-    return v && typeof v.token === 'string' ? v : null;
+    const v = JSON.parse(localStorage.getItem('voicedesk_profile') || 'null');
+    return v && typeof v.token === 'string' ? v.token : null;
   } catch {
     return null;
   }
 }
-let lead = storedLead();
 const book = new PriceBook();
 
 /* ---------- notices: what went wrong and what to do ---------- */
@@ -339,61 +330,18 @@ els.historyClear.addEventListener('click', () => {
   renderHistory();
 });
 
-/* ---------- profile ---------- */
+/* ---------- start screen ---------- */
 
 function showStart() {
-  const needProfile = demo.enabled && demo.requireProfile && !lead;
-  view(needProfile ? 'profile' : 'intro');
-  const store = book.shop?.businessName || 'T-Mart';
-  els.hello.textContent = lead ? `Hi ${lead.name}, call ${store} and bargain` : `Call ${store} and bargain`;
-  els.railUser.textContent = lead ? `Signed in as ${lead.name}` : '';
-  els.railUser.hidden = els.notMe.hidden = !lead;
+  view('intro');
+  els.hello.textContent = `Call ${book.shop?.businessName || 'T-Mart'} and bargain`;
 }
-
-els.profileForm.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const f = new FormData(els.profileForm);
-  const body = {
-    name: String(f.get('name') || ''),
-    phone: String(f.get('phone') || ''),
-    email: String(f.get('email') || ''),
-    role: String(f.get('role') || ''),
-    company: String(f.get('company') || ''),
-    consent: f.get('consent') === 'on',
-    token: lead?.token, // updates this browser's account instead of making a new one
-  };
-  els.profileError.hidden = true;
-  try {
-    const res = await fetch('/demo/lead', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      els.profileError.textContent = out.error || 'That did not work. Try again.';
-      els.profileError.hidden = false;
-      const field = out.field && els.profileForm.querySelector<HTMLInputElement>(`[name="${out.field}"]`);
-      field?.focus();
-      return;
-    }
-    lead = { token: out.token, name: out.name };
-    localStorage.setItem(LEAD_STORAGE, JSON.stringify(lead));
-    showStart();
-    els.call.focus();
-  } catch {
-    els.profileError.textContent = 'The server did not answer. Check your connection and try again.';
-    els.profileError.hidden = false;
-  }
-});
-
-function forgetProfile() {
-  lead = null;
-  localStorage.removeItem(LEAD_STORAGE);
-  showStart();
-}
-els.notMe.addEventListener('click', forgetProfile);
 
 /* ---------- the call ---------- */
 
 let call: Call | null = null;
 let ledger = new Ledger($('ledgerRows'));
+let bill = new Bill($('bill'));
 let metrics: TurnMetrics[] = [];
 let languages = new Set<string>();
 let timerHandle = 0;
@@ -411,8 +359,7 @@ const STATUS_TEXT: Partial<Record<CallStatus, string>> = {
   no_mic: 'No microphone, so type your lines below. The shop answers out loud.',
 };
 
-function view(which: 'profile' | 'intro' | 'live' | 'after') {
-  els.profile.hidden = which !== 'profile';
+function view(which: 'intro' | 'live' | 'after') {
   els.intro.hidden = which !== 'intro';
   els.live.hidden = which !== 'live';
   els.after.hidden = which !== 'after';
@@ -435,8 +382,7 @@ function onStatus(s: CallStatus, detail?: string) {
     } else if (detail === 'ip_limit') {
       notice('Too many demo calls from your network for now. Try again later.');
     } else if (detail === 'no_profile') {
-      forgetProfile();
-      return;
+      notice('This server asks for a demo profile before calls (DEMO_REQUIRE_PROFILE=true). Turn it off to let the agent ask for name and number.');
     } else if (detail === 'busy') notice('The line is busy: someone else is on a demo call. Try again in a minute.');
     else notice('The call could not connect. Check your internet connection and call again.');
     els.call.disabled = !canCall();
@@ -469,6 +415,10 @@ function onEvent(e: ServerEvent) {
       break;
     case 'negotiation':
       ledger.add(e as any);
+      bill.add(e as any);
+      break;
+    case 'customer':
+      bill.setCustomer(e as any);
       break;
     case 'interrupted':
       els.liveState.textContent = 'You cut in. Go ahead.';
@@ -480,6 +430,7 @@ function onEvent(e: ServerEvent) {
       break;
     case 'call_should_end':
       endReason = e.reason;
+      if (e.reason === 'order_booked') bill.markBooked();
       els.liveState.textContent =
         e.reason === 'daily_limit' ? "Today's free demo is used up." : e.reason === 'order_booked' ? 'Order booked. The call is ending.' : 'The call is ending.';
       break;
@@ -558,6 +509,7 @@ async function startCall() {
   if (!canCall()) return;
   clearNotice();
   ledger = new Ledger($('ledgerRows'));
+  bill = new Bill($('bill'));
   metrics = [];
   languages = new Set();
   endReason = '';
@@ -574,7 +526,7 @@ async function startCall() {
   els.sellerStatus.textContent = book.list().length ? 'Your prices are in use on this call.' : '';
   call = new Call({
     apiKey: '',
-    demo: { lead: lead?.token ?? null, shop: book.shop?.id || 'store', products: book.list() },
+    demo: { lead: storedLeadToken(), shop: book.shop?.id || 'store', products: book.list() },
     mode: els.mode.value as 'agent' | 'echo',
     language: lang(),
     onEvent,

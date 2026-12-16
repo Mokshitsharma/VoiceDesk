@@ -254,6 +254,15 @@ export class CallHandler {
     }
   }
 
+  /** The caller's name and number for the page's bill, once known or when they change. */
+  #sendCustomer() {
+    const c = this.dialogue.customer;
+    const key = `${c.name || ''}|${c.phone || ''}|${c.known ? 1 : 0}`;
+    if (key === this.sentCustomer || (!c.name && !c.phone)) return;
+    this.sentCustomer = key;
+    this.#send({ type: 'customer', name: c.name || null, phone: c.phone || null, returning: !!c.known });
+  }
+
   #attachStt() {
     if (!this.deps.createStt && !sttAvailable()) {
       this.log.warn('stt circuit open — ending call politely');
@@ -434,6 +443,7 @@ export class CallHandler {
     if (decision?.price != null) {
       this.#send({ type: 'negotiation', action: decision.action, product: decision.name, unit: decision.unit, qty: decision.qty, price: decision.price });
     }
+    this.#sendCustomer();
 
     await this.#speak(reply, intent);
 
@@ -471,6 +481,7 @@ export class CallHandler {
       const d = r.decision;
       this.#send({ type: 'negotiation', action: d.action, product: d.name, unit: d.unit, qty: d.qty, price: d.price, offer: r.parsed?.offer ?? null });
     }
+    this.#sendCustomer();
     // Whisper's own request time when the provider reports it; else end of speech -> transcript.
     const sttMs = meta.sttMs ?? (turn ? round(turn.delta('stt_final', 'stt_done')) : null);
     sp.metrics = {

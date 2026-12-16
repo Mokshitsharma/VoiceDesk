@@ -11,7 +11,7 @@ import { detectLanguage } from '../negotiation/language.js';
 import { guardReply, safeTemplate, checkReply } from '../negotiation/guard.js';
 import { SentenceSplitter, splitSentences } from '../speech/sentences.js';
 import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
-import { OrderFlow } from './orderFlow.js';
+import { OrderFlow, bareName } from './orderFlow.js';
 
 export const TEXTS = {
   reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
@@ -24,6 +24,32 @@ export const TEXTS = {
     en: "Yes, I'm this shop's AI assistant. I handle rates and orders. What do you need?",
   },
 };
+
+/**
+ * Asking every new caller for their name and mobile number (clientConfig.askContact): the
+ * greeting asks first; these lines ask for what is still missing.
+ */
+const INTAKE = {
+  askBoth: {
+    en: 'Before we start, may I have your name and 10-digit mobile number?',
+    hinglish: 'Shuru karne se pehle, apna naam aur 10 digit mobile number bataiye.',
+    hi: 'शुरू करने से पहले, अपना नाम और 10 अंकों का मोबाइल नंबर बताइए।',
+  },
+  askName: { en: 'Thanks. And your name?', hinglish: 'Shukriya. Aur aapka naam?', hi: 'धन्यवाद। और आपका नाम?' },
+  askPhone: {
+    en: (n) => `Thanks${n ? `, ${n}` : ''}. And your 10-digit mobile number?`,
+    hinglish: (n) => `Shukriya${n ? ` ${n} ji` : ''}. Aur aapka 10 digit mobile number?`,
+    hi: (n) => `धन्यवाद${n ? ` ${n} जी` : ''}। और आपका 10 अंकों का मोबाइल नंबर?`,
+  },
+  held: { en: "Sure, I'll check that for you. ", hinglish: 'Zaroor, abhi batata hoon. ', hi: 'ज़रूर, अभी बताता हूँ। ' },
+  thanks: { en: (n) => `Thanks, ${n}.`, hinglish: (n) => `Shukriya ${n} ji.`, hi: (n) => `धन्यवाद ${n} जी।` },
+  welcomeBack: { en: (n) => `Welcome back, ${n}!`, hinglish: (n) => `Arre ${n} ji, phir se swagat hai!`, hi: (n) => `${n} जी, फिर से स्वागत है!` },
+  whatNeed: { en: 'What do you need today?', hinglish: 'Bataiye, kya chahiye?', hi: 'बताइए, क्या चाहिए?' },
+};
+const INTAKE_MAX_ASKS = 3;
+// Words a bare reply may be that are not a name ("hello", "sure").
+const NOT_A_NAME = new Set(['hello', 'hi', 'hey', 'sure', 'okay', 'ok', 'thanks', 'thank', 'please', 'sorry', 'what', 'why', 'how', 'namaste', 'haan', 'ji', 'bhai', 'bhaiya']);
+const FILLER_RE = /\b(my|name|is|it'?s|this|i am|i'?m|and|number|mobile|phone|the|main|mera|naam|hai|hoon|aur)\b/giu;
 
 /** "Are you a human / an AI / a robot?" */
 const ARE_YOU_AI_RE =
@@ -86,6 +112,8 @@ export class DialogueManager {
     this.language = null;
     this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
     this.orderFlow = new OrderFlow();
+    // The greeting already asked for name and number when askContact is on.
+    this.intake = { done: !this.clientConfig.askContact, asks: 1, held: null };
     this.pendingTurn = null; // { qty, offer, skus } while asking which of two products
     this.phraseActions = deps.phraseActions || config.groq.phraseActions;
     this.llmMs = []; // per LLM call, for the eval report
@@ -215,6 +243,16 @@ export class DialogueManager {
       if (o) return { done: { ...o, language: lang } };
     }
 
+    // Every new caller: name and mobile number first. A request made meanwhile is kept and
+    // answered once both are known (or after a few asks, without them).
+    let intakeWelcome = null;
+    if (!this.intake.done) {
+      const r = await this.#intake(text, parsed, lang);
+      if (r.done) return { done: { ...r.done, language: lang } };
+      parsed = r.parsed;
+      intakeWelcome = r.welcome;
+    }
+
     // "What do you sell?": name a few items, a category at a time when the shop has them.
     if (!parsed.sku && !parsed.ambiguous && CATALOG_RE.test(text)) {
       return { done: { text: this.#catalogLine(lang), intent: 'catalog', language: lang } };
@@ -237,7 +275,7 @@ export class DialogueManager {
     }
 
     // Returning customer: recognised by phone or by the name asked for in the greeting.
-    const welcome = await this.#identify(parsed, lang);
+    const welcome = intakeWelcome ?? (await this.#identify(parsed, lang));
     const nothingElse = !parsed.sku && !parsed.hasNumbers && !parsed.intent;
     if (welcome && nothingElse) return { done: { text: welcome, intent: 'customer_identified', language: lang } };
 
@@ -341,6 +379,63 @@ export class DialogueManager {
   }
 
   /** Looks the caller up once by phone or name. Returns a welcome line, or null. */
+  /**
+   * Collects the caller's name and number. Returns { done } (a question to ask), or { parsed,
+   * welcome } to carry on with this turn or with the request held from an earlier one.
+   */
+  async #intake(text, parsed, lang) {
+    const it = this.intake;
+    const c = this.customer;
+    const wantsItem = !!(parsed.sku || parsed.ambiguous || parsed.offer != null || parsed.qty != null);
+    if (!c.phone && parsed.phone) c.phone = parsed.phone;
+    if (!c.name) {
+      const rest = parsed.sku ? '' : String(text).replace(/[+\d][\d\s-]{7,}\d/g, ' ').replace(FILLER_RE, ' ').replace(/\s+/g, ' ').trim();
+      const bare = rest && bareName(rest);
+      const name = parsed.name || (bare && !bare.split(' ').some((w) => NOT_A_NAME.has(w.toLowerCase())) ? bare : null);
+      if (name) c.name = name;
+    }
+    if (wantsItem && !it.held) it.held = parsed;
+
+    const both = c.name && c.phone;
+    if (both || it.asks >= INTAKE_MAX_ASKS) {
+      it.done = true;
+      let welcome = null;
+      if (both) {
+        await this.#lookup();
+        welcome = (c.known ? INTAKE.welcomeBack : INTAKE.thanks)[lang]?.(c.name) ?? INTAKE.thanks.en(c.name);
+      }
+      const next = wantsItem ? parsed : it.held;
+      it.held = null;
+      if (next) return { parsed: next, welcome };
+      return { done: { text: [welcome, INTAKE.whatNeed[lang] || INTAKE.whatNeed.en].filter(Boolean).join(' '), intent: 'customer_identified' } };
+    }
+    it.asks++;
+    const ask = !c.name && !c.phone ? INTAKE.askBoth[lang] : !c.phone ? (INTAKE.askPhone[lang] || INTAKE.askPhone.en)(c.name) : INTAKE.askName[lang];
+    const prefix = wantsItem && it.held === parsed ? INTAKE.held[lang] || '' : '';
+    return { done: { text: `${prefix}${ask || INTAKE.askBoth.en}`, intent: 'ask_contact' } };
+  }
+
+  /** Looks the caller up by name and number (returning customers get their history). */
+  async #lookup() {
+    if (!this.customerLookup) return;
+    const c = this.customer;
+    try {
+      const found = await this.customerLookup({ name: c.name, phone: c.phone });
+      if (found) {
+        Object.assign(c, {
+          id: found._id ?? found.id ?? null,
+          name: found.name || c.name,
+          phone: found.phone || c.phone,
+          known: true,
+          lastPurchases: found.lastPurchases || [],
+          typicalQty: found.typicalQty ?? null,
+        });
+      }
+    } catch (err) {
+      logger.warn({ err: err.message }, 'customer lookup failed');
+    }
+  }
+
   async #identify(parsed, lang) {
     if (this.customer.name || this.customer.phone || (!parsed.name && !parsed.phone)) return null;
     this.customer.name = parsed.name;
