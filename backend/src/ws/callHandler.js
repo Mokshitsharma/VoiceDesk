@@ -8,7 +8,7 @@ import { createStt, sttAvailable } from '../services/stt/index.js';
 import { createTts } from '../services/tts/index.js';
 import { DialogueManager, TEXTS } from '../services/dialogue/DialogueManager.js';
 import { ConversationState, State } from '../services/dialogue/conversationState.js';
-import { findCustomer } from '../services/customers.js';
+import { findCustomer, findOpenOrder } from '../services/customers.js';
 import { Client } from '../models/Client.js';
 import { enqueuePersistCall } from '../services/calls/postCall.js';
 import { shopConfig } from '../demo/shops.js';
@@ -107,7 +107,14 @@ export class CallHandler {
     this.convo = new ConversationState(this.clientConfig);
     this.dialogue = new DialogueManager(this.clientConfig, {
       ...(deps.llm !== undefined ? { llm: deps.llm } : {}),
-      customerLookup: deps.customerLookup || ((q) => findCustomer(this.clientId, q)),
+      // Memory: a returning caller (by phone, then name) comes with their latest open order.
+      customerLookup:
+        deps.customerLookup ||
+        (async (q) => {
+          const found = await findCustomer(this.clientId, q);
+          if (found) found.openOrder = await findOpenOrder(this.clientId, { customerId: found._id, phone: found.phone || q.phone });
+          return found;
+        }),
     });
     // Demo visitor with a profile: name and number are known before the call starts.
     const known = opts.customer || null;
@@ -257,10 +264,21 @@ export class CallHandler {
   /** The caller's name and number for the page's bill, once known or when they change. */
   #sendCustomer() {
     const c = this.dialogue.customer;
-    const key = `${c.name || ''}|${c.phone || ''}|${c.known ? 1 : 0}`;
+    const o = c.openOrder;
+    const adding = !!this.dialogue.addToOrder;
+    const key = `${c.name || ''}|${c.phone || ''}|${c.known ? 1 : 0}|${o?._id || ''}|${adding ? 1 : 0}`;
     if (key === this.sentCustomer || (!c.name && !c.phone)) return;
     this.sentCustomer = key;
-    this.#send({ type: 'customer', name: c.name || null, phone: c.phone || null, returning: !!c.known });
+    this.#send({
+      type: 'customer',
+      name: c.name || null,
+      phone: c.phone || null,
+      returning: !!c.known,
+      openOrder: o?.items?.length
+        ? { at: o.createdAt, total: o.total, items: o.items.map(({ productName, unit, qty, price }) => ({ productName, unit, qty, price })) }
+        : null,
+      adding,
+    });
   }
 
   #attachStt() {

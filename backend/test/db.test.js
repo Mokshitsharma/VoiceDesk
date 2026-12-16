@@ -11,7 +11,7 @@ import { Order } from '../src/models/Order.js';
 import { Lead } from '../src/models/Lead.js';
 import { CallSession, CallTurn } from '../src/models/CallSession.js';
 import { persistCall, enqueuePersistCall } from '../src/services/calls/postCall.js';
-import { findCustomer } from '../src/services/customers.js';
+import { findCustomer, findOpenOrder } from '../src/services/customers.js';
 import { MongoCounterStore } from '../src/util/counterStore.js';
 import { resolveApiKey, cacheStats, clearClientCache, attachInvalidationBus, invalidateClient } from '../src/middleware/auth.js';
 import { JobQueue } from '../src/util/jobQueue.js';
@@ -254,6 +254,27 @@ test('booked orders: stored once per call, listed per business, status editable 
   assert.equal((await patch(ordersB[0]._id, B.apiKey, { status: 'shipped' })).status, 400);
   assert.equal((await (await patch(ordersB[0]._id, B.apiKey, { status: 'done' })).json()).status, 'done');
   assert.equal((await api('/me/orders')).status, 401);
+});
+
+test('memory: a returning caller\'s open order is found by phone; added items go onto it, not a new order', async () => {
+  const first = { name: 'Sunita', phone: '9812345670', total: 45000, items: [{ sku: 'ST-RICE-25', productName: 'Basmati Rice', unit: 'kg', qty: 500, price: 90 }] };
+  await persistCall(call(B, 'closed', { deals: [deal({ sku: 'ST-RICE-25' })], customer: { name: 'Sunita', phone: '9812345670' }, order: first }));
+  const cust = await findCustomer(B._id, { phone: '9812345670' });
+  const open = await findOpenOrder(B._id, { customerId: cust._id, phone: cust.phone });
+  assert.equal(open.total, 45000);
+  assert.equal(await findOpenOrder(A._id, { phone: '9812345670' }), null, 'another business never sees it');
+
+  const added = { sku: 'ST-DAL-25', productName: 'Toor Dal', unit: 'kg', qty: 100, price: 127 };
+  const order = { name: 'Sunita', phone: '9812345670', items: [...first.items, added], newItems: [added], addTo: String(open._id), total: 45000 + 12700 };
+  await persistCall(call(B, 'closed', { deals: [deal({ sku: 'ST-DAL-25' })], customer: { name: 'Sunita', phone: '9812345670', id: cust._id }, order }));
+  const mine = await Order.find({ clientId: B._id, phone: '9812345670' }).lean();
+  assert.equal(mine.length, 1, 'still one order');
+  assert.equal(mine[0].items.length, 2);
+  assert.equal(mine[0].total, 57700);
+
+  // Once the shop marks it done, it is no longer open: the next call starts a new order.
+  await Order.updateOne({ _id: open._id }, { $set: { status: 'done' } });
+  assert.equal(await findOpenOrder(B._id, { phone: '9812345670' }), null);
 });
 
 test('demo profile: validated, stored with a hashed token; only the demo business sees leads', async () => {

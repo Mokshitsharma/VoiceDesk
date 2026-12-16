@@ -1,4 +1,5 @@
 import { Customer } from '../models/Customer.js';
+import { Order } from '../models/Order.js';
 import { mongoReady } from '../config/db.js';
 
 const nameKeyOf = (name) => String(name || '').trim().toLowerCase();
@@ -12,6 +13,18 @@ export async function findCustomer(clientId, { name, phone } = {}) {
   }
   if (name) return Customer.findOne({ clientId, nameKey: nameKeyOf(name) }).sort({ updatedAt: -1 }).lean();
   return null;
+}
+
+const OPEN_ORDER_DAYS = 30;
+/**
+ * The caller's latest order that is still open (confirmed, not done or cancelled, from the last
+ * 30 days), by customer id or phone. Null without a DB. A returning caller can add to it.
+ */
+export async function findOpenOrder(clientId, { customerId, phone } = {}) {
+  if (!mongoReady() || !clientId || (!customerId && !phone)) return null;
+  const who = [customerId ? { customerId } : null, phone ? { phone } : null].filter(Boolean);
+  const since = new Date(Date.now() - OPEN_ORDER_DAYS * 24 * 3600 * 1000);
+  return Order.findOne({ clientId, status: 'confirmed', createdAt: { $gte: since }, $or: who }).sort({ createdAt: -1 }).lean();
 }
 
 const median = (xs) => {

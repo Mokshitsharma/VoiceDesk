@@ -36,7 +36,17 @@ export async function persistCall({ callId, clientId, startedAt, endedAt, turns,
       })),
     );
   }
-  if (order?.items?.length) {
+  // Memory: items added to the caller's open order go onto that order, not a new one.
+  let addedToOpen = false;
+  if (order?.addTo && order.newItems?.length) {
+    const res = await Order.updateOne(
+      { _id: order.addTo, clientId, status: 'confirmed' },
+      { $push: { items: { $each: order.newItems.map(({ sku, productName, unit, qty, price }) => ({ sku, productName, unit, qty, price })) } }, $set: { total: order.total } },
+    );
+    addedToOpen = res.matchedCount > 0;
+  }
+  if (order?.items?.length && !addedToOpen) {
+    const items = order.addTo && order.newItems?.length ? order.newItems : order.items;
     await Order.updateOne(
       { callId },
       {
@@ -46,8 +56,8 @@ export async function persistCall({ callId, clientId, startedAt, endedAt, turns,
           customerId,
           customerName: order.name || customer?.name || '',
           phone: order.phone || customer?.phone || '',
-          items: order.items.map(({ sku, productName, unit, qty, price }) => ({ sku, productName, unit, qty, price })),
-          total: order.total,
+          items: items.map(({ sku, productName, unit, qty, price }) => ({ sku, productName, unit, qty, price })),
+          total: items === order.items ? order.total : items.reduce((s, it) => s + it.qty * it.price, 0),
           expireAt: orderExpiry(isPublicDemo),
         },
       },

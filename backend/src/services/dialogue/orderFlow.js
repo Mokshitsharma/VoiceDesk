@@ -61,6 +61,10 @@ function readBack(order, customer, lang) {
     return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} per ${u}`;
   });
   const num = spaced(customer.phone);
+  if (lang === 'en' && order.addTo) {
+    const added = items.slice(order.priorCount);
+    return `To confirm, adding ${added.join('; ')} to your open order. It now has ${items.length} items, new total ₹${money(order.total)}. Name ${customer.name}, number ${num}. Shall I book it? Yes or no?`;
+  }
   if (lang === 'en') {
     return `To confirm: ${items.join('; ')}. Total ₹${money(order.total)}. Name ${customer.name}, number ${num}. Shall I book the order? Yes or no?`;
   }
@@ -103,10 +107,17 @@ export class OrderFlow {
    * After a deal closes: the next line the agent says (ask for contact, or read back).
    * @param {Array<object>} closedDeals rows from NegotiationEngine#deals() with outcome 'closed'
    */
-  start(closedDeals, customer, lang) {
+  start(closedDeals, customer, lang, base = null) {
     const items = closedDeals.map((d) => ({ sku: d.sku, productName: d.productName, unit: d.unit, unitLabels: d.unitLabels, qty: d.qty, price: d.finalPrice }));
     if (!items.length) return null;
-    this.order = { items, total: items.reduce((s, it) => s + it.qty * it.price, 0) };
+    // Memory: adding to the caller's open order. The read-back and total cover the whole order.
+    const prior = base?.items?.length ? base.items.map((it) => ({ ...it, unitLabels: unitLabelsFor(it) })) : [];
+    const all = [...prior, ...items];
+    this.order = {
+      items: all,
+      total: all.reduce((s, it) => s + it.qty * it.price, 0),
+      ...(prior.length ? { addTo: String(base._id), newItems: items, priorCount: prior.length } : {}),
+    };
     this.asks = 0;
     return this.#next(customer, lang);
   }

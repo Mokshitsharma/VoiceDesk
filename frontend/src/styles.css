@@ -310,6 +310,12 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 .bill-to { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 1rem; margin: 0 0 1rem; font-size: var(--s-1); }
 .bill-to dt { color: var(--ink-soft); }
 .bill-to dd { margin: 0; font-weight: 550; }
+.bill-open { border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 0.75rem 0.85rem; margin-bottom: 1rem; }
+.bill-open.adding { border-style: solid; border-color: var(--accent); background: #f3faf7; }
+.bill-open h3 { font-size: var(--s0); margin-bottom: 0.4rem; }
+.bill-open ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; font-size: var(--s-1); }
+.bill-open li { display: flex; justify-content: space-between; gap: 1rem; font-variant-numeric: tabular-nums; }
+.bill-open .small { margin-top: 0.4rem; }
 .bill-empty { color: var(--ink-soft); padding: 1rem 0; border-top: 1px dashed var(--line); }
 .bill-lines { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .bill-lines th, .bill-lines td { padding: 0.6rem 0.25rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

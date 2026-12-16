@@ -47,6 +47,17 @@ const INTAKE = {
   whatNeed: { en: 'What do you need today?', hinglish: 'Bataiye, kya chahiye?', hi: 'बताइए, क्या चाहिए?' },
 };
 const INTAKE_MAX_ASKS = 3;
+
+// Memory: a returning caller may add to their open order or repeat their last purchase.
+const ADD_RE = /\badd\b.{0,20}\b(order|it|this|that|them|these)\b|\b(same|existing|open|my|last)\s+order\b/i;
+const REPEAT_RE = /\bsame\s+(again|as\s+(last\s+time|before)|thing|one)\b|\brepeat\b|\bthe\s+usual\b|\busual\s+order\b/i;
+const ADD_TEXT = {
+  en: "Sure, I'll add to your open order. What would you like to add?",
+  hinglish: 'Zaroor, aapke khule order mein jod deta hoon. Kya jodna hai?',
+  hi: 'ज़रूर, आपके खुले ऑर्डर में जोड़ देता हूँ। क्या जोड़ना है?',
+};
+const qtyText = (it) => `${Number(it.qty).toLocaleString('en-IN')} ${it.unit} of ${it.productName}`;
+const money = (v) => Math.round(v).toLocaleString('en-IN');
 // Words a bare reply may be that are not a name ("hello", "sure").
 const NOT_A_NAME = new Set(['hello', 'hi', 'hey', 'sure', 'okay', 'ok', 'thanks', 'thank', 'please', 'sorry', 'what', 'why', 'how', 'namaste', 'haan', 'ji', 'bhai', 'bhaiya']);
 const FILLER_RE = /\b(my|name|is|it'?s|this|i am|i'?m|and|number|mobile|phone|the|main|mera|naam|hai|hoon|aur)\b/giu;
@@ -110,7 +121,8 @@ export class DialogueManager {
     this.customerLookup = deps.customerLookup || null;
     this.engine = new NegotiationEngine(this.clientConfig.products || [], this.clientConfig.negotiation || {});
     this.language = null;
-    this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null };
+    this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null, openOrder: null };
+    this.addToOrder = false; // the caller asked to add this call's items to their open order
     this.orderFlow = new OrderFlow();
     // The greeting already asked for name and number when askContact is on.
     this.intake = { done: !this.clientConfig.askContact, asks: 1, held: null };
@@ -160,7 +172,7 @@ export class DialogueManager {
     // A price was just agreed: go on to booking the order (name, number, read-back).
     if (r.decision?.action === 'accept' && !r.interrupted && !opts.signal?.aborted) {
       const closed = this.engine.deals().filter((d) => d.outcome === 'closed');
-      const next = this.orderFlow.start(closed, this.customer, r.language);
+      const next = this.orderFlow.start(closed, this.customer, r.language, this.addToOrder ? this.customer.openOrder : null);
       if (next) {
         if (opts.onSentence) for (const s of splitSentences(next.text)) opts.onSentence(s);
         return { ...r, text: `${r.text} ${next.text}`.trim() };
@@ -251,6 +263,18 @@ export class DialogueManager {
       if (r.done) return { done: { ...r.done, language: lang } };
       parsed = r.parsed;
       intakeWelcome = r.welcome;
+    }
+
+    // Memory: "add it to my order" and "same again" for a returning caller.
+    if (this.customer.known) {
+      if (this.customer.openOrder?.items?.length && !this.addToOrder && ADD_RE.test(text)) {
+        this.addToOrder = true;
+        if (!parsed.sku && !parsed.ambiguous) return { done: { text: ADD_TEXT[lang] || ADD_TEXT.en, intent: 'add_to_order', language: lang } };
+      }
+      if (!parsed.sku && !parsed.ambiguous && REPEAT_RE.test(text)) {
+        const last = this.customer.lastPurchases?.at?.(-1) || this.customer.openOrder?.items?.at?.(-1);
+        if (last && products.some((p) => p.sku === last.sku)) parsed = { ...parsed, sku: last.sku, qty: parsed.qty ?? last.qty, intent: parsed.intent ?? 'ask' };
+      }
     }
 
     // "What do you sell?": name a few items, a category at a time when the shop has them.
@@ -407,12 +431,29 @@ export class DialogueManager {
       const next = wantsItem ? parsed : it.held;
       it.held = null;
       if (next) return { parsed: next, welcome };
-      return { done: { text: [welcome, INTAKE.whatNeed[lang] || INTAKE.whatNeed.en].filter(Boolean).join(' '), intent: 'customer_identified' } };
+      // Memory: a returning caller hears their open order or last purchase.
+      const text = c.known ? this.#memoryLine(lang) : [welcome, INTAKE.whatNeed[lang] || INTAKE.whatNeed.en].filter(Boolean).join(' ');
+      return { done: { text, intent: 'customer_identified' } };
     }
     it.asks++;
     const ask = !c.name && !c.phone ? INTAKE.askBoth[lang] : !c.phone ? (INTAKE.askPhone[lang] || INTAKE.askPhone.en)(c.name) : INTAKE.askName[lang];
     const prefix = wantsItem && it.held === parsed ? INTAKE.held[lang] || '' : '';
     return { done: { text: `${prefix}${ask || INTAKE.askBoth.en}`, intent: 'ask_contact' } };
+  }
+
+  /** What the agent remembers about a returning caller, said once their number is known. */
+  #memoryLine(lang) {
+    const c = this.customer;
+    const hello = (INTAKE.welcomeBack[lang] || INTAKE.welcomeBack.en)(c.name);
+    if (lang !== 'en') return `${hello} ${INTAKE.whatNeed[lang] || INTAKE.whatNeed.en}`;
+    const o = c.openOrder;
+    if (o?.items?.length) {
+      const day = o.createdAt ? ` from ${new Date(o.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : '';
+      return `${hello} Your order${day} is still open: ${o.items.map(qtyText).join(' and ')}, total ₹${money(o.total)}. Would you like to add to it, or start a new order?`;
+    }
+    const last = c.lastPurchases?.at?.(-1);
+    if (last) return `${hello} Last time you took ${qtyText(last)} at ₹${last.price} per ${last.unit}. Same again, or something new?`;
+    return `${hello} ${INTAKE.whatNeed.en}`;
   }
 
   /** Looks the caller up by name and number (returning customers get their history). */
@@ -429,6 +470,7 @@ export class DialogueManager {
           known: true,
           lastPurchases: found.lastPurchases || [],
           typicalQty: found.typicalQty ?? null,
+          openOrder: found.openOrder ?? null,
         });
       }
     } catch (err) {

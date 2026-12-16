@@ -14,6 +14,12 @@ interface Line {
   agreed: boolean;
 }
 
+interface OpenOrder {
+  at: string;
+  total: number;
+  items: { productName: string; unit: string; qty: number; price: number }[];
+}
+
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export class Bill {
@@ -22,6 +28,9 @@ export class Bill {
   phone: string | null = null;
   returning = false;
   booked = false;
+  /** A returning caller's still-open order (memory), and whether this call adds to it. */
+  openOrder: OpenOrder | null = null;
+  adding = false;
 
   constructor(private root: HTMLElement) {
     this.render();
@@ -40,10 +49,12 @@ export class Bill {
     this.render();
   }
 
-  setCustomer(c: { name?: string | null; phone?: string | null; returning?: boolean }) {
+  setCustomer(c: { name?: string | null; phone?: string | null; returning?: boolean; openOrder?: OpenOrder | null; adding?: boolean }) {
     this.name = c.name ?? this.name;
     this.phone = c.phone ?? this.phone;
     this.returning = !!c.returning;
+    this.openOrder = c.openOrder ?? null;
+    this.adding = !!c.adding;
     this.render();
   }
 
@@ -53,9 +64,36 @@ export class Bill {
   }
 
   total() {
-    let t = 0;
+    let t = this.adding && this.openOrder ? this.openOrder.total : 0;
     for (const l of this.lines.values()) t += l.price * l.qty;
     return Math.round(t * 100) / 100;
+  }
+
+  /** The open order from an earlier call, listed above this call's lines. */
+  private renderOpenOrder() {
+    const o = this.openOrder;
+    if (!o) return;
+    const box = document.createElement('section');
+    box.className = `bill-open${this.adding ? ' adding' : ''}`;
+    const h = document.createElement('h3');
+    const day = new Date(o.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    h.textContent = this.adding ? `Adding to your order from ${day}` : `Your open order from ${day}`;
+    const ul = document.createElement('ul');
+    for (const it of o.items) {
+      const li = document.createElement('li');
+      const a = document.createElement('span');
+      a.textContent = `${it.productName}, ${units(it.qty, it.unit)}`;
+      const b = document.createElement('span');
+      b.className = 'num';
+      b.textContent = inr(Math.round(it.qty * it.price * 100) / 100);
+      li.append(a, b);
+      ul.append(li);
+    }
+    const note = document.createElement('p');
+    note.className = 'small';
+    note.textContent = this.adding ? `Already on the order: ${inr(o.total)}. New items are added to it.` : `Total ${inr(o.total)}. Say "add it to my order" to put new items on it.`;
+    box.append(h, ul, note);
+    this.root.append(box);
   }
 
   private status(): string {
@@ -92,6 +130,7 @@ export class Bill {
     pair('Customer', this.name ? `${this.name}${this.returning ? ' (returning)' : ''}` : 'Asked on the call');
     pair('Mobile', this.phone ? this.phone.replace(/^(\d{5})(\d{5})$/, '$1 $2') : 'Asked on the call');
     r.append(to);
+    this.renderOpenOrder();
 
     if (!this.lines.size) {
       const p = document.createElement('p');
@@ -131,7 +170,7 @@ export class Bill {
     const label = document.createElement('th');
     label.scope = 'row';
     label.colSpan = 2;
-    label.textContent = 'Total';
+    label.textContent = this.adding && this.openOrder ? 'Order total' : 'Total';
     const total = document.createElement('td');
     total.className = 'num';
     total.textContent = inr(this.total());
