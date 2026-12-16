@@ -138,21 +138,22 @@ which becomes Whisper's language hint. Units are said per language ("₹1300 प
 The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised Hindi 1–99 plus sau /
 hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and a Devanagari subset.
 
-### The demo: profile, one store, live prices
+### The demo: no sign-up, one store, live prices
 
 - **Talk or type.** During a call the visitor can type a line (or tap a ready-made one) instead of
   speaking, for a quiet office; with no microphone at all, an agent call still works typed only. The
-  shop answers out loud either way. A browser without a Hindi voice is named next to the call button.
-- **Profile first.** A visitor gives name, mobile number, email and what they do (recruiter, CEO or
-  founder, business owner, other), plus an optional company. One account per browser: the page keeps
-  a random token (the server stores only its hash) and filling the form in again with it updates the
-  same account. The mobile number is not a key, since nothing verifies it: typing someone else's
-  number makes a new account instead of taking over theirs. The agent greets the visitor by that name and books orders with that number, so it does not
-  ask for either again. Visitors are listed by `GET /api/clients/me/leads` (public demo business only).
-- **Daily limits per account and per network.** Each account gets `DEMO_CALLS_PER_ACCOUNT_PER_DAY`
-  (3) calls per day (India time); then the page says to try again tomorrow. Every network (IP) gets
-  `DEMO_CALLS_PER_IP_PER_DAY` (10), so new profiles with made-up numbers cannot get round the account
-  limit. A call is counted only once it is let through, so a busy line costs nothing.
+  shop answers out loud either way. Calls run in English only for now (the Hindi and Hinglish code
+  stays behind the store's `englishOnly` flag).
+- **No sign-up.** The agent asks every new caller for their name and 10-digit mobile number at the
+  start of the call. If the caller asks for an item first, the agent asks for the details and then
+  answers that request. The optional profile form is still there behind `DEMO_REQUIRE_PROFILE=true`
+  (off by default); its visitors are listed by `GET /api/clients/me/leads`.
+- **Live bill.** The right panel builds the bill as the call goes: customer and mobile, each item with
+  its quantity, the shop's current rate and amount, and the total. Its status reads Draft, then Agreed,
+  then Booked.
+- **Daily limits per network.** Every network (IP) gets `DEMO_CALLS_PER_IP_PER_DAY` (10) and
+  `DEMO_CALLS_PER_IP_PER_HOUR` (2) calls. A call is counted only once it is let through, so a busy
+  line costs nothing.
 - **One store, three sections** (`backend/src/demo/shops.js`): T-Mart, 12 items. Staples by
   weight, priced per kg: retail up to 20 kg, wholesale above 20 kg, cheaper again from 1 quintal and
   1 ton. The caller may say kg, quintals, tons or bags ("50 tons" is 50,000 kg; "₹2,250 per bag" of a
@@ -161,6 +162,12 @@ hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and 
   room on one piece, dealer rates from 5). The page shows the rate list by section, a short "how this
   call works" list and a challenge ("buy 100 kg of Basmati Rice for ₹91 a kg or less") worked out from
   the current prices. "What do you sell?" gets a one-line summary of the stock.
+- **Product details.** "Which company is it? What's the expiry?" gets the brand, maker, packed and
+  best-before dates (warranty for electronics), the price and the stock. Brands are made up; dates
+  are counted from today, so stock is never shown expired.
+- **Taking a price to the owner.** Once the shop is at its lowest price and the caller keeps pushing,
+  the agent asks for their final price and says it will ask the owner and call back. The deal is
+  stored as `escalated` with that price. A final price at or above the shop's simply closes the deal.
 - **Retail and bulk prices.** Below a product's first bulk quantity the retail rate applies; with
   `retailBargain: false` it is fixed (the agent says there is no bargaining at that quantity and
   offers the bulk rate). Bulk rates are lower and always open to bargaining down to the lowest price.
@@ -185,7 +192,17 @@ demo expire after `RETENTION_DAYS`.
 
 A caller who gives a name ("Ramesh bol raha hoon", "mera naam…", "this is…") or a 10-digit mobile number
 is looked up once per call (phone first, then name), and a returning buyer is welcomed with their last
-purchase. At call end the server writes one `Deal` per product discussed (`closed` / `lost` /
+purchase.
+
+**Memory across calls.** A returning caller (found by phone) hears their open order, if one is still
+`confirmed` from the last 30 days ("Your order from 15 Dec is still open: 500 kg of Basmati Rice…"),
+or else their last purchase. "Add it to my order" puts this call's deal onto that order: the
+read-back gives the new total, and the stored order gets the new items instead of a second order
+being created. "Same again" asks for the last item at the last quantity. The bill shows the open
+order above this call's items. Memory needs a real MongoDB (`MONGODB_URI`); the in-memory one forgets
+on restart.
+
+At call end the server writes one `Deal` per product discussed (`closed` / `lost` /
 `escalated`, final price, floor at that quantity, rounds) and creates or updates the `Customer` (last 10
 purchases, typical quantity = median).
 
@@ -266,8 +283,8 @@ The call page is public and every call uses the Groq free-tier quota, so:
   - `DEMO_MAX_CALL_SECONDS=120`: the agent says goodbye and hangs up;
   - `DEMO_MAX_CONCURRENT_CALLS=1`: counts every live call on the server;
   - `DEMO_CALLS_PER_IP_PER_HOUR=2`: caller IP from `X-Forwarded-For` behind `TRUST_PROXY` hops; only
-    for calls without a profile (with one, the per-account daily limit applies instead);
-  - `DEMO_CALLS_PER_IP_PER_DAY=10`: every demo call, profile or not;
+    for calls without a profile (with `DEMO_REQUIRE_PROFILE=true`, the per-account daily limit applies instead);
+  - `DEMO_CALLS_PER_IP_PER_DAY=10`: every demo call;
   - `DAILY_VOICE_MINUTES_CAP=30`: each call reserves its maximum length up front and refunds the unused
     part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
     for today" with the `DEMO_VIDEO_URL` link.
@@ -341,7 +358,7 @@ page says "Waking up the server…".
 | `DEMO_CALLS_PER_IP_PER_HOUR` | 2 | demo calls per caller IP per hour |
 | `DAILY_VOICE_MINUTES_CAP` | 30 | demo voice minutes per UTC day |
 | `DEMO_VIDEO_URL` | – | link shown when the daily limit is reached |
-| `DEMO_REQUIRE_PROFILE` | true | visitors fill in the profile before a demo call |
+| `DEMO_REQUIRE_PROFILE` | false | true: visitors fill in a profile before a demo call; off: the agent asks name and number |
 | `DEMO_CALLS_PER_ACCOUNT_PER_DAY` | 3 | demo calls per account (browser) per India day |
 | `DEMO_CALLS_PER_IP_PER_DAY` | 10 | demo calls per caller IP per day, with or without a profile |
 | `VAD_SILENCE_MS` | 700 | silence that ends an utterance |
@@ -376,7 +393,7 @@ profile; returns the call token), `GET /demo-config` (the demo store with its ed
 
 ```bash
 cd backend
-npm test             # 104 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
+npm test             # 133 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
 cd ../frontend && npm run build   # type check + build
