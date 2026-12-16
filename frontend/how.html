@@ -4,19 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>How VoiceDesk works</title>
-    <meta name="theme-color" content="#9b1c23" />
+    <meta name="theme-color" content="#0f2a2e" />
   </head>
-  <body>
+  <body class="site">
     <a class="skip" href="#main">Skip to content</a>
-    <header class="top">
-      <a class="brand" href="/">VoiceDesk</a>
+    <header class="site-top">
+      <a class="logo" href="/"><span class="logo-mark" aria-hidden="true"></span>VoiceDesk</a>
       <nav aria-label="Pages">
-        <a href="/">Call</a>
+        <a href="/#product">Product</a>
         <a href="/how.html" aria-current="page">How it works</a>
+        <a class="btn btn-small" href="/app.html">Open the app</a>
       </nav>
     </header>
 
-    <main id="main" class="page prose">
+    <main id="main" class="prose">
       <h1>Rules set the price. The AI only says it.</h1>
       <p>
         A voice agent that bargains has one job it must never get wrong: the price. VoiceDesk keeps that job out of the
@@ -34,7 +35,7 @@
         </desc>
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0 0 L10 5 L0 10 z" fill="#1e2b5c" />
+            <path d="M0 0 L10 5 L0 10 z" fill="#10211f" />
           </marker>
         </defs>
         <rect class="zone" x="8" y="20" width="160" height="290" />
@@ -96,8 +97,8 @@
 
       <h2>The model only phrases</h2>
       <p>
-        The language model is told the one price it may say and given three example replies in the caller's language
-        (Hindi, English or Hinglish). Quotes, greetings and other fixed lines need no model at all, which keeps the
+        The language model is told the one price it may say and given three example replies. Calls are in English for
+        now. Quotes, greetings and other fixed lines need no model at all, which keeps the
         demo inside Groq's free daily limits.
       </p>
 
@@ -117,8 +118,7 @@
 
       <h2>Voice, honestly</h2>
       <p>
-        The shop's voice is your browser's own text-to-speech, so it sounds different in Chrome, Edge and Safari, and
-        some browsers have no Hindi voice (the shop then answers in Hinglish). That keeps the demo free to run: speech
+        The shop's voice is your browser's own text-to-speech, so it sounds different in Chrome, Edge and Safari. That keeps the demo free to run: speech
         to text and the language model run on Groq's free tier, and speech costs nothing.
       </p>
 

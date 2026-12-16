@@ -3,202 +3,234 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>VoiceDesk: a voice agent that bargains for your shop</title>
-    <meta name="description" content="Call Malwa Mart, a wholesale-and-retail store in Indore, and bargain in Hindi, English or Hinglish. Change the shop's prices while you talk." />
-    <meta name="theme-color" content="#9b1c23" />
+    <title>VoiceDesk app: T-Mart</title>
+    <meta name="description" content="Call T-Mart's AI agent, bargain in English, and change the shop's prices while you talk." />
+    <meta name="theme-color" content="#0f2a2e" />
   </head>
-  <body>
+  <body class="app">
     <a class="skip" href="#main">Skip to the call</a>
-    <header class="top">
-      <a class="brand" href="/">VoiceDesk</a>
-      <nav aria-label="Pages">
-        <a href="/" aria-current="page">Call</a>
-        <a href="/how.html">How it works</a>
+
+    <aside class="rail" aria-label="VoiceDesk">
+      <a class="logo logo-light" href="/"><span class="logo-mark" aria-hidden="true"></span>VoiceDesk</a>
+      <div class="store-badge">
+        <span class="store-name" id="storeName">T-Mart</span>
+        <span class="store-line" id="lineStatus">Checking the line…</span>
+      </div>
+      <nav class="rail-nav" aria-label="App">
+        <a href="#call" data-view="call" aria-current="page">Live call</a>
+        <a href="#catalog" data-view="catalog">Catalog and prices</a>
+        <a href="#history" data-view="history">Call history</a>
       </nav>
-    </header>
+      <div class="rail-foot">
+        <a href="/how.html">How it works</a>
+        <p class="rail-user" id="railUser" hidden></p>
+        <button type="button" class="link link-light" id="notMe" hidden>Switch profile</button>
+      </div>
+    </aside>
 
-    <main id="main" class="page">
-      <!-- First visit: who is trying the demo -->
-      <section class="profile" id="profile" hidden aria-labelledby="profileTitle">
-        <div class="pitch">
-          <h1 id="profileTitle">A voice agent that bargains for your shop.</h1>
-          <p class="lede">
-            Call Malwa Mart, a store in Indore that sells rice by the bori, packaged goods and electronics, and haggle in
-            Hindi, English or Hinglish. Then play the seller: change a price while you talk and hear the agent use it on the next reply.
-          </p>
-          <p class="small">Fixed rules decide every price and never go below the seller's lowest price. The AI only says it.</p>
-        </div>
-        <form class="profile-form" id="profileForm" novalidate>
-          <h2>Before you call</h2>
-          <label class="field">Your name<input name="name" autocomplete="name" required maxlength="60" /></label>
-          <label class="field">Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="10 digits" maxlength="20" /></label>
-          <label class="field">Email<input name="email" type="email" autocomplete="email" required maxlength="120" /></label>
-          <fieldset class="langs roles">
-            <legend>What do you do?</legend>
-            <label><input type="radio" name="role" value="recruiter" /> <span>Recruiter or hiring manager</span></label>
-            <label><input type="radio" name="role" value="founder" /> <span>CEO or founder</span></label>
-            <label><input type="radio" name="role" value="business_owner" /> <span>I run a business</span></label>
-            <label><input type="radio" name="role" value="other" /> <span>Something else</span></label>
-          </fieldset>
-          <label class="field">Company (optional)<input name="company" autocomplete="organization" maxlength="80" /></label>
-          <label class="check"><input type="checkbox" name="consent" /> You may contact me about this demo.</label>
-          <p class="form-error" id="profileError" role="alert" hidden></p>
-          <button class="stamp small-stamp" type="submit"><span class="stamp-text">Continue to the demo</span></button>
-          <p class="small">Each visitor gets a few demo calls a day.</p>
-        </form>
-      </section>
+    <main id="main" class="workspace">
+      <!-- ========== Live call ========== -->
+      <div class="pane" id="paneCall" data-pane="call">
+        <!-- First visit: who is trying the demo -->
+        <section class="profile" id="profile" hidden aria-labelledby="profileTitle">
+          <div class="pane-head">
+            <h1 id="profileTitle">Set up your demo profile</h1>
+            <p class="lede">One short form, then you can call T-Mart's agent. Each profile gets a few calls a day.</p>
+          </div>
+          <form class="panel profile-form" id="profileForm" novalidate>
+            <label class="field">Your name<input name="name" autocomplete="name" required maxlength="60" /></label>
+            <label class="field">Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="10 digits" maxlength="20" /></label>
+            <label class="field">Email<input name="email" type="email" autocomplete="email" required maxlength="120" /></label>
+            <fieldset class="choices">
+              <legend>What do you do?</legend>
+              <label><input type="radio" name="role" value="recruiter" /> <span>Recruiter or hiring manager</span></label>
+              <label><input type="radio" name="role" value="founder" /> <span>CEO or founder</span></label>
+              <label><input type="radio" name="role" value="business_owner" /> <span>I run a business</span></label>
+              <label><input type="radio" name="role" value="other" /> <span>Something else</span></label>
+            </fieldset>
+            <label class="field">Company (optional)<input name="company" autocomplete="organization" maxlength="80" /></label>
+            <label class="check"><input type="checkbox" name="consent" /> You may contact me about this demo.</label>
+            <p class="form-error" id="profileError" role="alert" hidden></p>
+            <button class="btn" type="submit">Save and continue</button>
+          </form>
+        </section>
 
-      <!-- Before the call: pick a shop, see (and change) its rates -->
-      <section class="intro" id="intro" hidden>
-        <div class="pitch">
-          <h1 id="hello">Call Malwa Mart and bargain.</h1>
-          <p class="lede" id="shopDesc">A wholesale-and-retail store in Indore: staples by the bori, packaged goods, and electronics.</p>
-
-          <ol class="steps" aria-label="How this call works">
-            <li><strong>You are a buyer.</strong> Ask for any item on the rate list and say how many you need. Talk, or type if you can't.</li>
-            <li><strong>Haggle.</strong> Offer a lower price. Fixed rules pick every counter-offer and never go below the shop's lowest price; the AI only says it.</li>
-            <li><strong>Agree, then book.</strong> Say "theek hai" or "done" and the agent reads the order back to you.</li>
-            <li><strong>Play the seller.</strong> Open "Change prices", even during the call, and hear the next reply use your price.</li>
-          </ol>
-
-          <p class="goal" id="goal" hidden></p>
-
-          <div class="notice" id="notice" role="status" hidden></div>
-
-          <button class="stamp" id="callBtn" type="button" disabled>
-            <span class="stamp-ring" aria-hidden="true"></span>
-            <span class="stamp-text">Call the shop</span>
-          </button>
-          <p class="small" id="demoInfo">Checking the demo line…</p>
-          <p class="small voice-warn" id="voiceWarn" hidden></p>
-
-          <fieldset class="langs">
-            <legend>You will speak</legend>
-            <label><input type="radio" name="lang" value="auto" checked /> <span>Detect it</span></label>
-            <label><input type="radio" name="lang" value="hinglish" /> <span>Hinglish</span></label>
-            <label><input type="radio" name="lang" value="hi" /> <span lang="hi">हिन्दी</span></label>
-            <label><input type="radio" name="lang" value="en" /> <span>English</span></label>
-          </fieldset>
-
-          <div class="try">
-            <p class="small">Try saying</p>
-            <p class="try-line" id="try1"></p>
-            <p class="try-line" id="try2"></p>
+        <!-- Before the call -->
+        <section class="intro" id="intro" hidden aria-labelledby="hello">
+          <div class="pane-head">
+            <h1 id="hello">Call T-Mart</h1>
+            <p class="lede" id="shopDesc">A wholesale-and-retail store: staples by the bag, packaged goods, and electronics.</p>
           </div>
 
-          <details class="more">
-            <summary>Voices and options</summary>
-            <label class="field">
-              Agent voice for Hindi
-              <select id="voiceHi"></select>
-            </label>
-            <label class="field">
-              Agent voice for English and Hinglish
-              <select id="voiceEn"></select>
-            </label>
-            <p class="small" id="voiceNote"></p>
-            <label class="field">
-              Mode
-              <select id="modeSel">
-                <option value="agent">Bargain with the agent</option>
-                <option value="echo">Mic test: hear yourself back</option>
-              </select>
-            </label>
-            <p class="small"><button type="button" class="link" id="notMe">Not you? Fill in the profile again</button></p>
-          </details>
-        </div>
+          <div class="intro-grid">
+            <div class="panel dial">
+              <p class="goal" id="goal" hidden></p>
+              <div class="notice" id="notice" role="status" hidden></div>
+              <button class="call-btn" id="callBtn" type="button" disabled>
+                <span class="call-icon" aria-hidden="true"></span>
+                <span>Start call</span>
+              </button>
+              <p class="small" id="demoInfo">Checking the demo line…</p>
+              <p class="small warn" id="voiceWarn" hidden></p>
 
-        <div class="ratelist" aria-labelledby="rateTitle">
-          <div class="rate-head">
-            <h2 id="rateTitle">Today's rates</h2>
-            <button type="button" class="quiet" id="editBtn" aria-expanded="false" aria-controls="editor">Change prices</button>
+              <div class="try">
+                <p class="small">Try saying</p>
+                <p class="try-line" id="try1"></p>
+                <p class="try-line" id="try2"></p>
+              </div>
+
+              <details class="more">
+                <summary>Voice and options</summary>
+                <label class="field">
+                  Agent voice
+                  <select id="voiceEn"></select>
+                </label>
+                <p class="small" id="voiceNote"></p>
+                <label class="field">
+                  Mode
+                  <select id="modeSel">
+                    <option value="agent">Bargain with the agent</option>
+                    <option value="echo">Microphone test: hear yourself back</option>
+                  </select>
+                </label>
+              </details>
+            </div>
+
+            <ol class="panel steps" aria-label="How this call works">
+              <li><strong>Ask for an item.</strong> Name anything from the catalog and how many you need. Talk, or type if you can't.</li>
+              <li><strong>Make an offer.</strong> Fixed rules pick every counter-offer and never go below the shop's lowest price.</li>
+              <li><strong>Agree and book.</strong> Say "okay, done" and the agent reads the order back to you.</li>
+              <li><strong>Play the seller.</strong> Change a price in <a href="#catalog">Catalog and prices</a>, even during the call, and hear the next reply use it.</li>
+            </ol>
           </div>
-          <p class="small" id="rateNote">Ask for any of these. Buy more and the bulk rate applies.</p>
+        </section>
+
+        <!-- During the call -->
+        <section class="live" id="live" hidden aria-label="Call in progress">
+          <div class="live-bar">
+            <div class="orb" id="orb" aria-hidden="true"><span></span></div>
+            <p class="live-state" id="liveState" role="status">Connecting…</p>
+            <span class="timer" id="timer" hidden></span>
+            <button type="button" class="btn-quiet" id="pricesBtn" aria-expanded="false" aria-controls="seller">Change prices</button>
+            <button type="button" class="btn-quiet" id="behindBtn" aria-expanded="false" aria-controls="behind">Behind the scenes</button>
+            <button type="button" class="btn-hang" id="hangBtn">End call</button>
+          </div>
+
+          <div class="live-body">
+            <div class="talk">
+              <div class="captions" aria-live="polite">
+                <p class="cap cap-you" id="capYou"></p>
+                <p class="cap cap-shop" id="capShop"></p>
+              </div>
+
+              <form class="say" id="sayForm" autocomplete="off">
+                <label class="sr-only" for="sayInput">Type instead of talking</label>
+                <input id="sayInput" maxlength="300" placeholder="Type a line, for example: Can you do 2250?" />
+                <button type="submit" class="btn-quiet">Send</button>
+              </form>
+              <div class="chips" id="sayChips" aria-label="Quick lines"></div>
+
+              <div class="panel ledger" id="ledger" aria-label="Offers so far">
+                <div class="ledger-head"><span>You offered</span><span>Shop's price</span></div>
+                <div id="ledgerRows"><p class="ledger-empty">Ask for a price. Every offer shows up here.</p></div>
+              </div>
+
+              <ol class="transcript" id="transcript" aria-label="Transcript"></ol>
+            </div>
+
+            <div class="side">
+              <aside class="panel seller" id="seller" hidden aria-label="Change prices">
+                <h2>Change prices</h2>
+                <p class="small">You are the seller. A change applies from the agent's next reply. An item still being bargained starts again from the new price.</p>
+                <p class="small seller-status" id="sellerStatus" role="status"></p>
+                <div id="sellerRows"></div>
+              </aside>
+              <aside class="panel behind" id="behind" hidden aria-label="Behind the scenes">
+                <h2>Behind the scenes</h2>
+                <p class="small">One entry per line you said, newest first. Lowest prices are seller-side data a real caller never sees.</p>
+                <div class="bar-key small" aria-hidden="true">
+                  <span class="k k-stt"></span>speech to text <span class="k k-llm"></span>first sentence ready <span class="k k-say"></span>browser starts speaking
+                </div>
+                <ol class="turns" id="turns"></ol>
+              </aside>
+            </div>
+          </div>
+        </section>
+
+        <!-- After the call -->
+        <section class="after" id="after" hidden aria-labelledby="slipTitle">
+          <div class="panel slip" id="slip">
+            <h2 id="slipTitle">Call summary</h2>
+            <dl id="slipBody"></dl>
+          </div>
+          <div class="after-actions">
+            <button type="button" class="btn" id="againBtn">Call again</button>
+            <button type="button" class="btn-quiet" id="saveSlip">Save summary as an image</button>
+            <a class="btn-quiet" href="#history">See all calls</a>
+          </div>
+        </section>
+      </div>
+
+      <!-- ========== Catalog and prices ========== -->
+      <div class="pane" id="paneCatalog" data-pane="catalog" hidden>
+        <div class="pane-head pane-head-row">
+          <div>
+            <h1>Catalog and prices</h1>
+            <p class="lede" id="rateNote">What callers can ask for. Buy more and the bulk rate applies.</p>
+          </div>
+          <button type="button" class="btn" id="editBtn" aria-expanded="false" aria-controls="editor">Edit prices</button>
+        </div>
+        <div class="panel ratelist">
           <div class="editor" id="editor" hidden>
-            <p class="small">You are the seller. Changes stay in this browser and apply to your calls only. "Lowest" is the price the agent never goes below; a fixed retail rate is not bargained below the first bulk quantity.</p>
+            <p class="small">Changes stay in this browser and apply to your calls only. "Lowest" is the price the agent never goes below. A fixed retail rate is not bargained below the first bulk quantity.</p>
             <div id="editorRows"></div>
-            <button type="button" class="link" id="resetPrices">Put back the shop's prices</button>
+            <button type="button" class="link" id="resetPrices">Restore the shop's prices</button>
           </div>
           <table class="rates" id="rateTable">
             <thead>
-              <tr><th scope="col">Item and bulk rates</th><th scope="col" class="num">Rate</th></tr>
+              <tr><th scope="col">Item and bulk rates</th><th scope="col" class="num">Price</th></tr>
             </thead>
             <tbody id="rateRows">
-              <tr><td colspan="2" class="small">Loading the rate list…</td></tr>
+              <tr><td colspan="2" class="small">Loading the catalog…</td></tr>
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
 
-      <!-- During the call -->
-      <section class="live" id="live" hidden aria-label="Call in progress">
-        <div class="live-bar">
-          <div class="orb" id="orb" aria-hidden="true"><span></span></div>
-          <p class="live-state" id="liveState" role="status">Connecting…</p>
-          <span class="timer" id="timer" hidden></span>
-          <button type="button" class="quiet" id="pricesBtn" aria-expanded="false" aria-controls="seller">Change prices</button>
-          <button type="button" class="quiet" id="behindBtn" aria-expanded="false" aria-controls="behind">Behind the scenes</button>
-          <button type="button" class="hang" id="hangBtn">Hang up</button>
+      <!-- ========== Call history ========== -->
+      <div class="pane" id="paneHistory" data-pane="history" hidden>
+        <div class="pane-head">
+          <h1>Call history</h1>
+          <p class="lede">Your calls from this browser, newest first.</p>
         </div>
-
-        <div class="live-body">
-          <div class="talk">
-            <div class="captions" aria-live="polite">
-              <p class="cap cap-you" id="capYou"></p>
-              <p class="cap cap-shop" id="capShop"></p>
-            </div>
-
-            <form class="say" id="sayForm" autocomplete="off">
-              <label class="sr-only" for="sayInput">Type instead of talking</label>
-              <input id="sayInput" maxlength="300" placeholder="Can't talk right now? Type here, e.g. 2250 mein de do" />
-              <button type="submit" class="quiet">Send</button>
-            </form>
-            <div class="chips" id="sayChips" aria-label="Quick lines"></div>
-
-            <div class="ledger" id="ledger" aria-label="The haggle so far">
-              <div class="ledger-head"><span>You offered</span><span>Shop's rate</span></div>
-              <div id="ledgerRows"><p class="ledger-empty">Ask for a rate. Every offer is written here.</p></div>
-            </div>
-
-            <ol class="transcript" id="transcript" aria-label="Transcript"></ol>
+        <div class="panel history">
+          <table class="rates history-table" id="historyTable" hidden>
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Item</th>
+                <th scope="col">Quantity</th>
+                <th scope="col" class="num">First price</th>
+                <th scope="col" class="num">Final price</th>
+                <th scope="col">Outcome</th>
+                <th scope="col" class="num">Length</th>
+              </tr>
+            </thead>
+            <tbody id="historyRows"></tbody>
+          </table>
+          <div class="empty" id="historyEmpty">
+            <p>No calls yet. Your first call shows up here when it ends.</p>
+            <a class="btn" href="#call">Start a call</a>
           </div>
+          <p class="small" id="historyClearWrap" hidden><button type="button" class="link" id="historyClear">Clear history</button></p>
+        </div>
+      </div>
 
-          <div class="side">
-          <aside class="seller" id="seller" hidden aria-label="Change prices">
-            <h2>Change prices</h2>
-            <p class="small">You are the seller. A change applies from the agent's next reply; an item still being bargained starts again from the new rate.</p>
-            <p class="small seller-status" id="sellerStatus" role="status"></p>
-            <div id="sellerRows"></div>
-          </aside>
-          <aside class="behind" id="behind" hidden aria-label="Behind the scenes">
-            <h2>Behind the scenes</h2>
-            <p class="small">One entry per thing you said, newest first. Floor prices are seller-side data a real caller never sees.</p>
-            <div class="bar-key small" aria-hidden="true">
-              <span class="k k-stt"></span>speech to text <span class="k k-llm"></span>first sentence ready <span class="k k-say"></span>browser starts speaking
-            </div>
-            <ol class="turns" id="turns"></ol>
-          </aside>
-          </div>
-        </div>
-      </section>
-
-      <!-- After the call -->
-      <section class="after" id="after" hidden aria-labelledby="slipTitle">
-        <div class="slip" id="slip">
-          <h2 id="slipTitle">Parchi</h2>
-          <dl id="slipBody"></dl>
-        </div>
-        <div class="after-actions">
-          <button type="button" class="stamp small-stamp" id="againBtn"><span class="stamp-text">Call again</span></button>
-          <button type="button" class="quiet" id="saveSlip">Save the parchi as an image</button>
-        </div>
-      </section>
+      <footer class="app-foot">
+        <p>Speech-to-text and replies by Groq (Whisper and <span id="creditModel">an LLM</span>). Voice by your browser.</p>
+        <p>The agent says it is an AI at the start of every call. Calls are kept as text for the seller.</p>
+      </footer>
     </main>
-
-    <footer class="foot">
-      <p>Powered by Groq (Whisper + <span id="creditModel">LLM</span>) · voice by your browser</p>
-      <p class="small">Calls are recorded as text for the seller. The agent says it is an AI at the start of every call.</p>
-    </footer>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

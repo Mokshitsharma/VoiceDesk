@@ -8,7 +8,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rollupOptions: { input: { main: fileURLToPath(new URL('index.html', import.meta.url)), how: fileURLToPath(new URL('how.html', import.meta.url)) } },
+    rollupOptions: { input: { main: fileURLToPath(new URL('index.html', import.meta.url)), app: fileURLToPath(new URL('app.html', import.meta.url)), how: fileURLToPath(new URL('how.html', import.meta.url)) } },
   },
   server: {
     proxy: {

@@ -4,8 +4,8 @@ import * as voice from './voice';
 import { Call, type CallStatus, type ServerEvent } from './call';
 import { Ledger } from './ledger';
 import { renderTurn, type TurnMetrics } from './behind';
-import { buildSummary, renderSlip, saveSlipImage } from './summary';
-import { PriceBook, renderRateList, renderEditor, goalTarget, type Shop } from './prices';
+import { buildSummary, renderSlip, saveSlipImage, type Summary } from './summary';
+import { PriceBook, renderRateList, renderEditor, goalTarget, units, type Shop } from './prices';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const els = {
@@ -34,7 +34,6 @@ const els = {
   rateRows: $('rateRows'),
   try1: $('try1'),
   try2: $('try2'),
-  voiceHi: $<HTMLSelectElement>('voiceHi'),
   voiceEn: $<HTMLSelectElement>('voiceEn'),
   voiceNote: $('voiceNote'),
   mode: $<HTMLSelectElement>('modeSel'),
@@ -56,9 +55,18 @@ const els = {
   again: $<HTMLButtonElement>('againBtn'),
   saveSlip: $<HTMLButtonElement>('saveSlip'),
   creditModel: $('creditModel'),
+  storeName: $('storeName'),
+  lineStatus: $('lineStatus'),
+  railUser: $('railUser'),
+  historyTable: $('historyTable'),
+  historyRows: $('historyRows'),
+  historyEmpty: $('historyEmpty'),
+  historyClear: $<HTMLButtonElement>('historyClear'),
+  historyClearWrap: $('historyClearWrap'),
 };
 
-type Lang = 'auto' | 'hi' | 'en' | 'hinglish';
+// English only for now: the store replies in English and Whisper is told the caller speaks it.
+type Lang = 'en';
 interface DemoConfig {
   enabled: boolean;
   businessName: string | null;
@@ -110,19 +118,16 @@ const limitNotice = () =>
     demo.videoUrl ? { href: demo.videoUrl, label: 'Watch a recorded call' } : undefined,
   );
 
-/* ---------- try-saying lines per language ---------- */
+/* ---------- try-saying lines ---------- */
 
-const lang = (): Lang => ((document.querySelector('input[name=lang]:checked') as HTMLInputElement)?.value as Lang) || 'auto';
+const lang = (): Lang => 'en';
 function showTry() {
   const lines = book.shop?.tryLines;
   if (!lines) return;
-  const l = lang();
-  const [a, b] = lines[l === 'auto' ? 'hinglish' : l];
+  const [a, b] = lines.en;
   els.try1.textContent = `“${a}”`;
   els.try2.textContent = `“${b}”`;
-  els.try1.lang = els.try2.lang = lang() === 'hi' ? 'hi' : 'en';
 }
-document.querySelectorAll('input[name=lang]').forEach((r) => r.addEventListener('change', showTry));
 
 /* ---------- typing instead of talking, during the call ---------- */
 
@@ -138,16 +143,14 @@ els.sayForm.addEventListener('submit', (ev) => {
 });
 /** One-tap lines for a typed call: the try-saying lines plus a yes and a goodbye. */
 function showChips() {
-  const l = lang();
-  const lines = book.shop?.tryLines?.[l === 'auto' ? 'hinglish' : l] || [];
-  const extra = l === 'en' ? ['Okay, done.', 'Yes, book it.'] : l === 'hi' ? ['ठीक है, पक्का।', 'हाँ, बुक कर दो।'] : ['Theek hai, done.', 'Haan, book kar do.'];
+  const lines = book.shop?.tryLines?.en || [];
+  const extra = ['Okay, done.', 'Yes, book it.'];
   els.sayChips.replaceChildren(
     ...[...lines, ...extra].map((line) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'chip';
       b.textContent = line;
-      b.lang = /[ऀ-ॿ]/.test(line) ? 'hi' : 'en';
       b.addEventListener('click', () => say(line));
       return b;
     }),
@@ -159,7 +162,7 @@ showTry();
 
 function fillVoices() {
   voice.loadVoices();
-  const fill = (sel: HTMLSelectElement, list: SpeechSynthesisVoice[], kind: 'hi' | 'en') => {
+  const fill = (sel: HTMLSelectElement, list: SpeechSynthesisVoice[], kind: 'en') => {
     const cur = voice.voiceFor(kind);
     sel.replaceChildren();
     if (!list.length) {
@@ -170,20 +173,14 @@ function fillVoices() {
     sel.disabled = false;
     for (const v of list) sel.append(new Option(`${v.name} (${v.lang})`, v.voiceURI, false, cur?.voiceURI === v.voiceURI));
   };
-  fill(els.voiceHi, voice.hindiVoices(), 'hi');
   fill(els.voiceEn, voice.englishVoices(), 'en');
-  els.voiceNote.textContent = !voice.supported
-    ? 'This browser cannot speak, so replies appear as text only. Chrome or Edge can speak them.'
-    : !voice.hasHindiVoice()
-      ? 'This browser has no Hindi voice, so the shop replies in Hinglish (Roman script). Chrome and Edge have Hindi voices.'
-      : '';
-  // Shown next to the call button too, not only inside "Voices and options".
+  els.voiceNote.textContent = !voice.supported ? 'This browser cannot speak, so replies appear as text only. Chrome or Edge can speak them.' : '';
+  // Shown next to the call button too, not only inside "Voice and options".
   els.voiceWarn.textContent = els.voiceNote.textContent;
   els.voiceWarn.hidden = !els.voiceNote.textContent;
 }
 fillVoices();
 voice.onVoicesChanged(fillVoices);
-els.voiceHi.addEventListener('change', () => voice.setChoice('hi', els.voiceHi.value));
 els.voiceEn.addEventListener('change', () => voice.setChoice('en', els.voiceEn.value));
 
 const canCall = () => demo.enabled && !demo.limitReached;
@@ -193,6 +190,7 @@ localStorage.removeItem('voicedesk_call_api_key'); // the page no longer takes a
 
 function selectShop(shop: Shop) {
   els.shopDesc.textContent = shop.description;
+  els.storeName.textContent = shop.businessName || shop.label;
   book.setShop(shop);
   renderEditor(els.editorRows, book, 'pre');
   showTry();
@@ -208,7 +206,7 @@ function showGoal() {
     return;
   }
   const t = goalTarget(p, g.qty);
-  els.goal.textContent = `Your challenge: buy ${g.qty} ${p.unit} of ${p.name} for ₹${t.target.toLocaleString('en-IN')} a ${p.unit} or less. The shop starts at ₹${t.list.toLocaleString('en-IN')}.`;
+  els.goal.textContent = `Your challenge: buy ${units(g.qty, p.unit)} of ${p.name} for ₹${t.target.toLocaleString('en-IN')} a ${p.unit} or less. The shop starts at ₹${t.list.toLocaleString('en-IN')}.`;
   els.goal.hidden = false;
 }
 
@@ -219,7 +217,7 @@ book.onChange((_edits, sku) => {
   const n = book.list().length;
   els.rateNote.textContent = n
     ? `You changed ${n === 1 ? 'one item' : `${n} items`}. The agent uses your prices on your calls.`
-    : 'Ask for any of these. Buy more and the bulk rate applies.';
+    : 'What callers can ask for. Buy more and the bulk rate applies.';
   // A change from one editor is shown in the other too.
   if (sku) {
     if (!els.editor.hidden && document.activeElement && !els.editorRows.contains(document.activeElement)) renderEditor(els.editorRows, book, 'pre');
@@ -248,23 +246,108 @@ async function loadDemo() {
   if (demo.llmModel) els.creditModel.textContent = demo.llmModel;
   if (demo.shops?.length) selectShop(demo.shops[0]);
   showStart();
-  if (!demo.enabled) els.demoInfo.textContent = 'The demo line is not open on this server right now.';
-  else if (demo.limitReached) {
+  if (!demo.enabled) {
+    els.demoInfo.textContent = 'The demo line is not open on this server right now.';
+    setLine('Line closed', 'off');
+  } else if (demo.limitReached) {
     els.demoInfo.textContent = '';
     limitNotice();
+    setLine("Today's calls used up", 'off');
   } else {
     els.demoInfo.textContent = `Calls last up to ${Math.round(demo.maxCallSeconds)} seconds. Use headphones so the shop does not hear itself.`;
+    setLine(`Line open, ${Math.round(demo.minutesLeftToday)} min left today`, 'on');
   }
   els.call.disabled = !canCall();
 }
 loadDemo();
+
+function setLine(text: string, state: 'on' | 'off') {
+  els.lineStatus.textContent = text;
+  els.lineStatus.dataset.state = state;
+}
+
+/* ---------- sections of the app: #call, #catalog, #history ---------- */
+
+type Pane = 'call' | 'catalog' | 'history';
+const PANES: Pane[] = ['call', 'catalog', 'history'];
+function route() {
+  const want = location.hash.slice(1) as Pane;
+  const pane: Pane = PANES.includes(want) ? want : 'call';
+  document.querySelectorAll<HTMLElement>('[data-pane]').forEach((el) => (el.hidden = el.dataset.pane !== pane));
+  document.querySelectorAll<HTMLAnchorElement>('.rail-nav a').forEach((a) => {
+    if (a.dataset.view === pane) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (pane === 'history') renderHistory();
+  document.title = `${pane === 'call' ? 'Live call' : pane === 'catalog' ? 'Catalog and prices' : 'Call history'}: VoiceDesk`;
+}
+window.addEventListener('hashchange', () => {
+  route();
+  $('main').focus({ preventScroll: true });
+});
+
+/* ---------- call history: this browser only ---------- */
+
+const HISTORY = 'voicedesk_history';
+interface HistoryEntry {
+  at: number;
+  s: Summary;
+}
+function loadHistory(): HistoryEntry[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(HISTORY) || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+function saveHistory(s: Summary) {
+  const list = [{ at: Date.now(), s }, ...loadHistory()].slice(0, 30);
+  localStorage.setItem(HISTORY, JSON.stringify(list));
+}
+const inr = (n: number | null) => (n == null ? '–' : `₹${n.toLocaleString('en-IN')}`);
+function renderHistory() {
+  const list = loadHistory();
+  els.historyTable.hidden = !list.length;
+  els.historyEmpty.hidden = !!list.length;
+  els.historyClearWrap.hidden = !list.length;
+  els.historyRows.replaceChildren(
+    ...list.map(({ at, s }) => {
+      const tr = document.createElement('tr');
+      const when = new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      const cells: [string, string?][] = [
+        [when],
+        [s.product ?? '–'],
+        [s.qty ?? '–'],
+        [inr(s.startPrice), 'num'],
+        [inr(s.finalPrice), 'num'],
+        [s.outcome, s.outcome === 'Deal' ? 'outcome deal' : 'outcome'],
+        [`${s.seconds} s`, 'num'],
+      ];
+      for (const [text, cls] of cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        if (cls) td.className = cls;
+        tr.append(td);
+      }
+      return tr;
+    }),
+  );
+}
+els.historyClear.addEventListener('click', () => {
+  localStorage.removeItem(HISTORY);
+  renderHistory();
+});
 
 /* ---------- profile ---------- */
 
 function showStart() {
   const needProfile = demo.enabled && demo.requireProfile && !lead;
   view(needProfile ? 'profile' : 'intro');
-  els.hello.textContent = lead ? `Namaste, ${lead.name}. Call Malwa Mart and bargain.` : 'Call Malwa Mart and bargain.';
+  const store = book.shop?.businessName || 'T-Mart';
+  els.hello.textContent = lead ? `Hi ${lead.name}, call ${store} and bargain` : `Call ${store} and bargain`;
+  els.railUser.textContent = lead ? `Signed in as ${lead.name}` : '';
+  els.railUser.hidden = els.notMe.hidden = !lead;
 }
 
 els.profileForm.addEventListener('submit', async (ev) => {
@@ -371,14 +454,12 @@ function onEvent(e: ServerEvent) {
       break;
     case 'transcript':
       els.capYou.textContent = e.text;
-      els.capYou.lang = /[ऀ-ॿ]/.test(e.text) ? 'hi' : 'en';
-      addLine('you', e.text);
+          addLine('you', e.text);
       els.liveState.textContent = 'The shop is thinking…';
       break;
     case 'agent_sentence':
       if (e.index === 0) els.capShop.textContent = '';
       els.capShop.textContent = `${els.capShop.textContent} ${e.text}`.trim();
-      els.capShop.lang = /[ऀ-ॿ]/.test(els.capShop.textContent || '') ? 'hi' : 'en';
       break;
     case 'agent_text':
       if (e.text) addLine('shop', e.text);
@@ -436,7 +517,6 @@ function addLine(who: 'you' | 'shop', text: string) {
   w.textContent = who === 'you' ? 'You' : 'Shop';
   const t = document.createElement('span');
   t.textContent = text;
-  if (/[ऀ-ॿ]/.test(text)) t.lang = 'hi';
   li.append(w, t);
   els.transcript.append(li);
 }
@@ -489,6 +569,7 @@ async function startCall() {
   showChips();
   els.call.disabled = true;
   calledAt = Date.now();
+  if (location.hash && location.hash !== '#call') location.hash = '#call';
   view('live');
   els.sellerStatus.textContent = book.list().length ? 'Your prices are in use on this call.' : '';
   call = new Call({
@@ -521,6 +602,7 @@ function finish() {
   }
   const summary = buildSummary(ledger, metrics, languages, Math.round((Date.now() - calledAt) / 1000));
   renderSlip(els.slipBody, summary);
+  saveHistory(summary);
   view('after');
   els.again.focus();
   els.call.disabled = !canCall();
@@ -547,9 +629,13 @@ els.editBtn.addEventListener('click', () => {
   els.editor.hidden = !open;
   $('rateTable').hidden = open; // the editor shows every price; the plain list comes back when it closes
   els.editBtn.setAttribute('aria-expanded', String(open));
+  els.editBtn.textContent = open ? 'Done editing' : 'Edit prices';
   if (open) renderEditor(els.editorRows, book, 'pre');
 });
 els.resetPrices.addEventListener('click', () => book.reset());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && call) call.stop(true);
 });
+
+// Last, once everything route() uses (the history store included) is defined.
+route();

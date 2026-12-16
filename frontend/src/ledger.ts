@@ -3,6 +3,8 @@
  * The buyer's offer on the left, the shop's rate on the right; older shop rates are struck
  * through as it gives ground, and the closing rate is ringed.
  */
+import { units } from './prices';
+
 export interface NegotiationEvent {
   action: string;
   product: string;
@@ -53,7 +55,7 @@ export class Ledger {
       this.products.set(e.product, log);
     }
     log.qty = e.qty ?? log.qty;
-    (log.el.querySelector('h3') as HTMLElement).textContent = log.qty ? `${e.product}, ${log.qty} ${e.unit}` : e.product;
+    (log.el.querySelector('h3') as HTMLElement).textContent = log.qty ? `${e.product}, ${units(log.qty, e.unit)}` : e.product;
 
     // The previous shop rate is struck through once the shop moves.
     const prev = log.rows.at(-1);

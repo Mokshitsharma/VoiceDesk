@@ -1,7 +1,8 @@
 /**
- * The parchi: the call summed up on a paper slip, and saved as a PNG drawn on a canvas.
+ * The call summary: shown after each call, kept in the call history, and saved as a PNG drawn on a canvas.
  */
 import type { Ledger } from './ledger';
+import { units } from './prices';
 import type { TurnMetrics } from './behind';
 
 export interface Summary {
@@ -27,7 +28,7 @@ export function buildSummary(ledger: Ledger, metrics: TurnMetrics[], langs: Set<
   const totals = metrics.map((m) => m.total_ms).filter((v): v is number => v != null);
   return {
     product: p?.product ?? null,
-    qty: p?.qty ? `${p.qty} ${p.unit}` : null,
+    qty: p?.qty ? units(p.qty, p.unit) : null,
     startPrice: rows[0]?.price ?? null,
     finalPrice: closed?.price ?? rows.at(-1)?.price ?? null,
     rounds: rows.filter((r) => r.action === 'counter' || r.action === 'final_offer').length,
@@ -47,7 +48,6 @@ function lines(s: Summary): [string, string][] {
     [s.outcome === 'Deal' ? 'Deal at' : 'Last rate', rupees(s.finalPrice)],
     ['Times the shop came down', String(s.rounds)],
     ['Outcome', s.outcome],
-    ['Spoken in', s.languages],
     ['Average wait for a reply', s.avgLatencyMs == null ? '–' : `${(s.avgLatencyMs / 1000).toFixed(2)} s`],
     ['Cost of the call', `₹0 on Groq's free tier (${s.tokens.toLocaleString('en-IN')} tokens)`],
     ['Call length', `${s.seconds} s`],
@@ -62,6 +62,7 @@ export function renderSlip(dl: HTMLElement, s: Summary) {
     const dd = document.createElement('dd');
     dd.textContent = v;
     if (k === 'Deal at') dd.className = 'deal';
+    if (k === 'Outcome') dd.className = s.outcome === 'Deal' ? 'outcome deal' : 'outcome';
     dl.append(dt, dd);
   }
   (dl as any).__summary = s;
@@ -76,63 +77,51 @@ export async function saveSlipImage(slip: HTMLElement) {
   const c = (name: string) => css.getPropertyValue(name).trim();
   const rows = lines(s);
   const W = 720;
-  const H = 170 + rows.length * 46 + 70;
+  const H = 150 + rows.length * 46 + 50;
   const canvas = document.createElement('canvas');
   const dpr = 2;
   canvas.width = W * dpr;
   canvas.height = H * dpr;
   const g = canvas.getContext('2d')!;
   g.scale(dpr, dpr);
-  g.fillStyle = c('--paper');
+  g.fillStyle = c('--surface');
   g.fillRect(0, 0, W, H);
-  // ledger rules
-  g.strokeStyle = c('--rule');
+  // a band in the app's sidebar colour, with the store's name
+  g.fillStyle = c('--rail');
+  g.fillRect(0, 0, W, 104);
+  g.fillStyle = c('--on-rail');
+  g.font = `600 34px ${c('--font')}`;
+  g.fillText('Call summary', 40, 58);
+  g.globalAlpha = 0.75;
+  g.font = `18px ${c('--font')}`;
+  g.fillText('VoiceDesk demo call to T-Mart', 40, 86);
+  g.globalAlpha = 1;
+
+  g.strokeStyle = c('--line');
   g.lineWidth = 1;
-  for (let y = 150; y < H - 40; y += 46) {
-    g.beginPath();
-    g.moveTo(40, y + 0.5);
-    g.lineTo(W - 40, y + 0.5);
-    g.stroke();
-  }
-  // red margin line
-  g.strokeStyle = c('--alta');
-  g.beginPath();
-  g.moveTo(W - 250.5, 120);
-  g.lineTo(W - 250.5, H - 40);
-  g.stroke();
-
-  g.fillStyle = c('--alta');
-  g.font = `48px ${c('--display')}`;
-  g.fillText('Parchi', 40, 80);
-  g.fillStyle = c('--ink');
-  g.font = `18px ${c('--ui')}`;
-  g.fillText('VoiceDesk demo call', 40, 112);
-
   rows.forEach(([k, v], i) => {
-    const y = 140 + i * 46;
-    g.fillStyle = c('--ink');
-    g.font = `18px ${c('--ui')}`;
+    const y = 152 + i * 46;
+    g.beginPath();
+    g.moveTo(40, y + 16.5);
+    g.lineTo(W - 40, y + 16.5);
+    g.stroke();
+    g.fillStyle = c('--ink-soft');
+    g.font = `18px ${c('--font')}`;
     g.fillText(k, 40, y);
     const deal = k === 'Deal at';
-    g.fillStyle = deal ? c('--alta') : c('--ink');
-    g.font = deal ? `26px ${c('--display')}` : `18px ${c('--ui')}`;
+    g.fillStyle = deal ? c('--accent') : c('--ink');
+    g.font = deal ? `700 24px ${c('--font')}` : `500 18px ${c('--font')}`;
     const text = v.length > 30 ? `${v.slice(0, 29)}…` : v;
-    g.fillText(text, W - 236, y);
-    if (deal) {
-      g.strokeStyle = c('--haldi');
-      g.lineWidth = 3;
-      g.beginPath();
-      g.ellipse(W - 236 + g.measureText(text).width / 2, y - 8, g.measureText(text).width / 2 + 14, 20, -0.05, 0, Math.PI * 2);
-      g.stroke();
-    }
+    g.textAlign = 'right';
+    g.fillText(text, W - 40, y);
+    g.textAlign = 'left';
   });
-  g.fillStyle = c('--ink');
-  g.globalAlpha = 0.7;
-  g.font = `14px ${c('--ui')}`;
-  g.fillText('Prices set by fixed rules; the AI only spoke them.', 40, H - 18);
+  g.fillStyle = c('--ink-soft');
+  g.font = `14px ${c('--font')}`;
+  g.fillText('Prices set by fixed rules; the AI only spoke them.', 40, H - 22);
 
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
-  a.download = 'voicedesk-parchi.png';
+  a.download = 'voicedesk-call-summary.png';
   a.click();
 }

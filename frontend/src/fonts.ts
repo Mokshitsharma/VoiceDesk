@@ -1,4 +1,2 @@
-// Self-hosted fonts (no third-party requests). Both render Devanagari and Latin.
-import '@fontsource/mukta/400.css';
-import '@fontsource/mukta/600.css';
-import '@fontsource/tiro-devanagari-hindi/400.css';
+// Self-hosted font (no third-party requests): Bricolage Grotesque, variable weight and optical size.
+import '@fontsource-variable/bricolage-grotesque/opsz.css';

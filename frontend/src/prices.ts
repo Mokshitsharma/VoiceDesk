@@ -56,6 +56,8 @@ export type Edit = Pick<ShopProduct, 'sku' | 'sellingPrice' | 'floorPrice' | 're
 
 const KEY = (shop: string) => `voicedesk_prices_${shop}`;
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+/** "1 bag", "20 bags", "12 pouches". */
+export const units = (n: number, unit: string) => `${n} ${n === 1 ? unit : /(s|sh|ch|x)$/.test(unit) ? `${unit}es` : `${unit}s`}`;
 
 export function loadEdits(shop: string): Record<string, Edit> {
   try {
@@ -185,8 +187,8 @@ function renderRateRow(tbody: HTMLElement, book: PriceBook, p: ShopProduct) {
   name.scope = 'row';
   name.textContent = p.name;
   const lines: string[] = [];
-  if (!p.retailBargain) lines.push(p.bulkTiers.length ? `Fixed rate below ${p.bulkTiers[0].minQty} ${p.unit}` : 'Fixed rate');
-  if (p.bulkTiers.length) lines.push(p.bulkTiers.map((t) => `${t.minQty} ${p.unit} or more: ${rupees(t.pricePerUnit)}`).join('; '));
+  if (!p.retailBargain) lines.push(p.bulkTiers.length ? `Fixed rate below ${units(p.bulkTiers[0].minQty, p.unit)}` : 'Fixed rate');
+  if (p.bulkTiers.length) lines.push(p.bulkTiers.map((t) => `${units(t.minQty, p.unit)} or more: ${rupees(t.pricePerUnit)}`).join('; '));
   for (const l of lines) {
     const s = document.createElement('span');
     s.className = 'bulk';

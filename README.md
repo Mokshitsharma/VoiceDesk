@@ -1,13 +1,18 @@
 # VoiceDesk: a voice agent that bargains like a wholesaler
 
-Call a shop from your browser and haggle over the price, in Hindi, English or Hinglish: Malwa Mart,
-a fictional Indore store with staples by the bori, packaged goods and electronics. Then play the seller
-and change a price mid-call.
+Call a shop from your browser and haggle over the price, in English: T-Mart, a fictional store with
+staples by the bag, packaged goods and electronics. Then play the seller and change a price mid-call.
+The site has a product landing page (`/`) and an app (`/app.html`) with three sections: Live call,
+Catalog and prices, and Call history.
+
+**English only for now.** The demo store sets `englishOnly: true` (`backend/src/demo/shops.js`): replies,
+speech-to-text hints and number parsing are English. The Hindi and Hinglish code below is kept; remove
+the flag to turn it back on.
 Fixed rules decide every rupee; an LLM only says it; a guard checks every sentence before it is spoken.
 
 Live demo: **[DEMO LINK — add after deploying]** · Demo video: **[VIDEO LINK — add after recording]**
 
-![A call: the haggle written as a ledger, with the Behind the scenes panel](docs/screenshot-call.png)
+![A call: the offers so far, with the Behind the scenes panel](docs/screenshot-call.png)
 <!-- Replace with a GIF of a real call once recorded. -->
 
 ## The problem
@@ -148,11 +153,11 @@ hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and 
   (3) calls per day (India time); then the page says to try again tomorrow. Every network (IP) gets
   `DEMO_CALLS_PER_IP_PER_DAY` (10), so new profiles with made-up numbers cannot get round the account
   limit. A call is counted only once it is let through, so a busy line costs nothing.
-- **One store, three sections** (`backend/src/demo/shops.js`): Malwa Mart, 12 items. Staples by the
-  bori (bargain at any quantity), packaged goods (fixed shelf price, bargainable case rate) and
+- **One store, three sections** (`backend/src/demo/shops.js`): T-Mart, 12 items. Staples by the
+  bag (bargain at any quantity), packaged goods (fixed shelf price, bargainable case rate) and
   electronics (a little room on one piece, dealer rates from 5). The page shows the rate list by
-  section, a short "how this call works" list and a challenge ("buy 20 bori of basmati for ₹2,260 or
-  less") worked out from the current prices. "What do you sell?" gets a one-line summary of the stock.
+  section, a short "how this call works" list and a challenge ("buy 20 bags of basmati rice for ₹2,260
+  or less") worked out from the current prices. "What do you sell?" gets a one-line summary of the stock.
 - **Retail and bulk prices.** Below a product's first bulk quantity the retail rate applies; with
   `retailBargain: false` it is fixed (the agent says there is no bargaining at that quantity and
   offers the bulk rate). Bulk rates are lower and always open to bargaining down to the lowest price.
@@ -405,7 +410,8 @@ backend/
       calls/        post-call persistence queue (calls, deals, customers)
     models/       Client, CallSession + CallTurn, Deal, Customer
     demo/         the demo store (shops.js) and the seed business (seedData.js)
-frontend/    Vite + TypeScript: index.html (call), how.html, src/; public/ has the AudioWorklet;
+frontend/    Vite + TypeScript: index.html (landing), app.html (call, catalog, history), how.html, src/;
+             public/ has the AudioWorklet;
              built to dist/
 render.yaml  Render free blueprint
 bargain/     an earlier Python (FastAPI) prototype; not used by this service
