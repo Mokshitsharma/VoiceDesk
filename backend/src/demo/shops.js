@@ -1,6 +1,6 @@
 /**
- * The public demo's one store: a fictional wholesale-and-retail shop in Indore (no real store
- * or brand). Its 12 products sit in three sections, each with its own pricing rule:
+ * The public demo's one store: a fictional wholesale-and-retail shop, T-Mart (no real store
+ * or brand). Calls run in English only. Its 12 products sit in three sections, each with its own pricing rule:
  *   staples      bargain at any quantity; bulk rates from 10 or 20
  *   packaged     fixed shelf price for a few pieces (retailBargain: false); the case rate is bargainable
  *   electronics  a little room on one piece; dealer rates from 5 (fans from 10)
@@ -13,7 +13,7 @@ const P = (category, sku, name, aliases, unit, mrp, sellingPrice, costPrice, flo
 });
 
 const CATEGORIES = [
-  { id: 'staples', label: 'Staples by the bori', rule: 'Bargain at any quantity. Buy more and the bulk rate applies.' },
+  { id: 'staples', label: 'Staples by the bag', rule: 'Bargain at any quantity. Buy more and the bulk rate applies.' },
   { id: 'packaged', label: 'Packaged goods', rule: 'Fixed shelf price for a few pieces. Buy by the case and the case rate is open to bargaining.' },
   { id: 'electronics', label: 'Electronics', rule: 'A little room to bargain on one piece. Dealer rates from 5 pieces (fans from 10).' },
 ];
@@ -36,14 +36,17 @@ const STORE_PRODUCTS = [
 export const DEMO_SHOPS = {
   store: {
     id: 'store',
-    label: 'Malwa Mart',
-    description: 'A wholesale-and-retail store in Indore: staples by the bori, packaged goods, and electronics.',
-    businessName: 'Malwa Mart',
+    label: 'T-Mart',
+    description: 'A wholesale-and-retail store: staples by the bag, packaged goods, and electronics.',
+    businessName: 'T-Mart',
     sellerRole: 'salesperson at a wholesale-and-retail store',
-    greeting: 'Namaste, Malwa Mart, Indore. Chawal, atta, dal, tel se lekar TV aur fridge tak, sab milta hai. Bataiye kya chahiye? Aur aapka shubh naam?',
-    greetingKnown: 'Namaste {name} ji, Malwa Mart, Indore. Chawal, atta, dal, tel se lekar TV aur fridge tak, sab milta hai. Bataiye kya chahiye?',
-    voicePersona: 'friendly, sharp Indori shopkeeper; respectful; packaged goods have a fixed shelf price, cases and bulk can be discussed',
-    language: 'hinglish',
+    greeting: 'Hello, this is T-Mart. We have everything from rice, flour, dal and oil to TVs and fridges. What do you need today? And may I have your name?',
+    greetingKnown: 'Hello {name}, this is T-Mart. We have everything from rice, flour, dal and oil to TVs and fridges. What do you need today?',
+    voicePersona: 'friendly, sharp shopkeeper; polite; packaged goods have a fixed shelf price, cases and bulk can be discussed',
+    language: 'en',
+    // English only for now: replies, speech-to-text and the page all use English. The Hindi and
+    // Hinglish code stays; drop this flag to bring them back.
+    englishOnly: true,
     negotiation: { maxRounds: 4, concessionStyle: 'normal', openingMarginPct: 0, allowFinalOffer: true },
     catalogSummary: {
       hinglish: 'Hamare paas teen tarah ka maal hai: bori mein chawal, atta, dal aur shakkar; packet mein tel, chai patti, sabun aur biscuit; aur TV, fridge, pankha aur mixer. Kya chahiye?',
@@ -51,8 +54,8 @@ export const DEMO_SHOPS = {
       en: 'We have three kinds of goods: rice, atta, dal and sugar by the bag; oil, tea, soap and biscuits in packs; and TVs, fridges, fans and mixers. What do you need?',
     },
     tryLines: {
-      hinglish: ['Basmati chawal ka rate kya hai? 20 bori chahiye.', '2250 mein de do bhaiya.'],
-      hi: ['बासमती चावल का रेट क्या है? बीस बोरी चाहिए।', 'बाईस सौ पचास में दे दो।'],
+      hinglish: ['What is the rate for basmati rice? I need 20 bags.', 'Can you do 2250?'],
+      hi: ['What is the rate for basmati rice? I need 20 bags.', 'Can you do 2250?'],
       en: ['What is the rate for basmati rice? I need 20 bags.', 'Can you do 2250?'],
     },
     // The page's challenge: this product at this quantity, below a price worked out from the rates.
@@ -60,10 +63,10 @@ export const DEMO_SHOPS = {
     categories: CATEGORIES,
     products: STORE_PRODUCTS,
     faq: [
-      { question: 'shop timing open close kab khulti', answer: 'Malwa Mart subah das se raat nau baje tak khula hai, Ravivaar band.' },
-      { question: 'shop location address kahan where', answer: 'Hum Siyaganj, Indore mein hain. Yeh demo ki dukaan hai, asli nahi.' },
-      { question: 'warranty guarantee', answer: 'Electronics par company warranty milti hai, bill ke saath.' },
-      { question: 'case carton peti quantity', answer: 'Case rate bulk quantity par lagta hai, rate list mein har item ke saath likha hai.' },
+      { question: 'shop timing open close hours', answer: 'T-Mart is open from 10 in the morning to 9 at night, and closed on Sundays.' },
+      { question: 'shop location address where', answer: 'T-Mart is a demo store, so there is no real address.' },
+      { question: 'warranty guarantee', answer: 'Electronics come with the company warranty, along with the bill.' },
+      { question: 'case carton box quantity', answer: 'The case rate applies to bulk quantities. Each item on the rate list shows it.' },
     ],
   },
 };
@@ -110,6 +113,7 @@ export function shopConfig(shopId, edits = [], validate) {
       greetingKnown: shop.greetingKnown,
       voicePersona: shop.voicePersona,
       language: shop.language,
+      englishOnly: !!shop.englishOnly,
       negotiation: shop.negotiation,
       catalogSummary: shop.catalogSummary,
       products,

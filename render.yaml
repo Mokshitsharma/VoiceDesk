@@ -35,7 +35,7 @@ services:
       - key: GROQ_STT_MODEL
         value: whisper-large-v3-turbo
       - key: AI_DISCLOSURE
-        value: "Yeh ek AI demo call hai, aur call record ho sakti hai."
+        value: "This is an AI demo call, and it may be recorded."
       - key: DEMO_MAX_CALL_SECONDS
         value: "120"
       - key: DEMO_MAX_CONCURRENT_CALLS

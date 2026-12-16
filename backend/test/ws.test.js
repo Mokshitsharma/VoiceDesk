@@ -194,7 +194,7 @@ test('per-tenant cap: one tenant at its cap does not block another tenant', asyn
 test('public demo: no key needed, reaches only the isPublicDemo client', async () => {
   const s = connect({ demo: true, ip: '10.0.0.1', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
   const greet = await waitFor(() => s.msgs.find((m) => m.type === 'agent_text'));
-  assert.match(greet.text, /Malwa Mart/, 'a demo call runs the demo store');
+  assert.match(greet.text, /T-Mart/, 'a demo call runs the demo store');
   s.ws.close();
   await closed(s);
   demoEnabled = false;
@@ -324,7 +324,7 @@ test('demo profile: without a valid profile token a demo call is refused with no
     const ok = connect({ first: JSON.stringify({ type: 'auth', demo: true, shop: 'store', lead: 'lead-token-for-the-ws-tests-1234' }), ip: '10.0.1.2', extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }] });
     const greet = await waitFor(() => ok.msgs.find((m) => m.type === 'agent_text'));
     // The profile's name is used (made safe to speak), and the agent does not ask for it again.
-    assert.match(greet.text, /Namaste Asha Verma ji/);
+    assert.match(greet.text, /Hello Asha Verma, this is T-Mart/);
     assert.doesNotMatch(greet.text, /naam/i);
     ok.ws.close();
     await closed(ok);
@@ -344,7 +344,7 @@ test('demo store: an old shop id gets the store; price edits apply mid-call; inv
     extra: [{ type: 'mode', value: 'agent' }, { type: 'start' }],
   });
   const greet = await waitFor(() => s.msgs.find((m) => m.type === 'agent_text'));
-  assert.match(greet.text, /Malwa Mart/);
+  assert.match(greet.text, /T-Mart/);
   s.ws.send(JSON.stringify({ type: 'prices', products: [{ sku: 'EL-FAN', floorPrice: 100 }] }));
   const bad = await waitFor(() => s.msgs.find((m) => m.type === 'prices_rejected'));
   assert.match(bad.error, /floorPrice must be at least costPrice/);

@@ -82,8 +82,19 @@ test('numbers inside a product name are not read as quantity or price', () => {
 });
 
 test('"what do you sell?" gets the store summary of all three sections', async () => {
-  const c = { ...cfg(), businessName: 'Malwa Mart' };
+  const c = { ...cfg(), businessName: 'T-Mart' };
   const r = await new DialogueManager(c, { llm: null }).respond('kya kya milta hai', new ConversationState(c));
   assert.equal(r.intent, 'catalog');
-  assert.match(r.text, /chawal.*tel.*TV/);
+  assert.match(r.text, /rice.*oil.*TVs/);
+  assert.equal(r.language, 'en');
+});
+
+test('English-only store: Hindi, Devanagari and Hinglish callers all get English replies', async () => {
+  const c = cfg();
+  assert.equal(c.englishOnly, true);
+  for (const said of ['basmati chawal ka rate kya hai, 20 bori chahiye', 'बासमती चावल का रेट क्या है', 'What is the rate for basmati rice?']) {
+    const r = await new DialogueManager(c, { llm: null }).respond(said, new ConversationState(c));
+    assert.equal(r.language, 'en', said);
+    assert.doesNotMatch(r.text, /[\u0900-\u097F]/, said);
+  }
 });

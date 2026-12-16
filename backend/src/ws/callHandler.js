@@ -93,6 +93,9 @@ export class CallHandler {
     this.clientConfig = opts.callConfig
       ? { ...opts.callConfig }
       : { ...(client.config?.toObject?.() ?? client.config ?? DEFAULT_CONFIG), businessName: client.businessName };
+    // English-only shop: Whisper is told the caller speaks English and replies stay in English.
+    this.englishOnly = !!this.clientConfig.englishOnly;
+    this.languagePick = this.englishOnly ? 'en' : null;
     this.shopId = opts.shopId || null;
     this.leadId = opts.leadId || null;
     this.isPublicDemo = !!opts.isPublicDemo;
@@ -215,7 +218,9 @@ export class CallHandler {
         break;
       case 'language':
         // The caller's pick on the page: a Whisper hint and the reply language to start with.
-        if (['hi', 'en', 'hinglish'].includes(msg.value)) {
+        if (this.englishOnly) {
+          this.dialogue.language = 'en';
+        } else if (['hi', 'en', 'hinglish'].includes(msg.value)) {
           this.languagePick = msg.value;
           this.dialogue.language = msg.value === 'hi' && this.dialogue.romanOnly ? 'hinglish' : msg.value;
           this.stt?.setLanguage?.(msg.value);

@@ -194,6 +194,7 @@ export class DialogueManager {
     // Browser with no Hindi voice: Devanagari would be read out by an English voice (or not at
     // all), so Hindi callers get romanised Hinglish replies instead.
     if (lang === 'hi' && this.romanOnly) lang = 'hinglish';
+    if (this.clientConfig.englishOnly) lang = 'en';
     this.language = lang;
     if (!text) return { done: { text: TEXTS.reprompt[lang], intent: 'reprompt', language: lang } };
 
