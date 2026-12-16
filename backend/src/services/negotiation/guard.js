@@ -110,12 +110,21 @@ const T = {
   },
 };
 
+const inr = (v) => v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+/** Sold by the kg, in English: the total for the quantity, so the caller hears the maths. */
+function kgTotal(d) {
+  if (String(d.unit).toLowerCase() !== 'kg' || !(d.qty > 1) || d.price == null) return '';
+  const total = Math.round(d.price * d.qty * 100) / 100;
+  return ` For ${inr(d.qty)} kg that comes to ₹${inr(total)}.`;
+}
+
 /** Safe, always-correct sentence for a decision, in the caller's register. */
 export function safeTemplate(decision, language = 'hinglish') {
   const t = T[language] || T.hinglish;
   const fixedHold = decision.fixedPrice && ['hold', 'walk_away_ok', 'final_offer'].includes(decision.action);
   const base = fixedHold ? t.fixed(decision) : (t[decision.action] || t.clarify)(decision);
-  return decision.tierHint ? base + t.tier(decision) : base;
+  const total = language === 'en' && decision.action !== 'clarify' ? kgTotal(decision) : '';
+  return (decision.tierHint ? base + t.tier(decision) : base) + total;
 }
 
 /** Phrased reply if it passes the guard, else the safe template. */

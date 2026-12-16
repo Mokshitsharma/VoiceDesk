@@ -1,7 +1,9 @@
 /**
  * The public demo's one store: a fictional wholesale-and-retail shop, T-Mart (no real store
  * or brand). Calls run in English only. Its 12 products sit in three sections, each with its own pricing rule:
- *   staples      bargain at any quantity; bulk rates from 10 or 20
+ *   staples      sold by the kg: retail rate up to 20 kg, wholesale above 20 kg, cheaper again
+ *                from 1 quintal and 1 ton; the caller may say kg, quintals, tons or bags
+ *                (packKg: the bag size), and the agent always says the rate per kg
  *   packaged     fixed shelf price for a few pieces (retailBargain: false); the case rate is bargainable
  *   electronics  a little room on one piece; dealer rates from 5 (fans from 10)
  * Every product: cost < floor <= tier prices <= selling <= MRP. The visitor's price edits are
@@ -13,16 +15,17 @@ const P = (category, sku, name, aliases, unit, mrp, sellingPrice, costPrice, flo
 });
 
 const CATEGORIES = [
-  { id: 'staples', label: 'Staples by the bag', rule: 'Bargain at any quantity. Buy more and the bulk rate applies.' },
+  { id: 'staples', label: 'Staples by weight', rule: 'Priced per kg. Up to 20 kg is the retail rate. Above 20 kg the wholesale rate applies automatically, and it drops again from 1 quintal (100 kg) and 1 ton.' },
   { id: 'packaged', label: 'Packaged goods', rule: 'Fixed shelf price for a few pieces. Buy by the case and the case rate is open to bargaining.' },
   { id: 'electronics', label: 'Electronics', rule: 'A little room to bargain on one piece. Dealer rates from 5 pieces (fans from 10).' },
 ];
 
 const STORE_PRODUCTS = [
-  P('staples', 'ST-RICE-25', 'Basmati Rice 25 kg', ['basmati', 'chawal', 'chaval', 'rice', 'चावल', 'बासमती'], 'bag', 2600, 2350, 2150, 2220, [[10, 2300], [50, 2260]]),
-  P('staples', 'ST-ATTA-10', 'Wheat Flour (Atta) 10 kg', ['atta', 'aata', 'flour', 'gehun', 'आटा'], 'bag', 520, 455, 405, 425, [[20, 445], [100, 435]]),
-  P('staples', 'ST-DAL-25', 'Toor Dal 25 kg', ['tuar', 'toor', 'tur', 'arhar', 'dal', 'daal', 'दाल', 'तुअर', 'अरहर'], 'bag', 3750, 3300, 3050, 3150, [[10, 3260]]),
-  P('staples', 'ST-SUGAR-50', 'Sugar 50 kg', ['shakkar', 'cheeni', 'chini', 'sugar', 'शक्कर', 'चीनी'], 'bag', 2400, 2180, 2060, 2100, [[10, 2160], [50, 2130]]),
+  // Per kg. Tiers: wholesale above 20 kg, then 1 quintal, then 1 ton. packKg: one bag.
+  { ...P('staples', 'ST-RICE-25', 'Basmati Rice', ['basmati', 'chawal', 'chaval', 'rice', 'चावल', 'बासमती'], 'kg', 120, 110, 84, 88, [[21, 96], [100, 93], [1000, 90]]), packKg: 25 },
+  { ...P('staples', 'ST-ATTA-10', 'Wheat Flour (Atta)', ['atta', 'aata', 'flour', 'gehun', 'आटा'], 'kg', 52, 48, 38, 40, [[21, 44], [100, 43], [1000, 42]]), packKg: 10 },
+  { ...P('staples', 'ST-DAL-25', 'Toor Dal', ['tuar', 'toor', 'tur', 'arhar', 'dal', 'daal', 'दाल', 'तुअर', 'अरहर'], 'kg', 150, 140, 117, 122, [[21, 130], [100, 127], [1000, 124]]), packKg: 25 },
+  { ...P('staples', 'ST-SUGAR-50', 'Sugar', ['shakkar', 'cheeni', 'chini', 'sugar', 'शक्कर', 'चीनी'], 'kg', 50, 46, 38, 40, [[21, 43], [100, 42], [1000, 41]]), packKg: 50 },
   P('packaged', 'PK-OIL-1', 'Sunflower Oil 1 litre', ['sunflower', 'oil', 'tel', 'refined', 'तेल'], 'pouch', 175, 155, 132, 140, [[12, 150], [60, 145]], false),
   P('packaged', 'PK-TEA-250', 'Tea Leaves 250 g', ['chai patti', 'chai', 'tea', 'patti', 'चाय'], 'packet', 150, 135, 112, 120, [[24, 128]], false),
   P('packaged', 'PK-SOAP-4', 'Bath Soap, pack of 4', ['soap', 'sabun', 'साबुन'], 'pack', 180, 160, 132, 142, [[12, 152], [48, 148]], false),
@@ -51,15 +54,15 @@ export const DEMO_SHOPS = {
     catalogSummary: {
       hinglish: 'Hamare paas teen tarah ka maal hai: bori mein chawal, atta, dal aur shakkar; packet mein tel, chai patti, sabun aur biscuit; aur TV, fridge, pankha aur mixer. Kya chahiye?',
       hi: 'हमारे पास तीन तरह का माल है: बोरी में चावल, आटा, दाल और शक्कर; पैकेट में तेल, चाय पत्ती, साबुन और बिस्कुट; और टीवी, फ्रिज, पंखा और मिक्सर। क्या चाहिए?',
-      en: 'We have three kinds of goods: rice, atta, dal and sugar by the bag; oil, tea, soap and biscuits in packs; and TVs, fridges, fans and mixers. What do you need?',
+      en: 'We have three kinds of goods: rice, atta, dal and sugar by the kg, retail or wholesale; oil, tea, soap and biscuits in packs; and TVs, fridges, fans and mixers. What do you need?',
     },
     tryLines: {
-      hinglish: ['What is the rate for basmati rice? I need 20 bags.', 'Can you do 2250?'],
-      hi: ['What is the rate for basmati rice? I need 20 bags.', 'Can you do 2250?'],
-      en: ['What is the rate for basmati rice? I need 20 bags.', 'Can you do 2250?'],
+      hinglish: ['What is the rate for basmati rice? I need 50 tons.', 'Can you do 89 a kg?'],
+      hi: ['What is the rate for basmati rice? I need 50 tons.', 'Can you do 89 a kg?'],
+      en: ['What is the rate for basmati rice? I need 50 tons.', 'Can you do 89 a kg?'],
     },
     // The page's challenge: this product at this quantity, below a price worked out from the rates.
-    goal: { sku: 'ST-RICE-25', qty: 20 },
+    goal: { sku: 'ST-RICE-25', qty: 100 },
     categories: CATEGORIES,
     products: STORE_PRODUCTS,
     faq: [
@@ -140,6 +143,7 @@ export function publicShops() {
         category: p.category,
         name: p.name,
         unit: p.unit,
+        packKg: p.packKg || null,
         mrp: p.mrp || null,
         sellingPrice: p.sellingPrice,
         floorPrice: p.floorPrice,

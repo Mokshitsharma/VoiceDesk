@@ -153,11 +153,14 @@ hazaar / lakh and dedh / dhai / saade / sava / paune, English number words, and 
   (3) calls per day (India time); then the page says to try again tomorrow. Every network (IP) gets
   `DEMO_CALLS_PER_IP_PER_DAY` (10), so new profiles with made-up numbers cannot get round the account
   limit. A call is counted only once it is let through, so a busy line costs nothing.
-- **One store, three sections** (`backend/src/demo/shops.js`): T-Mart, 12 items. Staples by the
-  bag (bargain at any quantity), packaged goods (fixed shelf price, bargainable case rate) and
-  electronics (a little room on one piece, dealer rates from 5). The page shows the rate list by
-  section, a short "how this call works" list and a challenge ("buy 20 bags of basmati rice for ₹2,260
-  or less") worked out from the current prices. "What do you sell?" gets a one-line summary of the stock.
+- **One store, three sections** (`backend/src/demo/shops.js`): T-Mart, 12 items. Staples by
+  weight, priced per kg: retail up to 20 kg, wholesale above 20 kg, cheaper again from 1 quintal and
+  1 ton. The caller may say kg, quintals, tons or bags ("50 tons" is 50,000 kg; "₹2,250 per bag" of a
+  25 kg bag is ₹90 a kg; "45 lakh for 50 tons" is ₹90 a kg), and the agent always says the rate per kg
+  and the total. Packaged goods (fixed shelf price, bargainable case rate) and electronics (a little
+  room on one piece, dealer rates from 5). The page shows the rate list by section, a short "how this
+  call works" list and a challenge ("buy 100 kg of Basmati Rice for ₹91 a kg or less") worked out from
+  the current prices. "What do you sell?" gets a one-line summary of the stock.
 - **Retail and bulk prices.** Below a product's first bulk quantity the retail rate applies; with
   `retailBargain: false` it is fixed (the agent says there is no bargaining at that quantity and
   offers the bulk rate). Bulk rates are lower and always open to bargaining down to the lowest price.

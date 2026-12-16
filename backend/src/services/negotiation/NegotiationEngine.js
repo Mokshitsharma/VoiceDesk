@@ -213,6 +213,11 @@ export class NegotiationEngine {
     if (hint) allowedPrices.push(hint.price);
     const allowedNumbers = [s.qty];
     if (hint) allowedNumbers.push(hint.minQty);
+    // Sold by the kg: the same quantity in tons, quintals or bags may be said too.
+    if (String(p.unit).toLowerCase() === 'kg') {
+      for (const per of [1000, 100, Number(p.packKg) || 0]) if (per > 1 && s.qty % per === 0) allowedNumbers.push(s.qty / per);
+      if (p.packKg) allowedNumbers.push(Number(p.packKg));
+    }
     return {
       action,
       sku: p.sku,

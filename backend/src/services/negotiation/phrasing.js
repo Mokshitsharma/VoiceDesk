@@ -83,6 +83,9 @@ export function buildPhraseMessages({ decision, language, callerText, turns = []
     `The price is already decided; only phrase it. ${ACTION_GUIDE[decision.action] || ACTION_GUIDE.clarify}${decision.name ? ` Product: ${decision.name}.` : ''}`,
     numbers,
     decision.fixedPrice ? 'This retail price is fixed: say politely that there is no bargaining at this quantity.' : '',
+    decision.price != null && String(decision.unit).toLowerCase() === 'kg' && decision.qty > 1
+      ? `Sold by the kg: always say the rate per kg. You may add the total, ₹${(Math.round(decision.price * decision.qty * 100) / 100).toLocaleString('en-IN')} for ${decision.qty.toLocaleString('en-IN')} kg.`
+      : '',
     'Output contract: 1-2 short sentences. No discounts, freebies, extras or promises of anything more. Never mention delivery, credit, udhaar or payment, and ask no questions about them. No markdown or emoji.',
     examples.length ? `Good replies (vary the words, same price):\n${examples.map((e) => `- ${e}`).join('\n')}` : '',
     customer?.name ? `Caller: ${customer.name}${customer.known ? ' (returning customer)' : ''}.` : '',

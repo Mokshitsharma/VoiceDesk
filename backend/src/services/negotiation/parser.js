@@ -1,4 +1,4 @@
-import { parseNumbers } from './numbers.js';
+import { parseNumbers, normalizeForNumbers } from './numbers.js';
 import { unitWordsFor } from './units.js';
 
 /**
@@ -17,6 +17,29 @@ const PUSH_RE =
 const ASK_RE =
   /kitne|kitna|kitni|kya rate|\brate\b|\bprice\b|\bbhav\b|\bbhaav\b|\bdaam\b|\bcost\b|how much|kya chal raha|quote|कितने|कितना|भाव|रेट|दाम/i;
 const WANT_RE = /\b(chahiye|chaiye|chahie|chaahiye|dena|dijiye|bhejna|want|need|order)\b|चाहिए|दीजिए|देना/i;
+
+/**
+ * Weight maths for products sold by the kg: how many kg one of each spoken unit is. A bag /
+ * bori / sack is the product's own pack size (`packKg`). "50 tons" is 50,000 kg; "₹2,250 per
+ * bag" of a 25 kg bag is ₹90 per kg.
+ */
+const KG_PER = {
+  kg: 1, kgs: 1, kilo: 1, kilos: 1, kilogram: 1, kilograms: 1, किलो: 1,
+  quintal: 100, quintals: 100, क्विंटल: 100,
+  ton: 1000, tons: 1000, tonne: 1000, tonnes: 1000, टन: 1000,
+  gram: 0.001, grams: 0.001, gm: 0.001, gms: 0.001, g: 0.001,
+};
+const PACK_WORDS = new Set(['bag', 'bags', 'bori', 'boriya', 'boriyan', 'bora', 'बोरी', 'sack', 'sacks', 'katta', 'katte']);
+const isKgProduct = (p) => String(p?.unit || '').toLowerCase() === 'kg';
+/** kg in one of the unit word right after a number ("50 tons", "2250 per bag"), or null. */
+function kgPerUnitAfter(normText, end, product) {
+  const m = normText.slice(end).match(/^\s*(?:(?:per|a|an|each|ka|ki|ke|\/)\s+)?([\p{L}\p{M}]+)/u);
+  const w = m?.[1];
+  if (!w) return null;
+  if (w in KG_PER) return KG_PER[w];
+  if (PACK_WORDS.has(w) && product?.packKg > 0) return product.packKg;
+  return null;
+}
 
 /** Indian mobile number, spoken with or without spaces / +91. */
 export function extractPhone(text) {
@@ -158,9 +181,12 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   // The product's own name may carry numbers ("43 inch", "50 kg"): they are not a quantity or price.
   const forNumbers = match && /\d/.test(clean.slice(match.index, match.end)) ? `${clean.slice(0, match.index)} ${clean.slice(match.end)}` : clean;
   const nums = parseNumbers(forNumbers, { unitWords, englishOnly: !!ctx.englishOnly });
+  const byKg = isKgProduct(product);
+  const normText = byKg ? normalizeForNumbers(forNumbers) : '';
 
   let qty = null;
   let offer = null;
+  let qtySaid = null; // the caller's own number and unit ("50 tons"), which the reply may repeat
   const reference = ctx.lastOffer || product?.sellingPrice || null;
   for (const n of nums) {
     let role = n.role;
@@ -171,6 +197,21 @@ export function parseBuyerTurn(text, products, ctx = {}) {
       else if (reference && n.value < reference * 0.3) role = 'qty';
       else if (reference && n.value > reference * 3 && (qty || ctx.qty)) role = 'price'; // a total for the lot
       else role = n.value >= 100 ? 'price' : 'qty';
+    }
+    // Sold by the kg: quantities in tons, quintals, grams or bags become kg; a price per bag,
+    // per quintal or per ton becomes a price per kg.
+    const kgPer = byKg ? kgPerUnitAfter(normText, n.end, product) : null;
+    if (kgPer != null && role === 'qty') {
+      const kg = Math.max(1, Math.round(n.value * kgPer));
+      if (qty == null && kg <= 10_000_000) {
+        qty = kg;
+        if (kgPer !== 1) qtySaid = n.value;
+      }
+      continue;
+    }
+    if (kgPer != null && kgPer !== 1 && role === 'price' && offer == null && n.value > 0) {
+      offer = Math.round((n.value / kgPer) * 100) / 100;
+      continue;
     }
     if (role === 'qty' && qty == null && Number.isInteger(n.value) && n.value > 0 && n.value <= 100000) qty = n.value;
     else if (role === 'price' && offer == null && n.value > 0) offer = n.value;
@@ -195,5 +236,5 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const noProduct = !sku && !ambiguous && !ctx.activeSku;
   const needsFallback = (noProduct && hasNumbers) || (noProduct && !intent && !name && !phone && /[\p{L}]{3,}/u.test(clean));
 
-  return { sku, ambiguous, qty, offer, intent, phone, name, hasNumbers, needsFallback };
+  return { sku, ambiguous, qty, offer, intent, phone, name, hasNumbers, needsFallback, qtySaid };
 }

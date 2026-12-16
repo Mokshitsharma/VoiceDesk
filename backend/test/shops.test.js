@@ -45,14 +45,14 @@ test('packaged goods: fixed shelf price for a few; the case rate is bargainable'
   assert.ok(d.price <= 145 && d.price >= floorFor(c.products.find((p) => p.sku === 'PK-OIL-1'), 60));
 });
 
-test('the goal on the page can be reached: 20 bori basmati goes below the 20-bori rate', () => {
+test('the goal on the page can be reached: 1 quintal of basmati goes below the 100 kg rate', () => {
   const c = cfg();
   const e = new NegotiationEngine(c.products, c.negotiation);
-  const q = e.decide({ sku: 'ST-RICE-25', qty: 20, intent: 'ask' });
-  assert.equal(q.price, 2300);
+  const q = e.decide({ sku: 'ST-RICE-25', qty: 100, intent: 'ask' });
+  assert.equal(q.price, 93);
   let d = q;
-  for (let i = 0; i < 6 && d.action !== 'accept'; i++) d = e.decide({ offer: 2230 });
-  assert.ok(d.price < 2300 && d.price >= 2220);
+  for (let i = 0; i < 6 && d.action !== 'accept'; i++) d = e.decide({ offer: 89 });
+  assert.ok(d.price < 93 && d.price >= 88);
 });
 
 test('seller edits: invalid edits are refused; a price change restarts that product only', () => {
@@ -99,14 +99,53 @@ test('English-only store: Hindi, Devanagari and Hinglish callers all get English
   }
 });
 
-test('English-only store: "can you do 2200" is an offer of 2200, not 2 bags', async () => {
+test('English-only store: "can you do 90" is an offer of ₹90 a kg, not 2 of anything', async () => {
   const c = cfg();
   const dm = new DialogueManager(c, { llm: null });
   const state = new ConversationState(c);
   await dm.respond('What is the rate for basmati rice? I need 20 bags.', state);
-  const r = await dm.respond('Can you do 2200?', state);
+  const r = await dm.respond('Can you do 90?', state);
   assert.equal(r.parsed?.qty ?? null, null);
-  assert.equal(r.parsed?.offer, 2200);
-  assert.equal(r.decision?.qty, 20);
-  assert.ok(r.decision.price <= 2300, `counter ${r.decision.price} must not rise above the 20-bag rate`);
+  assert.equal(r.parsed?.offer, 90);
+  assert.equal(r.decision?.qty, 500, '20 bags of 25 kg');
+  assert.ok(r.decision.price <= 96 && r.decision.price >= 88, `counter ${r.decision.price} stays between the wholesale rate and the floor`);
+});
+
+test('weight maths: tons, quintals, bags and grams become kg; retail up to 20 kg, wholesale above', () => {
+  const c = cfg();
+  const rice = c.products.filter((p) => p.sku === 'ST-RICE-25');
+  const qty = (said) => parseBuyerTurn(`basmati rice ${said}`, rice, { englishOnly: true }).qty;
+  assert.equal(qty('50 tons'), 50000);
+  assert.equal(qty('1.5 ton'), 1500);
+  assert.equal(qty('2 quintal'), 200);
+  assert.equal(qty('20 bags'), 500);
+  assert.equal(qty('500 grams'), 1);
+  assert.equal(qty('15 kg'), 15);
+  const e = new NegotiationEngine(c.products, c.negotiation);
+  const at = (kg) => e.decide({ sku: 'ST-RICE-25', qty: kg, intent: 'ask' }).price;
+  assert.equal(at(20), 110, 'retail at 20 kg');
+  assert.equal(at(21), 96, 'wholesale above 20 kg');
+  assert.equal(at(100), 93, '1 quintal');
+  assert.equal(at(50000), 90, '50 tons');
+});
+
+test('weight maths: a price per bag, quintal or ton becomes a price per kg; a lot total is split', () => {
+  const rice = cfg().products.filter((p) => p.sku === 'ST-RICE-25');
+  const turn = (t) => parseBuyerTurn(t, rice, { englishOnly: true });
+  assert.equal(turn('basmati 20 bags, ₹2250 per bag').offer, 90);
+  assert.equal(turn('basmati 2 tons at 90000 per ton').offer, 90);
+  assert.equal(turn('basmati 2 quintal, 9000 a quintal').offer, 90);
+  assert.equal(turn('basmati 50 tons for 45 lakh').offer, 90);
+});
+
+test('weight maths: the reply says the rate per kg and the total, and the guard allows "50 tons"', async () => {
+  const c = cfg();
+  const dm = new DialogueManager(c, { llm: null });
+  const r = await dm.respond('What is the rate for basmati rice? I need 50 tons.', new ConversationState(c));
+  assert.equal(r.decision.qty, 50000);
+  assert.match(r.text, /₹90 per kg/);
+  assert.match(r.text, /50,000 kg that comes to ₹45,00,000/);
+  assert.ok(r.decision.allowedNumbers.includes(50), '50 (tons) may be repeated');
+  const { checkReply } = await import('../src/services/negotiation/guard.js');
+  assert.equal(checkReply('For 50 tons it is ₹90 per kg, so ₹45,00,000 in total.', r.decision).ok, true);
 });

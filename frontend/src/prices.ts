@@ -13,6 +13,7 @@ export interface ShopProduct {
   category?: string;
   name: string;
   unit: string;
+  packKg?: number | null;
   mrp: number | null;
   sellingPrice: number;
   floorPrice: number;
@@ -56,8 +57,13 @@ export type Edit = Pick<ShopProduct, 'sku' | 'sellingPrice' | 'floorPrice' | 're
 
 const KEY = (shop: string) => `voicedesk_prices_${shop}`;
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
-/** "1 bag", "20 bags", "12 pouches". */
-export const units = (n: number, unit: string) => `${n} ${n === 1 ? unit : /(s|sh|ch|x)$/.test(unit) ? `${unit}es` : `${unit}s`}`;
+const NO_PLURAL = new Set(['kg', 'g', 'ml']);
+/** "1 bag", "20 bags", "12 pouches", "100 kg". */
+export const units = (n: number, unit: string) =>
+  `${n.toLocaleString('en-IN')} ${n === 1 || NO_PLURAL.has(unit) ? unit : /(s|sh|ch|x)$/.test(unit) ? `${unit}es` : `${unit}s`}`;
+/** A bulk tier's start: "above 20 kg" for 21 kg, else "100 kg or more". */
+const tierFrom = (minQty: number, unit: string) =>
+  unit === 'kg' && (minQty - 1) % 10 === 0 ? `Above ${units(minQty - 1, unit)}` : `${units(minQty, unit)} or more`;
 
 export function loadEdits(shop: string): Record<string, Edit> {
   try {
@@ -188,7 +194,9 @@ function renderRateRow(tbody: HTMLElement, book: PriceBook, p: ShopProduct) {
   name.textContent = p.name;
   const lines: string[] = [];
   if (!p.retailBargain) lines.push(p.bulkTiers.length ? `Fixed rate below ${units(p.bulkTiers[0].minQty, p.unit)}` : 'Fixed rate');
-  if (p.bulkTiers.length) lines.push(p.bulkTiers.map((t) => `${units(t.minQty, p.unit)} or more: ${rupees(t.pricePerUnit)}`).join('; '));
+  if (p.unit === 'kg' && p.bulkTiers.length) lines.push(`Retail up to ${units(p.bulkTiers[0].minQty - 1, 'kg')}`);
+  if (p.bulkTiers.length) lines.push(p.bulkTiers.map((t) => `${tierFrom(t.minQty, p.unit)}: ${rupees(t.pricePerUnit)}`).join('; '));
+  if (p.packKg) lines.push(`Also sold in ${p.packKg} kg bags`);
   for (const l of lines) {
     const s = document.createElement('span');
     s.className = 'bulk';

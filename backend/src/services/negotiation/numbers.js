@@ -80,6 +80,7 @@ export const UNIT_WORDS = new Set([
   'piece', 'pieces', 'pcs', 'pc', 'nag', 'litre', 'litres', 'liter', 'liters', 'ltr', 'लीटर', 'tin', 'tins', 'टिन',
   'dozen', 'darjan', 'दर्जन', 'unit', 'units', 'quintal', 'quintals', 'क्विंटल', 'case', 'cases', 'jar', 'jars',
   'bottle', 'bottles', 'bucket', 'buckets', 'gaddi', 'bundle', 'bundles', 'sack', 'sacks', 'pouch', 'pouches',
+  'ton', 'tons', 'tonne', 'tonnes', 'gram', 'grams', 'gm', 'gms', 'टन',
 ]);
 
 const DEVA_DIGITS = '०१२३४५६७८९';
