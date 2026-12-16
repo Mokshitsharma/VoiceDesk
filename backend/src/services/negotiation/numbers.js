@@ -103,6 +103,12 @@ export function tokenize(text) {
   return [...normalizeForNumbers(text).matchAll(TOKEN_RE)].map((m) => ({ t: m[0], i: m.index }));
 }
 
+// Multipliers an English speaker says (Indian English includes lakh).
+const ENGLISH_MULT = new Set(['hundred', 'thousand', 'lakh', 'lac']);
+/** A Hindi number word ("do", "sau", "dedh"): not a number to an English-only caller ("can you do 2200"). */
+const isHindiNumberWord = (t) =>
+  t in HI_ROMAN || t in HI_DEVA || t in STANDALONE_FRAC || t in PREFIX_FRAC || (t in MULT && !ENGLISH_MULT.has(t));
+
 const unitValue = (t) => (t in HI_ROMAN ? HI_ROMAN[t] : t in HI_DEVA ? HI_DEVA[t] : t in EN ? EN[t] : null);
 const isDigits = (t) => /^\d+(?:\.\d+)?$/.test(t);
 
@@ -120,12 +126,13 @@ function isNumberStart(tokens, k, extraUnits) {
 /**
  * Finds every number in `text`.
  * @param {string} text
- * @param {{ unitWords?: Iterable<string> }} [opts] extra unit words (e.g. a product's own unit)
+ * @param {{ unitWords?: Iterable<string>, englishOnly?: boolean }} [opts] extra unit words (e.g. a
+ *   product's own unit); englishOnly: Hindi number words are ordinary words, not numbers
  * @returns {Array<{ value: number, role: 'price'|'qty'|'unknown', start: number, end: number, tokenStart: number, tokenEnd: number }>}
  */
-export function parseNumbers(text, { unitWords = [] } = {}) {
+export function parseNumbers(text, { unitWords = [], englishOnly = false } = {}) {
   const extraUnits = new Set([...unitWords].map((u) => String(u).toLowerCase()));
-  const tokens = tokenize(text);
+  const tokens = tokenize(text).map((tok) => (englishOnly && !(tok.t in EN) && isHindiNumberWord(tok.t) ? { ...tok, t: '_' } : tok));
   const out = [];
   let k = 0;
   while (k < tokens.length) {

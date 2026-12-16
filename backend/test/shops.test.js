@@ -98,3 +98,15 @@ test('English-only store: Hindi, Devanagari and Hinglish callers all get English
     assert.doesNotMatch(r.text, /[\u0900-\u097F]/, said);
   }
 });
+
+test('English-only store: "can you do 2200" is an offer of 2200, not 2 bags', async () => {
+  const c = cfg();
+  const dm = new DialogueManager(c, { llm: null });
+  const state = new ConversationState(c);
+  await dm.respond('What is the rate for basmati rice? I need 20 bags.', state);
+  const r = await dm.respond('Can you do 2200?', state);
+  assert.equal(r.parsed?.qty ?? null, null);
+  assert.equal(r.parsed?.offer, 2200);
+  assert.equal(r.decision?.qty, 20);
+  assert.ok(r.decision.price <= 2300, `counter ${r.decision.price} must not rise above the 20-bag rate`);
+});

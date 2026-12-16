@@ -19,12 +19,12 @@ const CATEGORIES = [
 ];
 
 const STORE_PRODUCTS = [
-  P('staples', 'ST-RICE-25', 'Basmati Chawal 25 kg', ['basmati', 'chawal', 'chaval', 'rice', 'चावल', 'बासमती'], 'bori', 2600, 2350, 2150, 2220, [[10, 2300], [50, 2260]]),
-  P('staples', 'ST-ATTA-10', 'Chakki Atta 10 kg', ['atta', 'aata', 'flour', 'gehun', 'आटा'], 'bag', 520, 455, 405, 425, [[20, 445], [100, 435]]),
-  P('staples', 'ST-DAL-25', 'Tuar Dal 25 kg', ['tuar', 'toor', 'tur', 'arhar', 'dal', 'daal', 'दाल', 'तुअर', 'अरहर'], 'bori', 3750, 3300, 3050, 3150, [[10, 3260]]),
-  P('staples', 'ST-SUGAR-50', 'Shakkar 50 kg', ['shakkar', 'cheeni', 'chini', 'sugar', 'शक्कर', 'चीनी'], 'bori', 2400, 2180, 2060, 2100, [[10, 2160], [50, 2130]]),
+  P('staples', 'ST-RICE-25', 'Basmati Rice 25 kg', ['basmati', 'chawal', 'chaval', 'rice', 'चावल', 'बासमती'], 'bag', 2600, 2350, 2150, 2220, [[10, 2300], [50, 2260]]),
+  P('staples', 'ST-ATTA-10', 'Wheat Flour (Atta) 10 kg', ['atta', 'aata', 'flour', 'gehun', 'आटा'], 'bag', 520, 455, 405, 425, [[20, 445], [100, 435]]),
+  P('staples', 'ST-DAL-25', 'Toor Dal 25 kg', ['tuar', 'toor', 'tur', 'arhar', 'dal', 'daal', 'दाल', 'तुअर', 'अरहर'], 'bag', 3750, 3300, 3050, 3150, [[10, 3260]]),
+  P('staples', 'ST-SUGAR-50', 'Sugar 50 kg', ['shakkar', 'cheeni', 'chini', 'sugar', 'शक्कर', 'चीनी'], 'bag', 2400, 2180, 2060, 2100, [[10, 2160], [50, 2130]]),
   P('packaged', 'PK-OIL-1', 'Sunflower Oil 1 litre', ['sunflower', 'oil', 'tel', 'refined', 'तेल'], 'pouch', 175, 155, 132, 140, [[12, 150], [60, 145]], false),
-  P('packaged', 'PK-TEA-250', 'Chai Patti 250 g', ['chai patti', 'chai', 'tea', 'patti', 'चाय'], 'packet', 150, 135, 112, 120, [[24, 128]], false),
+  P('packaged', 'PK-TEA-250', 'Tea Leaves 250 g', ['chai patti', 'chai', 'tea', 'patti', 'चाय'], 'packet', 150, 135, 112, 120, [[24, 128]], false),
   P('packaged', 'PK-SOAP-4', 'Bath Soap, pack of 4', ['soap', 'sabun', 'साबुन'], 'pack', 180, 160, 132, 142, [[12, 152], [48, 148]], false),
   P('packaged', 'PK-BISCUIT', 'Biscuits, family pack', ['biscuit', 'biscuits', 'biskut', 'बिस्कुट'], 'packet', 60, 55, 44, 48, [[24, 52]], false),
   P('electronics', 'EL-TV-43', 'Smart LED TV 43 inch', ['43 inch', 'tv', 'television', 'smart tv', 'led tv', 'bada tv', 'टीवी'], 'piece', 33000, 28500, 25200, 26500, [[5, 27200], [20, 26800]]),

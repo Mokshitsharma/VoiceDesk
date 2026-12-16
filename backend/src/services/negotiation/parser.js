@@ -157,7 +157,7 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const unitWords = product?.unit ? unitWordsFor(product) : [];
   // The product's own name may carry numbers ("43 inch", "50 kg"): they are not a quantity or price.
   const forNumbers = match && /\d/.test(clean.slice(match.index, match.end)) ? `${clean.slice(0, match.index)} ${clean.slice(match.end)}` : clean;
-  const nums = parseNumbers(forNumbers, { unitWords });
+  const nums = parseNumbers(forNumbers, { unitWords, englishOnly: !!ctx.englishOnly });
 
   let qty = null;
   let offer = null;

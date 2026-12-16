@@ -208,7 +208,7 @@ export class DialogueManager {
     }
 
     const products = this.clientConfig.products || [];
-    let parsed = parseBuyerTurn(text, products, this.engine.context());
+    let parsed = parseBuyerTurn(text, products, { ...this.engine.context(), englishOnly: !!this.clientConfig.englishOnly });
 
     if (this.orderFlow.active) {
       const o = this.orderFlow.handle(text, parsed, this.customer, lang);
