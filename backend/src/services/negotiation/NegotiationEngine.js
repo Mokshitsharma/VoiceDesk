@@ -236,6 +236,18 @@ export class NegotiationEngine {
     };
   }
 
+  /**
+   * The caller's final price, below ours, goes to the owner: the deal is recorded as escalated
+   * with that offer. A later agreement on the call still closes it.
+   */
+  referToOwner(sku, offer) {
+    const s = this.state.get(sku);
+    const p = this.products.get(sku);
+    s.buyerOffers.push(offer);
+    s.outcome = 'escalated';
+    return this.#decision('owner_review', p, s, s.ourLastOffer);
+  }
+
   /** Marks the open products lost (call ended without agreement). */
   finish({ escalated = false } = {}) {
     for (const s of this.state.values()) {

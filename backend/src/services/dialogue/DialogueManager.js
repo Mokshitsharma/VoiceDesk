@@ -56,6 +56,22 @@ const ADD_TEXT = {
   hinglish: 'Zaroor, aapke khule order mein jod deta hoon. Kya jodna hai?',
   hi: 'ज़रूर, आपके खुले ऑर्डर में जोड़ देता हूँ। क्या जोड़ना है?',
 };
+// Product questions: brand, maker, dates, stock. Answered from the product's details.
+const DETAIL_RE = /\b(brand|company|companies|make|maker|manufactur\w*|mfg|made by|who makes|expiry|expire\w*|exp|best before|shelf life|warranty|guarantee|details?|specs?|specifications?|stock|in stock|how much (do )?you have|how many (do )?you have|packed on|packing date|fresh)\b/i;
+const day = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const unitQty = (qty, unit) => {
+  const n = Number(qty).toLocaleString('en-IN');
+  return unit === 'kg' || qty === 1 ? `${n} ${unit}` : `${n} ${unit}s`;
+};
+
+// Hard bargaining: once the shop is at its lowest, ask for the caller's final price and take it
+// to the owner. The shop never agrees to it on the call.
+const OWNER = {
+  ask: (price, unit) => `₹${money(price)} per ${unit} is the lowest I can give on my own. Tell me your final price, and I'll ask the owner about it.`,
+  noted: (offer, d, phone) =>
+    `Noted: ₹${money(offer)} per ${d.unit} for ${unitQty(d.qty, d.unit)} of ${d.name}. I'll ask the owner about your price and call you back${phone ? ' on this number' : ''}. Is there anything else you need?`,
+};
+
 const qtyText = (it) => `${Number(it.qty).toLocaleString('en-IN')} ${it.unit} of ${it.productName}`;
 const money = (v) => Math.round(v).toLocaleString('en-IN');
 // Words a bare reply may be that are not a name ("hello", "sure").
@@ -123,6 +139,7 @@ export class DialogueManager {
     this.language = null;
     this.customer = { name: null, phone: null, known: false, id: null, lastPurchases: [], typicalQty: null, openOrder: null };
     this.addToOrder = false; // the caller asked to add this call's items to their open order
+    this.ownerAsk = new Map(); // sku -> { stage: 'asked'|'noted', offer } for prices taken to the owner
     this.orderFlow = new OrderFlow();
     // The greeting already asked for name and number when askContact is on.
     this.intake = { done: !this.clientConfig.askContact, asks: 1, held: null };
@@ -193,6 +210,14 @@ export class DialogueManager {
     const { decision, lang, text, welcome, parsed } = prep;
     const base = { intent: decision.action, decision, language: lang, parsed };
     if (welcome) emit(welcome);
+
+    // At the lowest price and still bargaining: ask for their final price, for the owner.
+    if (decision.action === 'walk_away_ok' && decision.sku && !this.ownerAsk.has(decision.sku) && lang === 'en') {
+      this.ownerAsk.set(decision.sku, { stage: 'asked', offer: null });
+      const t = OWNER.ask(decision.price, decision.unit);
+      emit(t);
+      return { ...base, intent: 'ask_final_price', text: welcome ? `${welcome} ${t}` : t, guarded: false, guardReason: null, phrased: false };
+    }
 
     if (!this.llm || !phrasesWithLlm(decision.action, this.phraseActions)) {
       const t = safeTemplate(decision, lang);
@@ -274,6 +299,36 @@ export class DialogueManager {
       if (!parsed.sku && !parsed.ambiguous && REPEAT_RE.test(text)) {
         const last = this.customer.lastPurchases?.at?.(-1) || this.customer.openOrder?.items?.at?.(-1);
         if (last && products.some((p) => p.sku === last.sku)) parsed = { ...parsed, sku: last.sku, qty: parsed.qty ?? last.qty, intent: parsed.intent ?? 'ask' };
+      }
+    }
+
+    // "Which company is it? Expiry?": the product's details (the one named, else the one in talk).
+    if (DETAIL_RE.test(text) && parsed.offer == null && !parsed.ambiguous) {
+      const p = products.find((x) => x.sku === (parsed.sku || this.engine.activeSku));
+      if (p?.details) {
+        this.engine.activeSku = p.sku; // "I need 500 kg" next is about this product
+        return { done: { text: this.#detailLine(p), intent: 'product_details', language: lang, sku: p.sku } };
+      }
+    }
+
+    // The caller's final price after "tell me your final price": noted for the owner.
+    const ask = this.ownerAsk.get(parsed.sku || this.engine.activeSku);
+    if (ask?.stage === 'asked' && parsed.offer != null) {
+      const sku = parsed.sku || this.engine.activeSku;
+      const ours = this.engine.deals().find((d) => d.sku === sku);
+      if (ours && parsed.offer < ours.finalPrice) {
+        const d = this.engine.referToOwner(sku, parsed.offer);
+        ask.stage = 'noted';
+        ask.offer = parsed.offer;
+        return {
+          done: {
+            text: OWNER.noted(parsed.offer, d, this.customer.phone),
+            intent: 'owner_review',
+            language: lang,
+            decision: { ...d, action: 'owner_review' },
+            parsed: { sku, qty: d.qty, offer: parsed.offer, intent: 'push' },
+          },
+        };
       }
     }
 
@@ -439,6 +494,27 @@ export class DialogueManager {
     const ask = !c.name && !c.phone ? INTAKE.askBoth[lang] : !c.phone ? (INTAKE.askPhone[lang] || INTAKE.askPhone.en)(c.name) : INTAKE.askName[lang];
     const prefix = wantsItem && it.held === parsed ? INTAKE.held[lang] || '' : '';
     return { done: { text: `${prefix}${ask || INTAKE.askBoth.en}`, intent: 'ask_contact' } };
+  }
+
+  /** Brand, maker, dates, stock and price of one product, in one or two sentences. */
+  #detailLine(p) {
+    const d = p.details;
+    const now = Date.now();
+    const parts = [`${p.name} is ${d.brand}, made by ${d.maker}${d.note ? `: ${d.note}` : ''}.`];
+    if (d.mfgDaysAgo != null) {
+      const mfg = new Date(now - d.mfgDaysAgo * 864e5);
+      const exp = d.shelfLifeDays ? new Date(mfg.getTime() + d.shelfLifeDays * 864e5) : null;
+      parts.push(exp ? `This lot was packed on ${day(mfg)} and is best before ${day(exp)}.` : `Manufactured ${mfg.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}.`);
+    }
+    if (d.warranty) parts.push(`Warranty: ${d.warranty}.`);
+    const deal = this.engine.deals().find((x) => x.sku === p.sku);
+    if (deal) parts.push(`Your price right now is ₹${money(deal.finalPrice)} per ${p.unit}.`);
+    else {
+      const t = (p.bulkTiers || [])[0];
+      parts.push(`It is ₹${money(p.sellingPrice)} per ${p.unit}${t ? `, ₹${money(t.pricePerUnit)} from ${unitQty(t.minQty, p.unit)}` : ''}.`);
+    }
+    if (d.stock != null) parts.push(`We have ${unitQty(d.stock, p.unit)} in stock.`);
+    return parts.join(' ');
   }
 
   /** What the agent remembers about a returning caller, said once their number is known. */

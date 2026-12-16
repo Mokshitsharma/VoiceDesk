@@ -36,6 +36,27 @@ const STORE_PRODUCTS = [
   P('electronics', 'EL-MIXER', 'Mixer Grinder 750 W', ['mixer', 'grinder', 'mixie', 'mixer grinder', 'मिक्सर'], 'piece', 4500, 3600, 3000, 3200, [[5, 3400]]),
 ];
 
+/**
+ * What the agent says when asked about a product: brand, maker, dates, stock. Every brand and
+ * company here is made up for the demo. Dates are relative to today (mfgDaysAgo, shelfLifeDays),
+ * so the demo never sells expired stock. Electronics have a warranty instead of an expiry.
+ */
+const DETAILS = {
+  'ST-RICE-25': { brand: 'Harvest Lane', maker: 'Harvest Lane Foods, Karnal', mfgDaysAgo: 20, shelfLifeDays: 365, stock: 60000, note: 'long-grain rice, aged one year' },
+  'ST-ATTA-10': { brand: 'Golden Sheaf', maker: 'Golden Sheaf Mills, Indore', mfgDaysAgo: 10, shelfLifeDays: 90, stock: 25000, note: 'whole-wheat chakki atta' },
+  'ST-DAL-25': { brand: 'Desi Pantry', maker: 'Desi Pantry Pulses, Latur', mfgDaysAgo: 25, shelfLifeDays: 270, stock: 18000, note: 'unpolished toor dal' },
+  'ST-SUGAR-50': { brand: 'SweetFields', maker: 'SweetFields Sugar, Kolhapur', mfgDaysAgo: 30, shelfLifeDays: 730, stock: 40000, note: 'S-30 crystal sugar' },
+  'PK-OIL-1': { brand: 'Brightfield', maker: 'Brightfield Oils, Rajkot', mfgDaysAgo: 15, shelfLifeDays: 270, stock: 600, note: 'refined sunflower oil' },
+  'PK-TEA-250': { brand: 'Hill Mist', maker: 'Hill Mist Tea, Dibrugarh', mfgDaysAgo: 40, shelfLifeDays: 540, stock: 300, note: 'Assam CTC tea' },
+  'PK-SOAP-4': { brand: 'Clearbrook', maker: 'Clearbrook Home Care, Baddi', mfgDaysAgo: 60, shelfLifeDays: 1095, stock: 200, note: 'four 100 g bars' },
+  'PK-BISCUIT': { brand: 'Morning Crunch', maker: 'Morning Crunch Bakers, Pune', mfgDaysAgo: 12, shelfLifeDays: 180, stock: 500, note: 'butter biscuits, 600 g' },
+  'EL-TV-43': { brand: 'Voltara', maker: 'Voltara Electronics, Noida', mfgDaysAgo: 75, warranty: '1 year, and 2 years on the panel', stock: 14, note: 'full HD smart TV' },
+  'EL-FRIDGE': { brand: 'Frostline', maker: 'Frostline Appliances, Pune', mfgDaysAgo: 90, warranty: '1 year, and 10 years on the compressor', stock: 9, note: 'double door, 3-star' },
+  'EL-FAN': { brand: 'AeroBreeze', maker: 'AeroBreeze Fans, Kolkata', mfgDaysAgo: 60, warranty: '2 years', stock: 80, note: '1200 mm, 3 blades' },
+  'EL-MIXER': { brand: 'Spinwell', maker: 'Spinwell Appliances, Coimbatore', mfgDaysAgo: 45, warranty: '2 years, and 5 years on the motor', stock: 30, note: '750 W, 3 jars' },
+};
+for (const p of STORE_PRODUCTS) p.details = DETAILS[p.sku];
+
 export const DEMO_SHOPS = {
   store: {
     id: 'store',

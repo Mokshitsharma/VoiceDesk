@@ -29,6 +29,7 @@ const ACTION_WORDS: Record<string, string> = {
   final_offer: 'final price',
   accept: 'deal',
   walk_away_ok: 'no lower',
+  owner_review: 'asked owner',
 };
 
 export class Ledger {

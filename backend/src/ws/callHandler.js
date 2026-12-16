@@ -450,7 +450,7 @@ export class CallHandler {
     this.#send({ type: 'transcript', speaker: 'caller', text, ...(meta.language ? { language: meta.language } : {}), ...(meta.typed ? { typed: true } : {}) });
     if (this.browserVoice) return this.#browserTurn(text, meta);
 
-    const { text: reply, intent, decision } = await this.dialogue.respond(text, this.convo);
+    const { text: reply, intent, decision, parsed } = await this.dialogue.respond(text, this.convo);
     this.turn?.mark('llm_done');
     if (this.turn) this.turn.intent = intent;
 
@@ -459,7 +459,7 @@ export class CallHandler {
       this.convo.transition(State.ESCALATED);
     }
     if (decision?.price != null) {
-      this.#send({ type: 'negotiation', action: decision.action, product: decision.name, unit: decision.unit, qty: decision.qty, price: decision.price });
+      this.#send({ type: 'negotiation', action: decision.action, product: decision.name, unit: decision.unit, qty: decision.qty, price: decision.price, offer: parsed?.offer ?? null });
     }
     this.#sendCustomer();
 

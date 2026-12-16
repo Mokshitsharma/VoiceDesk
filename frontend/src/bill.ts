@@ -12,6 +12,8 @@ interface Line {
   qty: number;
   price: number;
   agreed: boolean;
+  /** The caller's final price, taken to the owner. */
+  ownerOffer?: number | null;
 }
 
 interface OpenOrder {
@@ -45,6 +47,7 @@ export class Bill {
       qty: e.qty ?? prev?.qty ?? 1,
       price: e.price,
       agreed: e.action === 'accept',
+      ownerOffer: e.action === 'owner_review' ? ((e as any).offer ?? null) : null,
     });
     this.render();
   }
@@ -154,7 +157,7 @@ export class Bill {
       name.textContent = l.product;
       const qty = document.createElement('span');
       qty.className = 'bill-qty';
-      qty.textContent = `${units(l.qty, l.unit)}${l.agreed ? ', agreed' : ''}`;
+      qty.textContent = `${units(l.qty, l.unit)}${l.agreed ? ', agreed' : l.ownerOffer ? `, you asked ${inr(l.ownerOffer)}: owner to call back` : ''}`;
       item.append(name, qty);
       const rate = document.createElement('td');
       rate.className = 'num';
