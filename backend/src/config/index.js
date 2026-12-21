@@ -80,6 +80,14 @@ export const config = {
   },
 
   // --- Hardening (2026-10) ---
+  // The agent's voice: Microsoft Edge's free read-aloud voices (no key). EDGE_TTS=off leaves
+  // every call to the browser's own voice. Moods are prosody only (see services/tts/moods.js).
+  edgeTts: {
+    enabled: (process.env.EDGE_TTS || 'on') !== 'off',
+    voice: process.env.EDGE_TTS_VOICE || 'en-IN-NeerjaNeural',
+    timeoutMs: num(process.env.EDGE_TTS_TIMEOUT_MS, 6000),
+  },
+
   security: {
     // Comma-separated browser origins allowed to open /call/connect and call the REST API
     // cross-origin. Empty = same-origin only (Origin host must equal the Host header).

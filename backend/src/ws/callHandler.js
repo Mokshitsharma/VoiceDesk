@@ -18,6 +18,8 @@ import { prewarmGroq } from '../services/groq/client.js';
 import { splitSentences } from '../services/speech/sentences.js';
 import { explainDecision } from '../services/negotiation/explain.js';
 import { observe } from '../util/metrics.js';
+import { edgeVoice } from '../services/tts/EdgeTts.js';
+import { moodFor } from '../services/tts/moods.js';
 
 /** Mic frames kept while the agent talks (browser voice): the barge-in window, handed to STT if the caller cuts in. */
 const BARGE_KEEP_MS = 1000;
@@ -49,6 +51,8 @@ export function spokenName(name) {
 }
 
 const DEFAULT_CONFIG = new Client().config.toObject();
+// After this many server-voice failures in a row, the rest of the call uses the browser's voice.
+const MAX_VOICE_FAILURES = 3;
 
 const TIME_UP = {
   hinglish: 'Demo ka time khatam ho gaya. Call karne ke liye shukriya!',
@@ -144,6 +148,10 @@ export class CallHandler {
     this.bargeStats = { peak: 0, run: 0 };
     this.echoLevel = 0; // browser voice: mic energy of the agent's own voice coming back
     this.recentAgent = []; // { text, at } said by the agent, for the echo check
+    this.voice = deps.voice !== undefined ? deps.voice : edgeVoice(); // null: browser voice only
+    this.serverVoice = false; // this call uses the server voice (see #onVoice)
+    this.voiceFailures = 0;
+    this.voiceReady = null; // the pending voice decision, if the page can play server audio
 
     ws.on('message', (data, isBinary) => this.#onMessage(data, isBinary));
     ws.on('close', () => this.#onClose());
@@ -209,7 +217,10 @@ export class CallHandler {
           const name = this.dialogue.customer.name;
           const greeting = name && this.clientConfig.greetingKnown ? this.clientConfig.greetingKnown.replace('{name}', name) : this.clientConfig.greeting;
           const intro = [config.security.aiDisclosure, greeting].filter(Boolean).join(' ');
-          this.#speak(intro, 'greeting');
+          // The greeting waits for the voice decision, so it is said in the call's voice.
+          const greet = () => !this.closed && this.#speak(intro, 'greeting');
+          if (this.voiceReady) this.voiceReady.then(greet);
+          else greet();
         }
         break;
       case 'stop':
@@ -221,6 +232,8 @@ export class CallHandler {
         if (msg.value === 'browser') {
           this.browserVoice = true;
           this.dialogue.romanOnly = msg.hindiVoice === false;
+          // The page can play server audio: use the server voice if it is on and answering.
+          if (msg.serverAudio === true) this.voiceReady = this.#onVoice();
         }
         break;
       case 'language':
@@ -579,13 +592,54 @@ export class CallHandler {
     sp.sentences.push(text);
     sp.chars += text.length;
     this.recentAgent.push({ text, at: Date.now() });
-    this.#send({ type: 'agent_sentence', id: sp.id, index: sp.sentences.length - 1, text, language: this.dialogue.language || this.clientConfig.language || 'hinglish' });
+    const index = sp.sentences.length - 1;
+    const audio = this.serverVoice;
+    this.#send({ type: 'agent_sentence', id: sp.id, index, text, language: this.dialogue.language || this.clientConfig.language || 'hinglish', audio });
+    if (audio) this.#sendAudio(sp, index, text);
+  }
+
+  /**
+   * Decides the call's voice: the server voice when it is on and not resting after failures;
+   * else the browser keeps speaking. Tells the page either way.
+   */
+  async #onVoice() {
+    let ok = false;
+    try {
+      ok = !!this.voice && !!(await this.voice.available());
+    } catch (err) {
+      this.log.warn({ err: err.message }, 'server voice check failed');
+    }
+    this.serverVoice = ok;
+    this.#send({ type: 'voice_info', server: ok, name: ok ? this.voice.name : null, provider: ok ? this.voice.provider : null });
+  }
+
+  /** Server voice: the sentence's MP3 in the reply's mood, sent when ready; on failure the page speaks it itself. */
+  #sendAudio(sp, index, text) {
+    const mood = moodFor(sp.intent === 'reply' ? this.dialogue.currentIntent : sp.intent);
+    const voice = this.voice;
+    Promise.resolve()
+      .then(() => voice.synthesize(text, { mood, signal: sp.abort.signal }))
+      .then((buf) => {
+        this.voiceFailures = 0;
+        if (sp.abort.signal.aborted) return;
+        this.#send({ type: 'agent_audio', id: sp.id, index, mood, mime: 'audio/mpeg', data: Buffer.from(buf).toString('base64') });
+      })
+      .catch((err) => {
+        if (sp.abort.signal.aborted) return;
+        this.log.warn({ err: err.message, code: err.code }, 'server voice failed — the page speaks this sentence');
+        this.#send({ type: 'agent_audio', id: sp.id, index, error: true });
+        if (++this.voiceFailures >= MAX_VOICE_FAILURES && this.serverVoice) {
+          this.serverVoice = false;
+          this.#send({ type: 'voice_info', server: false, name: null });
+        }
+      });
   }
 
   /** If the browser never reports speech_end (tab hidden, no voices), stop waiting after a while. */
   #armSpeechTimeout(sp) {
     if (!sp.sentences.length) return this.#finishSpeech(sp);
-    const ms = Math.max(2000, sp.chars * 90) + 3000;
+    // Server voice: allow for the audio being made before the page can play it.
+    const ms = Math.max(2000, sp.chars * 90) + (this.serverVoice ? 7000 : 3000);
     sp.timer = setTimeout(() => this.#finishSpeech(sp), ms);
     sp.timer.unref?.();
   }

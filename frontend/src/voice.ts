@@ -1,5 +1,9 @@
 /**
- * The agent's voice: the browser's own speechSynthesis. The server streams the reply as
+ * The agent's voice: the server's voice (Edge Neerja, an MP3 per sentence in the reply's mood)
+ * when the server has one,
+ * else the browser's own speechSynthesis, which also speaks any sentence whose MP3 fails.
+ *
+ * Browser voice: the browser's own speechSynthesis. The server streams the reply as
  * sentences (agent_sentence); each is queued here and spoken with a voice that fits its
  * language. Hindi in Devanagari needs a hi-IN voice; English and romanised Hinglish use an
  * en-IN voice (an Indian English voice reads Hinglish far better than a Hindi one does).
@@ -65,14 +69,114 @@ export function setSpeakingListener(fn: (on: boolean) => void) {
   onSpeaking = fn;
 }
 
-export function speak(msg: { id: string; text: string; language: string }) {
-  if (!supported) return;
-  if (!current || current.id !== msg.id) {
-    current = { id: msg.id, pending: 0, final: false, startedSent: false, firstAt: performance.now() };
+/**
+ * One sentence of a reply. With the server voice (msg.audio) it waits for its MP3 (agent_audio);
+ * without one, or if the MP3 fails or is late, the browser speaks it. Sentences play in order.
+ */
+interface Clip {
+  index: number;
+  text: string;
+  language: string;
+  url: string | null;
+  playback: number; // the mood's playback rate (pitch without correction); 1 = as recorded
+  browser: boolean; // speak with speechSynthesis
+  timer: number;
+}
+const clips = new Map<number, Clip>();
+let nextIndex = 0;
+let playing: { stop: () => void } | null = null;
+/** How long a sentence waits for its server audio before the browser speaks it instead. */
+const AUDIO_WAIT_MS = 6000;
+
+export function speak(msg: { id: string; index?: number; text: string; language: string; audio?: boolean }) {
+  if (!current || current.id !== msg.id) startReply(msg.id);
+  const reply = current!;
+  const index = msg.index ?? reply.pending + nextIndex;
+  const clip: Clip = { index, text: msg.text, language: msg.language, url: null, playback: 1, browser: !msg.audio, timer: 0 };
+  if (msg.audio) {
+    clip.timer = window.setTimeout(() => {
+      clip.browser = true;
+      pump();
+    }, AUDIO_WAIT_MS);
   }
+  clips.set(index, clip);
+  reply.pending++;
+  pump();
+}
+
+/** agent_audio: a sentence's MP3 from the server voice, or { error } to speak it in the browser. */
+export function audio(msg: { id: string; index: number; data?: string; mime?: string; playback?: number; error?: boolean }) {
+  if (!current || current.id !== msg.id) return;
+  const clip = clips.get(msg.index);
+  if (!clip || clip.url || clip.browser) return;
+  clearTimeout(clip.timer);
+  if (msg.error || !msg.data) clip.browser = true;
+  else {
+    const bytes = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0));
+    clip.url = URL.createObjectURL(new Blob([bytes], { type: msg.mime || 'audio/mpeg' }));
+    const rate = Number(msg.playback);
+    if (rate >= 0.8 && rate <= 1.2) clip.playback = rate;
+  }
+  pump();
+}
+
+function startReply(id: string) {
+  stopPlayback();
+  current = { id, pending: 0, final: false, startedSent: false, firstAt: performance.now() };
+}
+
+function started(reply: Reply) {
+  if (reply.startedSent || current !== reply) return;
+  reply.startedSent = true;
+  send({ type: 'speech_start', id: reply.id, ms: Math.round(performance.now() - reply.firstAt) });
+  onSpeaking(true);
+}
+
+/** Plays the next sentence if it is ready and nothing is playing. */
+function pump() {
   const reply = current;
-  const kind = kindOf(msg.language, msg.text);
-  const u = new SpeechSynthesisUtterance(msg.text);
+  if (!reply || playing) return;
+  const clip = clips.get(nextIndex);
+  if (!clip || (!clip.url && !clip.browser)) return;
+  clearTimeout(clip.timer);
+  let finished = false;
+  const done = () => {
+    if (finished) return;
+    finished = true;
+    if (clip.url) URL.revokeObjectURL(clip.url);
+    clips.delete(clip.index);
+    playing = null;
+    if (current !== reply) return;
+    nextIndex++;
+    reply.pending--;
+    maybeEnd(reply);
+    pump();
+  };
+  if (clip.url) {
+    const a = new Audio(clip.url);
+    if (clip.playback !== 1) {
+      // Mood as pitch: a slightly faster clip sounds brighter, a slower one graver.
+      a.preservesPitch = false;
+      a.playbackRate = clip.playback;
+    }
+    playing = { stop: () => a.pause() };
+    a.onplaying = () => started(reply);
+    a.onended = done;
+    a.onerror = () => {
+      // A clip the browser cannot play: say it with the browser's voice instead.
+      URL.revokeObjectURL(clip.url!);
+      clip.url = null;
+      clip.browser = true;
+      finished = true;
+      playing = null;
+      pump();
+    };
+    a.play().catch(() => a.onerror?.(new Event('error')));
+    return;
+  }
+  if (!supported) return done();
+  const kind = kindOf(clip.language, clip.text);
+  const u = new SpeechSynthesisUtterance(clip.text);
   const v = voiceFor(kind) || (kind === 'hi' ? voiceFor('en') : null);
   if (v) {
     u.voice = v;
@@ -80,20 +184,22 @@ export function speak(msg: { id: string; text: string; language: string }) {
   } else {
     u.lang = kind === 'hi' ? 'hi-IN' : 'en-IN';
   }
-  reply.pending++;
-  u.onstart = () => {
-    if (reply.startedSent || current !== reply) return;
-    reply.startedSent = true;
-    send({ type: 'speech_start', id: reply.id, ms: Math.round(performance.now() - reply.firstAt) });
-    onSpeaking(true);
-  };
-  const done = () => {
-    reply.pending--;
-    maybeEnd(reply);
-  };
+  playing = { stop: () => synth!.cancel() };
+  u.onstart = () => started(reply);
   u.onend = done;
   u.onerror = done;
   synth!.speak(u);
+}
+
+function stopPlayback() {
+  playing?.stop();
+  playing = null;
+  for (const c of clips.values()) {
+    clearTimeout(c.timer);
+    if (c.url) URL.revokeObjectURL(c.url);
+  }
+  clips.clear();
+  nextIndex = 0;
 }
 
 function maybeEnd(reply: Reply) {
@@ -101,11 +207,11 @@ function maybeEnd(reply: Reply) {
   send({ type: 'speech_end', id: reply.id });
   onSpeaking(false);
   current = null;
+  nextIndex = 0;
 }
 
 /** agent_text final: the server has sent every sentence of this reply. */
 export function replyComplete(id: string) {
-  if (!supported) return send({ type: 'speech_end', id });
   if (!current || current.id !== id) {
     if (!current) send({ type: 'speech_end', id });
     return;
@@ -117,6 +223,7 @@ export function replyComplete(id: string) {
 /** Barge-in, hang-up: stop talking now. */
 export function cancel() {
   current = null;
+  stopPlayback();
   if (supported) synth!.cancel();
   onSpeaking(false);
 }

@@ -52,6 +52,7 @@ const els = {
   again: $<HTMLButtonElement>('againBtn'),
   saveSlip: $<HTMLButtonElement>('saveSlip'),
   creditModel: $('creditModel'),
+  creditVoice: $('creditVoice'),
   storeName: $('storeName'),
   lineStatus: $('lineStatus'),
   historyTable: $('historyTable'),
@@ -436,6 +437,9 @@ function onEvent(e: ServerEvent) {
       break;
     case 'error':
       if (e.limit === 'daily_limit') endReason = 'daily_limit';
+      break;
+    case 'voice_info':
+      els.creditVoice.textContent = e.server && e.name ? `Voice: ${e.name} (${e.provider || 'server'}), with moods.` : 'Voice by your browser.';
       break;
     case 'prices_applied':
       els.sellerStatus.textContent = e.restarted?.length

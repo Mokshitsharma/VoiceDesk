@@ -144,6 +144,7 @@ export class DialogueManager {
     // The greeting already asked for name and number when askContact is on.
     this.intake = { done: !this.clientConfig.askContact, asks: 1, held: null };
     this.pendingTurn = null; // { qty, offer, skus } while asking which of two products
+    this.currentIntent = null; // the reply being produced: an engine action or a fixed line (voice mood)
     this.phraseActions = deps.phraseActions || config.groq.phraseActions;
     this.llmMs = []; // per LLM call, for the eval report
     this.usage = []; // per LLM call: { prompt, completion, reasoning, total, firstTokenMs, kind }
@@ -191,6 +192,7 @@ export class DialogueManager {
       const closed = this.engine.deals().filter((d) => d.outcome === 'closed');
       const next = this.orderFlow.start(closed, this.customer, r.language, this.addToOrder ? this.customer.openOrder : null);
       if (next) {
+        this.currentIntent = next.intent;
         if (opts.onSentence) for (const s of splitSentences(next.text)) opts.onSentence(s);
         return { ...r, text: `${r.text} ${next.text}`.trim() };
       }
@@ -203,6 +205,8 @@ export class DialogueManager {
       if (opts.onSentence) for (const s of splitSentences(t)) opts.onSentence(s);
     };
     const prep = await this.#prepare(userText, convo);
+    // What this reply does (an engine action or a fixed line): sets the voice's mood.
+    this.currentIntent = prep.done ? prep.done.intent : prep.decision.action;
     if (prep.done) {
       emit(prep.done.text);
       return prep.done;

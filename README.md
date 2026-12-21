@@ -35,9 +35,11 @@ The whole demo runs for ₹0:
   detects the end of speech). Whisper's language detection is mapped to Hindi / English, Urdu → Hindi.
 - **LLM:** Groq chat completions, `openai/gpt-oss-20b` live (reasoning effort low, reasoning hidden),
   streamed token by token. Quotes, greetings and other fixed lines use no LLM at all.
-- **Voice:** the caller's own browser (`speechSynthesis`). The server streams the reply sentence by
-  sentence and the browser speaks each one with a Hindi (`hi-IN`) or Indian English (`en-IN`) voice the
-  caller can change.
+- **Voice:** Microsoft Edge's free read-aloud voice `en-IN-NeerjaNeural` (no key). The server streams the
+  reply sentence by sentence and makes one MP3 per sentence in a mood picked from the turn: smile for a
+  deal, soft (almost a whisper) for an apology, firm for a final price. Moods are speed, pitch and volume
+  only: Edge refuses speaking styles. The endpoint is unofficial, so any sentence whose MP3 fails or is
+  late is spoken by the caller's own browser (`speechSynthesis`); `EDGE_TTS=off` uses the browser only.
 
 The honest trade-off: browser voices differ between Chrome, Edge and Safari and between devices, some
 sound robotic, and some browsers have no Hindi voice at all (the page then says so and the agent replies
