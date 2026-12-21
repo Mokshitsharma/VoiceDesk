@@ -10,7 +10,7 @@ speech-to-text hints and number parsing are English. The Hindi and Hinglish code
 the flag to turn it back on.
 Fixed rules decide every rupee; an LLM only says it; a guard checks every sentence before it is spoken.
 
-Live demo: **[DEMO LINK — add after deploying]** · Demo video: **[VIDEO LINK — add after recording]**
+Live demo: **[voicedesk-vv03.onrender.com](https://voicedesk-vv03.onrender.com)** · Demo video (58 s, 9:16): **[English](docs/media/voicedesk_trial_en.mp4)** · **[Hindi](docs/media/voicedesk_trial_hi.mp4)**
 
 ![A call: the offers so far, with the Behind the scenes panel](docs/screenshot-call.png)
 <!-- Replace with a GIF of a real call once recorded. -->
