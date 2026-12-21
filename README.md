@@ -12,6 +12,12 @@ Fixed rules decide every rupee; an LLM only says it; a guard checks every senten
 
 Live demo: **[voicedesk-vv03.onrender.com](https://voicedesk-vv03.onrender.com)** · Demo video (58 s, 9:16): **[English](docs/media/voicedesk_trial_en.mp4)** · **[Hindi](docs/media/voicedesk_trial_hi.mp4)**
 
+<p align="center">
+  <a href="docs/media/voicedesk_trial_en.mp4"><img src="docs/media/voicedesk_trial_cover.jpg" alt="VoiceDesk demo video: tap to play" width="300"></a>
+  <br>
+  <sub>Tap to play (58 s): the problem, VoiceDesk, a real bargaining call, and what it does. <a href="docs/media/voicedesk_trial_hi.mp4">Hindi version</a>.</sub>
+</p>
+
 ![A call: the offers so far, with the Behind the scenes panel](docs/screenshot-call.png)
 <!-- Replace with a GIF of a real call once recorded. -->
 
