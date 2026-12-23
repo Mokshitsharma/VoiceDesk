@@ -1,6 +1,6 @@
 # Measuring speech accuracy and task completion
 
-Not measured yet. The numbers in the README come from scripted buyers and a machine voice; this page says how
+Not measured with real people yet (machine voices: [speech-synthetic-results.md](speech-synthetic-results.md)). The numbers in the README come from scripted buyers and a machine voice; this page says how
 to measure with real people, and `backend/eval/speech.mjs` does the arithmetic.
 
 ## 1. Collect

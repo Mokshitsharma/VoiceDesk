@@ -5,6 +5,7 @@
  * "four hundred fifty", "पाँच सौ"). Each number found is tagged with a role guess:
  *   'price' — next to a currency word/sign or a price preposition ("480 mein", "₹480")
  *   'qty'   — followed by a unit word ("50 kilo", "do bori")
+ *   'other' — a size or a share, never a price or quantity ("43 inch", "250 g tea", "10%")
  *   'unknown' — anything else; parser.js resolves it with conversation context.
  */
 
@@ -71,6 +72,7 @@ export const CURRENCY_AFTER = new Set([
 const CURRENCY_BEFORE = new Set(['₹', 'rs', 'inr', 'रु']);
 // "480 mein de do", "500 ka", "450 pe", "480 per kilo", "for 480" (before), "at 480" (before)
 const PRICE_AFTER = new Set(['mein', 'me', 'main', 'mai', 'pe', 'par', 'ka', 'ke', 'ki', 'per', 'mien', 'में', 'का', 'के', 'पे', 'पर', 'प्रति']);
+const SIZE_AFTER = new Set(['percent', 'inch', 'inches', 'mm', 'watt', 'watts', 'w', 'ml']);
 const PRICE_BEFORE = new Set(['at', 'for', '@']);
 
 export const UNIT_WORDS = new Set([
@@ -85,6 +87,8 @@ export const UNIT_WORDS = new Set([
 
 const DEVA_DIGITS = '०१२३४५६७८९';
 
+const A_UNIT = new RegExp(`(?<!(?:\\d|\\b(?:rs|rupees?|hundred|thousand|lakh|lac|${Object.keys(EN).join('|')})) )\\ban? (?=(?:quintal|ton|tonne|dozen)\\b)`, 'g');
+
 /** Lowercase, ASCII digits, no thousands separators, ₹ split off as its own token. */
 export function normalizeForNumbers(text) {
   return String(text ?? '')
@@ -92,6 +96,14 @@ export function normalizeForNumbers(text) {
     .replace(/[०-९]/g, (d) => String(DEVA_DIGITS.indexOf(d)))
     .replace(/(\d),(?=\d{2,3}\b)/g, '$1')
     .replace(/₹/g, ' ₹ ')
+    .replace(/%/g, ' percent ')
+    .replace(/(\d) point (?=\d)/g, '$1.')
+    // "a ton", "half a quintal", "one and a half tons", "a dozen", "a couple of fans"
+    .replace(/\b(?:(\d+)|(one|two|three|four|five|six|seven|eight|nine)) and a half\b/g, (_m, d, w) => `${Number(d ?? EN[w]) + 0.5}`)
+    .replace(/\bhalf (?:an? )?(?=(?:quintals?|tons?|tonnes?|kg|kilos?|kilograms?|dozen)\b)/g, '0.5 ')
+    // "a ton of rice" is 1 ton; in "9000 a ton" the "a" means "per".
+    .replace(A_UNIT, '1 ')
+    .replace(/\ba couple of\b/g, '2 ')
     .replace(/\brs\.?(?=\s*\d)/g, ' rs ')
     .replace(/(\d)\s*\/-/g, '$1 rs ')
     .replace(/(\d)(rs|rupees?|kg|kgs|kilo|ltr|l|pcs|k)\b/g, '$1 $2');
@@ -129,7 +141,7 @@ function isNumberStart(tokens, k, extraUnits) {
  * @param {string} text
  * @param {{ unitWords?: Iterable<string>, englishOnly?: boolean }} [opts] extra unit words (e.g. a
  *   product's own unit); englishOnly: Hindi number words are ordinary words, not numbers
- * @returns {Array<{ value: number, role: 'price'|'qty'|'unknown', start: number, end: number, tokenStart: number, tokenEnd: number }>}
+ * @returns {Array<{ value: number, role: 'price'|'qty'|'other'|'unknown', start: number, end: number, tokenStart: number, tokenEnd: number }>}
  */
 export function parseNumbers(text, { unitWords = [], englishOnly = false } = {}) {
   const extraUnits = new Set([...unitWords].map((u) => String(u).toLowerCase()));
@@ -228,6 +240,7 @@ function roleOf(tokens, s, e, extraUnits) {
   const prev = tokens[s - 1]?.t;
   const next = tokens[e + 1]?.t;
   const next2 = tokens[e + 2]?.t;
+  if (SIZE_AFTER.has(next)) return 'other';
   if (CURRENCY_BEFORE.has(prev) || CURRENCY_AFTER.has(next)) return 'price';
   if (next && (UNIT_WORDS.has(next) || extraUnits.has(next))) return 'qty';
   if (PRICE_BEFORE.has(prev)) return 'price';

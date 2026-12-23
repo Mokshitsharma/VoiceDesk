@@ -13,7 +13,7 @@ const ACCEPT_RE =
 const REJECT_RE =
   /rehne do|rahne do|\bchhodo\b|\bchodo\b|nahi chahiye|nahin chahiye|nahi lena|nahin lena|not interested|no thanks|leave it|forget it|kahin aur|kahi aur|\bbye\b|cancel|nahi lunga|nahin lunga|रहने दो|नहीं चाहिए|छोड़ो|नहीं लेना/i;
 const PUSH_RE =
-  /kam karo|kam kar|kam kijiye|kam kariye|thoda kam|kuch kam|\bkam\b|zyada|jyada|mehenga|mehnga|mahenga|mehanga|costly|expensive|too much|too high|discount|best (price|rate)|last (price|rate)|final (price|rate)|lowest|reduce|\bless\b|cheaper|sasta|कम|महंगा|ज़्यादा|ज्यादा|सस्ता/i;
+  /kam karo|kam kar|kam kijiye|kam kariye|thoda kam|kuch kam|\bkam\b|zyada|jyada|mehenga|mehnga|mahenga|mehanga|costly|expensive|too much|too high|discount|percent|\d ?% ?(?:off|less)|best (price|rate)|last (price|rate)|final (price|rate)|lowest|reduce|\bless\b|cheaper|sasta|कम|महंगा|ज़्यादा|ज्यादा|सस्ता/i;
 const ASK_RE =
   /kitne|kitna|kitni|kya rate|\brate\b|\bprice\b|\bbhav\b|\bbhaav\b|\bdaam\b|\bcost\b|how much|kya chal raha|quote|कितने|कितना|भाव|रेट|दाम/i;
 const WANT_RE = /\b(chahiye|chaiye|chahie|chaahiye|dena|dijiye|bhejna|want|need|order)\b|चाहिए|दीजिए|देना/i;
@@ -44,15 +44,15 @@ function kgPerUnitAfter(normText, end, product) {
 /** Indian mobile number, spoken with or without spaces / +91. */
 export function extractPhone(text) {
   const digits = String(text ?? '').replace(/[०-९]/g, (d) => String('०१२३४५६७८९'.indexOf(d)));
-  const compact = digits.replace(/(\d)[\s-]+(?=\d)/g, '$1');
+  const compact = digits.replace(/(\d)[\s().-]+(?=\d)/g, '$1');
   const m = compact.match(/(?:\+?91)?([6-9]\d{9})(?!\d)/);
-  return m ? m[1] : spokenPhone(digits);
+  return m ? m[1] : (spokenPhone(digits)?.phone ?? null);
 }
 
 // Digits said one by one ("nau aath do ...", "nine eight two ...", "नौ आठ दो ...").
 const DIGIT_WORDS = new Map(
   Object.entries({
-    0: 'zero shunya shoonya sunya शून्य ज़ीरो जीरो',
+    0: 'zero oh shunya shoonya sunya शून्य ज़ीरो जीरो',
     1: 'one ek एक',
     2: 'two do दो',
     3: 'three teen tin तीन',
@@ -65,16 +65,27 @@ const DIGIT_WORDS = new Map(
   }).flatMap(([d, words]) => words.split(' ').map((w) => [w, d])),
 );
 
-/** A 10-digit mobile number spoken as digits and digit words. Null if there is none. */
+/** A 10-digit mobile number spoken as digits and digit words, and the words it took. Null if there is none. */
 function spokenPhone(text) {
   let run = '';
-  for (const tok of String(text).toLowerCase().split(/[^\p{L}\p{M}\d]+/u)) {
+  let from = 0;
+  let times = 1; // "double zero", "triple nine"
+  for (const { 0: tok, index } of String(text).toLowerCase().matchAll(/[\p{L}\p{M}\d]+/gu)) {
+    if (!run && times === 1) from = index;
+    if (tok === 'double' || tok === 'triple') {
+      times = tok === 'double' ? 2 : 3;
+      continue;
+    }
     const d = /^\d+$/.test(tok) ? tok : DIGIT_WORDS.get(tok);
     if (d != null) {
-      run += d;
+      run += d.length === 1 ? d.repeat(times) : d;
+      times = 1;
       const m = run.match(/(?:91)?([6-9]\d{9})$/);
-      if (m) return m[1];
-    } else if (tok) run = '';
+      if (m) return { phone: m[1], from, to: index + tok.length };
+    } else {
+      run = '';
+      times = 1;
+    }
   }
   return null;
 }
@@ -112,8 +123,36 @@ const cap = (w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCa
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// English terms match in the plural too ("6 ceiling fans", "two TVs").
 const termRe = (term) =>
-  /^[\x20-\x7e]+$/.test(term) ? new RegExp(`(^|[^a-z0-9])${escapeRe(term)}(?=$|[^a-z0-9])`, 'i') : new RegExp(escapeRe(term), 'i');
+  /^[\x20-\x7e]+$/.test(term) ? new RegExp(`(^|[^a-z0-9])${escapeRe(term)}(?:s|es)?(?=$|[^a-z0-9])`, 'i') : new RegExp(escapeRe(term), 'i');
+
+/** True when one letter changed, added or dropped turns a into b. */
+function oneLetterApart(a, b) {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const [x, y] = [a.slice(i), b.slice(i)];
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1);
+}
+
+/**
+ * A product word the speech-to-text wrote one letter wrong ("basmathi", "tuadal" for "tuar dal"),
+ * when no name matches exactly. Words of 6 letters or more with the same first letter only, so
+ * short ordinary words are never taken for a product. Two products that fit equally: no match.
+ */
+function nearProduct(t, list) {
+  for (const m of t.matchAll(/[a-z]{6,}/g)) {
+    const skus = new Set();
+    for (const p of list) {
+      const single = [p.name, ...(p.aliases || [])].flatMap((x) => String(x || '').toLowerCase().match(/[a-z]{3,}/g) || []);
+      const joined = single.flatMap((a) => single.filter((b) => b !== a).map((b) => a + b));
+      if ([...single, ...joined].some((w) => w.length >= 6 && w[0] === m[0][0] && (w === m[0] || oneLetterApart(w, m[0])))) skus.add(p.sku);
+    }
+    if (skus.size === 1) return { sku: [...skus][0], index: m.index, end: m.index + m[0].length, candidates: [...skus] };
+  }
+  return null;
+}
 
 /**
  * Product mentioned in the text: longest matching name/alias wins. Returns { sku, index, end,
@@ -133,7 +172,7 @@ export function matchProduct(text, products) {
       if (m) matches.push({ sku: p.sku, term: term_, len: term_.length, index: m.index, end: m.index + m[0].length });
     }
   }
-  if (!matches.length) return null;
+  if (!matches.length) return nearProduct(t, list);
   const fits = (term) => {
     const re = termRe(term);
     return list.filter((p) => [p.name, ...(p.aliases || [])].some((x) => re.test(String(x || '').toLowerCase()))).map((p) => p.sku);
@@ -163,7 +202,9 @@ export function matchProduct(text, products) {
 export function parseBuyerTurn(text, products, ctx = {}) {
   const phone = extractPhone(text);
   // Remove the phone number before reading prices, or it would read as one huge number.
-  const clean = phone ? String(text).replace(/(?:\+?91)?[\s-]*[6-9](?:[\s-]*\d){9}/, ' ') : String(text);
+  const spoken = phone ? spokenPhone(String(text)) : null;
+  // "43-inch" is "43 inch" (same length, so positions in the text stay right).
+  const clean = (spoken ? `${String(text).slice(0, spoken.from)} ${String(text).slice(spoken.to)}` : phone ? String(text).replace(/(?:\+?91)?[\s().-]*[6-9](?:[\s().-]*\d){9}/, ' ') : String(text)).replace(/(\d)-(?=\p{L})/gu, '$1 ');
   const match = matchProduct(clean, products);
   // A word that fits several products ("chawal") means the one being bargained over, if it
   // is one of them; otherwise it is ambiguous and the agent asks which.
@@ -182,7 +223,7 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const forNumbers = match && /\d/.test(clean.slice(match.index, match.end)) ? `${clean.slice(0, match.index)} ${clean.slice(match.end)}` : clean;
   const nums = parseNumbers(forNumbers, { unitWords, englishOnly: !!ctx.englishOnly });
   const byKg = isKgProduct(product);
-  const normText = byKg ? normalizeForNumbers(forNumbers) : '';
+  const normText = normalizeForNumbers(forNumbers);
 
   let qty = null;
   let offer = null;
@@ -190,8 +231,11 @@ export function parseBuyerTurn(text, products, ctx = {}) {
   const reference = ctx.lastOffer || product?.sellingPrice || null;
   for (const n of nums) {
     let role = n.role;
+    if (role === 'other') continue;
+    // "How much for 6 ceiling fans?": a count, though "for" often comes before a price.
+    if (role === 'price' && /\bfor $/.test(normText.slice(0, n.start)) && matchProduct(normText.slice(n.end), products)?.index === 0) role = 'qty';
     if (role === 'unknown') {
-      const after = clean.slice(n.end, n.end + 20);
+      const after = normText.slice(n.end, n.end + 20);
       if (WANT_RE.test(after.split(/\s+/).slice(0, 2).join(' '))) role = 'qty';
       else if (reference && n.value >= reference * 0.3 && n.value <= reference * 3) role = 'price';
       else if (reference && n.value < reference * 0.3) role = 'qty';
@@ -213,6 +257,9 @@ export function parseBuyerTurn(text, products, ctx = {}) {
       offer = Math.round((n.value / kgPer) * 100) / 100;
       continue;
     }
+    const next = normText.slice(n.end).match(/^\s*(\p{L}+)/u)?.[1];
+    if (role === 'qty' && next in KG_PER) continue; // "500 grams of tea": sold by the packet, not by weight
+    if (role === 'qty' && (next === 'dozen' || next === 'darjan') && product?.unit !== 'dozen') n.value *= 12;
     if (role === 'qty' && qty == null && Number.isInteger(n.value) && n.value > 0 && n.value <= 100000) qty = n.value;
     else if (role === 'price' && offer == null && n.value > 0) offer = n.value;
   }
