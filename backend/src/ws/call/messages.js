@@ -3,7 +3,7 @@ import { config } from '../../config/index.js';
 import { State } from '../../services/dialogue/conversationState.js';
 import { prewarmGroq } from '../../services/groq/client.js';
 import { inc } from '../../util/metrics.js';
-import { attachStt, endUtterance, onAudio } from './listening.js';
+import { SAY, attachStt, endUtterance, onAudio } from './listening.js';
 import { speak } from './speak.js';
 import { finishSpeech, onSpeechStart, onVoice } from './speech.js';
 import { onPrices, onTyped } from './turns.js';
@@ -57,7 +57,7 @@ function onMessageInner(call, data, isBinary) {
         // AI + recording disclosure is always spoken first (cannot be disabled per client).
         const name = call.dialogue.customer.name;
         const greeting = name && call.clientConfig.greetingKnown ? call.clientConfig.greetingKnown.replace('{name}', name) : call.clientConfig.greeting;
-        const intro = [config.security.aiDisclosure, greeting].filter(Boolean).join(' ');
+        const intro = [config.security.aiDisclosure, call.typedOnly ? SAY.typeFromStart : '', greeting].filter(Boolean).join(' ');
         // The greeting waits for the voice decision, so it is said in the call's voice.
         const greet = () => !call.closed && speak(call, intro, 'greeting');
         if (call.voiceReady) call.voiceReady.then(greet);

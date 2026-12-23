@@ -16,7 +16,6 @@ import { MemoryCounterStore } from '../../util/counterStore.js';
  */
 
 const DAY_MS = 24 * 3600_000;
-const DAILY_LOG_MS = DAY_MS;
 
 let store = new MemoryCounterStore();
 let now = () => Date.now();
@@ -97,6 +96,18 @@ export async function recordUsage(model, { tokens = 0, audioSeconds = 0 } = {}) 
 const isStt = (model) => /whisper/i.test(model);
 
 /**
+ * Requests used now, from headers seen `ageMs` ago. Groq gives requests back steadily over the day
+ * (reset-requests = time until all are back). Without this, a model found used up would never be asked
+ * again, so no new header would ever say that it has room.
+ */
+function refilled(h, ageMs) {
+  const used = h.requestsPerDay - h.requestsRemaining;
+  const full = h.requestsResetMs ?? (used / h.requestsPerDay) * DAY_MS;
+  // Rounded up: a request is back only when a whole one is.
+  return full > 0 ? Math.max(0, Math.ceil(used * (1 - ageMs / full))) : used;
+}
+
+/**
  * How much of today's quota this model has used, from whichever source is tighter.
  * @returns {Promise<{ model, kind, requests: {used, limit, frac, source}, tokens?: {...}, audio?: {...},
  *   usedFrac: number, binding: string, exhausted: boolean, threshold: number }>}
@@ -105,9 +116,10 @@ export async function quotaStatus(model, { threshold = config.groq.budgetFractio
   const s = state(model);
   const h = s.headers || {};
   const localReq = await store.get(key(model, 'requests'));
-  // Requests/day: Groq's own counter (headers) is authoritative; local count until we have one.
-  const reqLimit = (isStt(model) ? config.groq.sttRequestBudget : config.groq.llmRequestBudget) || h.requestsPerDay || null;
-  const reqUsed = h.requestsPerDay != null && h.requestsRemaining != null ? h.requestsPerDay - h.requestsRemaining : localReq;
+  // Requests/day: Groq's own counter (headers) is authoritative; until one is seen, the local count
+  // against the free key's limit.
+  const reqLimit = (isStt(model) ? config.groq.sttRequestBudget : config.groq.llmRequestBudget) || h.requestsPerDay || config.groq.requestsPerDay;
+  const reqUsed = h.requestsPerDay != null && h.requestsRemaining != null ? refilled(h, now() - s.seenAt) : localReq;
   const out = { model, kind: isStt(model) ? 'stt' : 'llm', threshold, headers: s.headers, headersSeenAt: s.seenAt };
   out.requests = { used: reqUsed, limit: reqLimit, frac: reqLimit ? reqUsed / reqLimit : 0, source: h.requestsPerDay != null ? 'headers' : 'local' };
   const parts = [['requests', out.requests.frac]];
@@ -134,22 +146,12 @@ export async function quotaSnapshot() {
   return { day: dayStr(), threshold: config.groq.budgetFraction, models: out };
 }
 
-/** True when the live demo can start another call: live LLM and Whisper both under budget. */
-export async function liveBudgetOk() {
-  const [llm, stt] = await Promise.all([quotaStatus(config.groq.llmModel), quotaStatus(config.groq.sttModel)]);
-  return { ok: !llm.exhausted && !stt.exhausted, llm, stt };
-}
-
 /**
- * On startup and then once a day: one 1-token request to the live model, only to read the
- * limits from its headers and log them (Whisper's are logged on its first real request,
- * because every Whisper request is billed as at least 10 s of audio).
+ * What a new demo call can use. Without Whisper the caller types; without the LLM every reply is a
+ * template (same prices). Neither stops the call. A spoken call starts only below GROQ_BUDGET_FRACTION,
+ * so the calls already going have the rest of the day's requests to finish on.
  */
-export function startLimitLogging(probe) {
-  if (!config.groq.apiKey || process.env.NODE_ENV === 'test') return null;
-  const run = () => probe().catch((err) => logger.warn({ err: err.message }, 'groq limit probe failed'));
-  run();
-  const t = setInterval(run, DAILY_LOG_MS);
-  t.unref?.();
-  return t;
+export async function liveBudget() {
+  const [llm, stt] = await Promise.all([quotaStatus(config.groq.llmModel, { threshold: 1 }), quotaStatus(config.groq.sttModel)]);
+  return { speech: !stt.exhausted, llm: !llm.exhausted };
 }

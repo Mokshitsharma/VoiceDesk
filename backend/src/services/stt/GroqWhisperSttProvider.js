@@ -84,7 +84,7 @@ export class GroqWhisperSttProvider extends SttProvider {
   async #transcribe(pcm, audioSec) {
     const t0 = performance.now();
     try {
-      const q = await quotaStatus(this.model);
+      const q = await quotaStatus(this.model, { threshold: 1 }); // a call that has started may use what is left
       if (q.exhausted) throw new GroqBudgetError(this.model, q.binding);
       const form = new FormData();
       form.append('file', new Blob([pcm16ToWav(pcm, config.audio.sampleRate)], { type: 'audio/wav' }), 'utterance.wav');

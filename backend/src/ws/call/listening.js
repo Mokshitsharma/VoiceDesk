@@ -16,12 +16,25 @@ const BARGE_KEEP_MS = 1000;
 // agent's own voice comes back through the speakers; barge-in must be clearly louder.
 const ECHO_CALIBRATION_MS = 600;
 const ECHO_MARGIN = 2;
+// Failed transcriptions in a row before the call goes on with typed lines only.
+const MAX_STT_ERRORS = 3;
+// Said when speech-to-text fails. English: only the English demo runs in the browser-voice mode today.
+export const SAY = {
+  again: "Sorry, I missed that. Please say it again, or type it in the box.",
+  typeDaily: "I'm sorry, my free speech service is used up for today, so I can't hear you any more. Please type your lines in the box. Everything we agreed so far is kept.",
+  typeNow: "I'm sorry, I can't hear you because of a technical problem. Please type your lines in the box. Everything we agreed so far is kept.",
+  typeFromStart: "The speech service is used up for today, so I can't hear you. Please type your lines in the box.",
+  tomorrow: "Sorry, today's free calls are used up. Please call again tomorrow.",
+  trouble: "Sorry, we're having technical trouble right now. Please call back in a few minutes.",
+};
 
 export function attachStt(call) {
+  if (call.typedOnly) return;
   if (!call.deps.createStt && !sttAvailable()) {
+    if (call.browserVoice) return void speechOff(call, 'unavailable');
     call.log.warn('stt circuit open — ending call politely');
     call.stt = { pushAudio() {}, endUtterance() {}, close: async () => {}, on() {} };
-    speak(call, "Sorry, we're having technical trouble right now. Please call back in a few minutes.", 'unavailable')
+    speak(call, SAY.trouble, 'unavailable')
       .finally(() => call.endCall('stt_unavailable'));
     return;
   }
@@ -30,6 +43,7 @@ export function attachStt(call) {
   call.stt.on('partial', ({ text }) => call.send({ type: 'partial_transcript', text }));
   call.stt.on('skip', () => call.endedTurns.shift());
   call.stt.on('final', (meta) => {
+    call.sttErrors = 0;
     // The agent's own words heard back through the speakers: not the caller.
     const now = Date.now();
     call.recentAgent = call.recentAgent.filter((r) => now - r.at < ECHO_WINDOW_MS);
@@ -46,19 +60,44 @@ export function attachStt(call) {
   // request failures — Node treats an unlistened 'error' event as fatal
   // (throws and crashes the process), so this listener isn't optional.
   call.stt.on('error', (err) => {
+    if (call.closed || call.ending) return;
+    const daily = usedUpToday(err);
+    if (call.browserVoice) {
+      call.log.warn({ err: err.message, daily }, 'stt error');
+      call.sttErrors = (call.sttErrors || 0) + 1;
+      if (daily || call.sttErrors >= MAX_STT_ERRORS) return void speechOff(call, daily ? 'daily_limit' : 'unavailable');
+      return void speak(call, SAY.again, 'reprompt');
+    }
     // Free-tier limit (429 after one retry, or today's budget used up): say so, then end.
     if (err.code === 'RATE_LIMITED' || err.code === 'BUDGET_EXHAUSTED') {
       call.log.warn({ err: err.message }, 'stt over its limit — busy line, ending call');
       const lang = call.dialogue.language || call.clientConfig.language || 'hinglish';
-      speak(call, TEXTS.busy[lang] || TEXTS.busy.hinglish, 'busy').finally(() => call.endCall(err.code === 'BUDGET_EXHAUSTED' ? 'daily_limit' : 'busy'));
+      speak(call, daily ? SAY.tomorrow : TEXTS.busy[lang] || TEXTS.busy.hinglish, 'busy').finally(() => call.endCall(daily ? 'daily_limit' : 'busy'));
       return;
     }
     call.log.warn({ err: err.message }, 'stt error — ending call');
-    call.endCall('stt_error');
+    speak(call, SAY.trouble, 'unavailable').finally(() => call.endCall('stt_error'));
   });
 }
 
+/** The day's speech requests are gone, as opposed to a busy minute. */
+const usedUpToday = (err) => err.code === 'BUDGET_EXHAUSTED' || (err.code === 'RATE_LIMITED' && err.retryAfterSec >= 120);
+
+/**
+ * No more speech-to-text on this call. The page can still type lines, and replies, prices and the order
+ * so far are kept, so the caller is told to type instead of being cut off.
+ */
+export function speechOff(call, reason) {
+  if (call.typedOnly) return;
+  call.typedOnly = true;
+  call.hadSpeech = false;
+  call.endedTurns = [];
+  call.send({ type: 'speech_off', reason });
+  return speak(call, reason === 'daily_limit' ? SAY.typeDaily : SAY.typeNow, 'speech_off');
+}
+
 export function onAudio(call, buf) {
+  if (call.typedOnly && call.mode === 'agent') return;
   const energy = rms(buf);
   const voiced = energy >= config.audio.vadEnergyThreshold;
 

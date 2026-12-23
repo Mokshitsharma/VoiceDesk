@@ -49,10 +49,10 @@ export class GroqBudgetError extends Error {
  * retry-after once (if it is short), then throw GroqRateLimitError.
  * @param {string} path e.g. '/chat/completions'
  * @param {{ model: string, json?: object, form?: FormData, signal?: AbortSignal, timeoutMs?: number,
- *   fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void> }} opts
+ *   maxWaitSec?: number, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void> }} opts
  * @returns {Promise<Response>} a 2xx response (body unread)
  */
-export async function groqPost(path, { model, json, form, signal, timeoutMs = config.groq.timeoutMs, fetchImpl = pooledFetch, sleep = defaultSleep }) {
+export async function groqPost(path, { model, json, form, signal, timeoutMs = config.groq.timeoutMs, fetchImpl = pooledFetch, sleep = defaultSleep, maxWaitSec = MAX_RETRY_WAIT_SEC }) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -74,7 +74,7 @@ export async function groqPost(path, { model, json, form, signal, timeoutMs = co
     if (res.status === 429) {
       const retry = parseRateHeaders(res.headers).retryAfterSec;
       await res.text().catch(() => '');
-      if (attempt === 0 && retry != null && retry <= MAX_RETRY_WAIT_SEC && !signal?.aborted) {
+      if (attempt === 0 && retry != null && retry <= maxWaitSec && !signal?.aborted) {
         await sleep(retry * 1000);
         continue;
       }

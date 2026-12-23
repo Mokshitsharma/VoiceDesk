@@ -20,7 +20,7 @@ import { inc, renderMetrics } from './util/metrics.js';
 import { breakers } from './util/circuitBreaker.js';
 import { postCallQueue } from './services/calls/postCall.js';
 import { admitDemoCall, releaseDemoCall, demoSecondsLeft } from './ws/demoLimiter.js';
-import { liveBudgetOk } from './services/groq/quota.js';
+import { liveBudget } from './services/groq/quota.js';
 import { prewarmGroq } from './services/groq/client.js';
 import { publicShops, shopConfig, SHOP_IDS, DEFAULT_SHOP } from './demo/shops.js';
 import { validateProducts } from './services/negotiation/pricing.js';
@@ -142,12 +142,14 @@ export function createServer({
       demo = null;
     }
     const secondsLeft = demo ? await demoSecondsLeft() : 0;
-    const budget = await liveBudgetOk();
+    const budget = await liveBudget();
     res.json({
       enabled: !!demo,
       businessName: demo?.businessName || null,
       maxCallSeconds: config.demo.maxCallSeconds,
-      limitReached: !!demo && (secondsLeft < 15 || !budget.ok),
+      limitReached: !!demo && secondsLeft < 15,
+      // Whisper's free requests for today are used up: calls still run, with typed lines.
+      typedOnly: !!demo && !budget.speech,
       minutesLeftToday: Math.floor(secondsLeft / 60),
       videoUrl: config.demo.videoUrl || null,
       requireProfile: config.demo.requireProfile,
@@ -347,12 +349,9 @@ export function createServer({
       // Public demo: daily voice budget, 2 concurrent calls, N calls per IP per hour —
       // checked before any STT/TTS/LLM work starts.
       let admission = null;
+      let budget = null;
       if (isDemo) {
-        // Groq free tier: no new demo call once today's LLM or Whisper budget is used up.
-        if (!(await liveBudgetOk()).ok) {
-          logger.warn('demo call rejected — groq daily budget used up');
-          return fail(429, 'demo limit reached for today', 'daily_limit');
-        }
+        budget = await liveBudget().catch(() => ({ speech: true }));
         admission = await admitDemoCall(ip, activeCalls(), { perAccount: !!lead?._id });
         if (!admission.ok) {
           logger.warn({ reason: admission.code }, 'demo call rejected');
@@ -406,6 +405,7 @@ export function createServer({
               leadId: lead?._id ?? null,
               // The profile's name and number: the agent greets by name and does not ask again.
               customer: lead ? { name: lead.name, phone: lead.phone } : null,
+              typedOnly: !budget.speech,
               maxCallMs: admission.maxCallSeconds * 1000,
               onEnd: ({ durationSec }) => releaseDemoCall(admission, durationSec).catch(() => {}),
             }

@@ -63,7 +63,10 @@ export const config = {
     // Extra max_completion_tokens for gpt-oss's reasoning, on top of the reply budget.
     reasoningHeadroomTokens: num(process.env.GROQ_REASONING_HEADROOM_TOKENS, 128),
     sttTimeoutMs: num(process.env.GROQ_STT_TIMEOUT_MS, 10000),
-    // Stop new demo calls once any daily quota (requests or tokens / audio) reaches this share.
+    // Requests a day per model on the free key, used until Groq's own headers have been seen.
+    requestsPerDay: num(process.env.GROQ_RPD_LIMIT, 100),
+    // New demo calls are typed instead of spoken once Whisper's day (requests or audio) reaches this share;
+    // calls already going may use the rest.
     budgetFraction: num(process.env.GROQ_BUDGET_FRACTION, 0.8),
     // Not reported in Groq's headers, so taken from the free-tier table and counted locally.
     tokensPerDay: num(process.env.GROQ_TPD_LIMIT, 200_000),
@@ -71,9 +74,10 @@ export const config = {
     // Optional overrides for requests/day; by default the value Groq's headers report is used.
     llmRequestBudget: num(process.env.DAILY_LLM_REQUEST_BUDGET, 0),
     sttRequestBudget: num(process.env.DAILY_STT_REQUEST_BUDGET, 0),
-    // Engine actions whose reply goes through the LLM; the rest (first quote, clarify) use the
-    // fixed template, which costs no tokens. "all" sends every action to the LLM.
-    phraseActions: (process.env.LLM_PHRASE_ACTIONS || 'counter,hold,accept,final_offer,walk_away_ok')
+    // Engine actions whose reply goes through the LLM; the rest (first quote, clarify, deal, last price)
+    // use the fixed template, which costs no request. Bargaining turns repeat within a call, so those
+    // are worth fresh wording. "all" sends every action to the LLM.
+    phraseActions: (process.env.LLM_PHRASE_ACTIONS || 'counter,hold')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),

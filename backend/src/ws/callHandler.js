@@ -72,6 +72,7 @@ export class CallHandler {
     this.languagePick = this.englishOnly ? 'en' : null;
     this.shopId = opts.shopId || null;
     this.leadId = opts.leadId || null;
+    this.typedOnly = !!opts.typedOnly; // no speech-to-text left today: the caller types
     this.isPublicDemo = !!opts.isPublicDemo;
     this.onEnd = opts.onEnd || null;
     this.startedAt = Date.now();
@@ -134,7 +135,8 @@ export class CallHandler {
       mode: this.mode,
       disclosure: config.security.aiDisclosure,
     });
-    this.log.info({ mode: this.mode }, 'call connected');
+    if (this.typedOnly) this.send({ type: 'speech_off', reason: 'daily_limit' });
+    this.log.info({ mode: this.mode, typedOnly: this.typedOnly }, 'call connected');
   }
 
   /** Call time limit reached: public demo calls say goodbye first; others just end. */

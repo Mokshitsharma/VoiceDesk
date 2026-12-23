@@ -260,7 +260,7 @@ async function quotaLine(model) {
 
 /** Runs the personas against one model; stops early at STOP_AT of the day's quota. */
 async function evaluate(model, personas) {
-  const paced = useMock ? null : new PacedLlm(new GroqLlm({ model, budgetThreshold: STOP_AT }));
+  const paced = useMock ? null : new PacedLlm(new GroqLlm({ model, budgetThreshold: STOP_AT, maxWaitSec: 8 }));
   const llm = useMock ? new MockLlm() : paced;
   let before = null;
   if (!useMock) {

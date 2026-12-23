@@ -69,6 +69,8 @@ interface DemoConfig {
   businessName: string | null;
   maxCallSeconds: number;
   limitReached: boolean;
+  /** Speech recognition is used up for today: calls run with typed lines. */
+  typedOnly?: boolean;
   minutesLeftToday: number;
   videoUrl: string | null;
   llmModel?: string;
@@ -246,7 +248,9 @@ async function loadDemo() {
     limitNotice();
     setLine("Today's calls used up", 'off');
   } else {
-    els.demoInfo.textContent = `Calls last up to ${Math.round(demo.maxCallSeconds)} seconds. Use headphones so the shop does not hear itself.`;
+    els.demoInfo.textContent = demo.typedOnly
+      ? 'The free speech recognition is used up for today, so the shop cannot hear you. You can still call and type your lines.'
+      : `Calls last up to ${Math.round(demo.maxCallSeconds)} seconds. Use headphones so the shop does not hear itself.`;
     setLine(`Line open, ${Math.round(demo.minutesLeftToday)} min left today`, 'on');
   }
   els.call.disabled = !canCall();
@@ -398,6 +402,11 @@ function onEvent(e: ServerEvent) {
   switch (e.type) {
     case 'ready':
       if (demo.maxCallSeconds) startTimer(demo.maxCallSeconds);
+      break;
+    case 'speech_off':
+      demo.typedOnly = e.reason === 'daily_limit' || demo.typedOnly;
+      els.liveState.textContent = 'The shop cannot hear you. Type your lines below.';
+      els.sayInput.focus();
       break;
     case 'transcript':
       els.capYou.textContent = e.text;

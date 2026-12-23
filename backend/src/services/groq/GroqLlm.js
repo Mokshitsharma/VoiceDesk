@@ -41,8 +41,9 @@ export function usageOf(u) {
  * through opts.onUsage({ prompt, completion, reasoning, total, firstTokenMs, totalMs }).
  */
 export class GroqLlm {
-  constructor({ model = config.groq.llmModel, budgetThreshold = config.groq.budgetFraction, fetchImpl, sleep } = {}) {
-    Object.assign(this, { model, budgetThreshold, fetchImpl, sleep });
+  constructor({ model = config.groq.llmModel, budgetThreshold = 1, maxWaitSec = 0, fetchImpl, sleep } = {}) {
+    // maxWaitSec 0: on a live call the template answers at once instead of waiting out a rate limit.
+    Object.assign(this, { model, budgetThreshold, maxWaitSec, fetchImpl, sleep });
     this.name = 'groq';
   }
 
@@ -66,7 +67,7 @@ export class GroqLlm {
   async complete(messages, opts = {}) {
     await this.#checkBudget();
     const t0 = performance.now();
-    const res = await groqPost('/chat/completions', { model: this.model, json: this.#body(messages, opts), signal: opts.signal, fetchImpl: this.fetchImpl, sleep: this.sleep });
+    const res = await groqPost('/chat/completions', { model: this.model, json: this.#body(messages, opts), signal: opts.signal, fetchImpl: this.fetchImpl, sleep: this.sleep, maxWaitSec: this.maxWaitSec });
     const data = await res.json();
     const usage = usageOf(data.usage);
     if (usage) await recordUsage(this.model, { tokens: usage.total });
@@ -85,7 +86,7 @@ export class GroqLlm {
     await this.#checkBudget();
     const t0 = performance.now();
     const body = this.#body(messages, { ...opts, stream: true });
-    const res = await groqPost('/chat/completions', { model: this.model, json: body, signal: opts.signal, fetchImpl: this.fetchImpl, sleep: this.sleep });
+    const res = await groqPost('/chat/completions', { model: this.model, json: body, signal: opts.signal, fetchImpl: this.fetchImpl, sleep: this.sleep, maxWaitSec: this.maxWaitSec });
     const dec = new TextDecoder();
     let generatedChars = 0;
     this.lastFinishReason = null;

@@ -7,8 +7,7 @@ import { attachInvalidationBus } from './middleware/auth.js';
 import { configureDemoLimiter } from './ws/demoLimiter.js';
 import mongoose from 'mongoose';
 import { RedisCounterStore, MongoCounterStore } from './util/counterStore.js';
-import { configureQuota, startLimitLogging } from './services/groq/quota.js';
-import { GroqLlm } from './services/groq/GroqLlm.js';
+import { configureQuota } from './services/groq/quota.js';
 
 async function main() {
   await connectMongo();
@@ -27,8 +26,8 @@ async function main() {
     configureQuota({ store: new MongoCounterStore(mongoose.connection.db) });
   }
 
-  // Groq's free limits may change: read them from the headers now and once a day, and log them.
-  startLimitLogging(() => new GroqLlm().complete([{ role: 'user', content: 'ok' }], { maxTokens: 4 }).catch(() => {}));
+  // Groq's limits are read (and logged once a day) from the headers of real requests. No probe here: free
+  // hosting restarts this process many times a day, and the free key allows about 100 LLM requests.
 
   const { server, shutdown } = createServer();
   server.on('error', (err) => {
