@@ -11,6 +11,7 @@
     "dev": "nodemon --watch src src/index.js",
     "seed:client": "node scripts/create-client.mjs",
     "seed:demo": "node scripts/seed-demo.mjs",
+    "migrate:keys": "node scripts/hash-api-keys.mjs",
     "test": "node --import ./test/setup.mjs --test --test-concurrency=1 \"test/*.test.js\"",
     "coverage": "c8 --check-coverage --lines 80 --functions 75 --branches 70 --reporter=text-summary --reporter=json-summary node --import ./test/setup.mjs --test --test-concurrency=1 \"test/*.test.js\"",
     "lint": "eslint .",

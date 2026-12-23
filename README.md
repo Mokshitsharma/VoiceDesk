@@ -279,7 +279,10 @@ The call page is public and every call uses the Groq free-tier quota, so:
 - **Admin REST needs a per-business API key.** Every `/api/clients/*` route goes through
   `middleware/auth.js#requireApiKey` (`x-api-key` header) and reads/writes only `req.client`, never an id
   from the URL. Keys (`vd_…`) are generated server-side; there is no create endpoint. Provision with
-  `npm run seed:client -- "Name"` (`scripts/create-client.mjs`) or `npm run seed:demo`.
+  `npm run seed:client -- "Name"` (`scripts/create-client.mjs`) or `npm run seed:demo`. The database keeps
+  only a SHA-256 hash, so a key is shown once, when it is issued; `npm run seed:demo -- --new-key` replaces
+  the demo business's key. Keys stored in plain text by an earlier version keep working and are hashed the
+  first time they are used; `npm run migrate:keys` lists the ones left and `-- --apply` hashes them.
 - **WebSocket auth is the first message**, never the URL: `{"type":"auth","apiKey":"vd_..."}` for a
   business, or `{"type":"auth","demo":true}` from the public page, which reaches only the one client
   flagged `isPublicDemo`. Anything else first, or nothing within `WS_AUTH_TIMEOUT_MS`, closes with `4401`.
@@ -327,7 +330,7 @@ and try "Basmati chawal ka rate kya hai, 20 bori chahiye", then offer less. For 
 `frontend/` serves it with hot reload and proxies the API and WebSocket to `:3000`.
 
 With a real MongoDB: set `MONGODB_URI`, run `npm run seed:demo` once (it prints the demo business's API
-key), then `npm start`. There is no admin page; the seller's data (orders, deals, customers, calls, demo
+key, only this once), then `npm start`. There is no admin page; the seller's data (orders, deals, customers, calls, demo
 visitors) is read through the REST API below with that key.
 
 ## Deploy on Render (free)

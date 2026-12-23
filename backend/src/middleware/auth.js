@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
-import { Client } from '../models/Client.js';
+import { Client, hashApiKey, isHashedKey } from '../models/Client.js';
+import { hashStoredKey } from '../services/apiKeys.js';
 import { config } from '../config/index.js';
 import { inc } from '../util/metrics.js';
+import { logger } from '../util/logger.js';
 
 /**
  * Client (business config + FAQ) cache, keyed by a SHA-256 of the API key so raw keys are
@@ -20,11 +21,27 @@ const inflight = new Map(); // keyHash -> Promise
 const stats = { hits: 0, misses: 0 };
 let publish = null; // (clientId) => void, set by attachInvalidationBus
 
-const hashKey = (k) => createHash('sha256').update(k).digest('hex');
+/**
+ * Finds the business by the hash of its key. A key stored in plain text by an earlier version
+ * still works, and is replaced by its hash the first time it is used.
+ */
+async function findByKey(apiKey, hash) {
+  // The stored hash itself is not a key: without this, a leaked database would be a working login.
+  if (isHashedKey(apiKey)) return null;
+  const client = await Client.findOne({ apiKey: { $in: [hash, apiKey] } });
+  if (client && client.apiKey === apiKey) {
+    try {
+      await hashStoredKey(client._id, apiKey);
+    } catch (err) {
+      logger.warn({ err: err.message }, 'could not hash a stored API key; retried on a later lookup');
+    }
+  }
+  return client;
+}
 
 export async function resolveApiKey(apiKey, { now = Date.now() } = {}) {
   if (!apiKey || typeof apiKey !== 'string' || apiKey.length > 128) return null;
-  const h = hashKey(apiKey);
+  const h = hashApiKey(apiKey);
   const hit = cache.get(h);
   if (hit && hit.expires > now) {
     stats.hits++;
@@ -34,7 +51,7 @@ export async function resolveApiKey(apiKey, { now = Date.now() } = {}) {
   stats.misses++;
   inc('voicedesk_client_cache_misses_total');
   if (inflight.has(h)) return inflight.get(h);
-  const p = Client.findOne({ apiKey })
+  const p = findByKey(apiKey, h)
     .then((client) => {
       if (client) cache.set(h, { client, expires: now + config.clientCacheTtlMs });
       return client;

@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createServer } from '../src/app.js';
-import { Client } from '../src/models/Client.js';
+import { Client, hashApiKey } from '../src/models/Client.js';
+import { createClientWithKey, hashPlainKeys, rotateKey } from '../src/services/apiKeys.js';
 import { Deal } from '../src/models/Deal.js';
 import { Customer } from '../src/models/Customer.js';
 import { Order } from '../src/models/Order.js';
@@ -23,12 +24,18 @@ let base;
 let A;
 let B;
 
+/** A stored business plus the key it was issued (the database has only the hash). */
+const makeBusiness = async (fields) => {
+  const { client, apiKey } = await createClientWithKey(fields);
+  return { _id: client._id, apiKey };
+};
+
 before(async () => {
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri('vdtest'));
   await Promise.all([Client.syncIndexes(), Deal.syncIndexes(), Customer.syncIndexes(), CallSession.syncIndexes(), CallTurn.syncIndexes(), Order.syncIndexes(), Lead.syncIndexes()]);
-  A = await Client.create({ businessName: 'A Traders', config: makeClientConfig({ greeting: 'A' }) });
-  B = await Client.create({ businessName: 'B Kirana', config: makeClientConfig({ greeting: 'B' }) });
+  A = await makeBusiness({ businessName: 'A Traders', config: makeClientConfig({ greeting: 'A' }) });
+  B = await makeBusiness({ businessName: 'B Kirana', config: makeClientConfig({ greeting: 'B' }) });
   srv = createServer();
   await new Promise((r) => srv.server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.server.address().port}`;
@@ -324,9 +331,80 @@ test('demo profile: validated, stored with a hashed token; only the demo busines
   assert.equal(await takeAccountCall(acct._id, 2, new Date('2026-12-13T19:00:00Z')), true, 'after midnight in India');
 
   assert.equal((await api('/me/leads', A.apiKey)).status, 404);
-  const demo = await Client.create({ businessName: 'Demo', isPublicDemo: true, config: makeClientConfig() });
+  const demo = await makeBusiness({ businessName: 'Demo', isPublicDemo: true, config: makeClientConfig() });
   const leads = await (await api('/me/leads', demo.apiKey)).json();
   assert.ok(leads.some((l) => l.name === 'Asha R') && leads.some((l) => l.name === 'Mallory'));
   assert.ok(leads.every((l) => l.tokenHash === undefined));
   await Client.deleteOne({ _id: demo._id });
+});
+
+test('API keys: only a hash is stored, and neither key nor hash is ever returned', async () => {
+  const stored = await Client.collection.findOne({ _id: A._id });
+  assert.equal(stored.apiKey, hashApiKey(A.apiKey));
+  assert.ok(!JSON.stringify(stored).includes(A.apiKey));
+  assert.ok(!('apiKey' in (await (await api('/me', A.apiKey)).json())));
+  const patched = await (await api('/me/config', A.apiKey, { method: 'PATCH', body: JSON.stringify({ greeting: 'A' }) })).json();
+  assert.ok(!('apiKey' in patched));
+  assert.equal((await api('/me', stored.apiKey)).status, 401, 'the stored hash does not work as a key');
+  await assert.rejects(Client.create({ businessName: 'Plain', apiKey: 'vd_plain' }), /stored hashed/);
+});
+
+test('API keys: a plain-text key from an earlier version keeps working and is hashed on first use', async () => {
+  const { insertedId } = await Client.collection.insertOne({ businessName: 'Old', apiKey: 'vd_old', config: { greeting: 'old' } });
+  try {
+    clearClientCache();
+    const rs = await Promise.all([api('/me', 'vd_old'), api('/me', 'vd_old')]);
+    assert.deepEqual(rs.map((r) => r.status), [200, 200]);
+    assert.equal((await Client.collection.findOne({ _id: insertedId })).apiKey, hashApiKey('vd_old'));
+    clearClientCache();
+    assert.equal((await (await api('/me', 'vd_old')).json()).businessName, 'Old', 'still works once hashed');
+
+    const doc = await Client.findById(insertedId);
+    const next = rotateKey(doc);
+    await doc.save();
+    clearClientCache();
+    assert.equal((await api('/me', 'vd_old')).status, 401);
+    assert.equal((await api('/me', next)).status, 200);
+  } finally {
+    await Client.deleteOne({ _id: insertedId });
+    clearClientCache();
+  }
+});
+
+test('API keys: a failed write while hashing an old key does not refuse the caller', async () => {
+  const { insertedId } = await Client.collection.insertOne({ businessName: 'Old2', apiKey: 'vd_old2', config: {} });
+  const orig = Client.updateOne;
+  Client.updateOne = async () => { throw new Error('read only'); };
+  try {
+    clearClientCache();
+    assert.equal(String((await resolveApiKey('vd_old2'))._id), String(insertedId));
+  } finally {
+    Client.updateOne = orig;
+    await Client.deleteOne({ _id: insertedId });
+    clearClientCache();
+  }
+});
+
+test('API key migration: dry run changes nothing, apply hashes every plain key, a second run is a no-op', async () => {
+  const { insertedIds } = await Client.collection.insertMany([
+    { businessName: 'M1', apiKey: 'vd_m1', config: {} },
+    { businessName: 'M2', apiKey: 'vd_m2', config: {} },
+  ]);
+  const ids = Object.values(insertedIds);
+  try {
+    const keys = async () => (await Client.collection.find({ _id: { $in: ids } }).sort({ businessName: 1 }).toArray()).map((c) => c.apiKey);
+    const dry = await hashPlainKeys();
+    assert.deepEqual([dry.plain.length, dry.changed], [2, 0]);
+    assert.ok(!JSON.stringify(dry).includes('vd_m'), 'the report never contains a key');
+    assert.deepEqual(await keys(), ['vd_m1', 'vd_m2']);
+    assert.equal((await hashPlainKeys({ apply: true })).changed, 2);
+    assert.deepEqual(await keys(), ['vd_m1', 'vd_m2'].map(hashApiKey));
+    const again = await hashPlainKeys({ apply: true });
+    assert.deepEqual([again.plain.length, again.changed], [0, 0]);
+    clearClientCache();
+    assert.equal((await api('/me', 'vd_m2')).status, 200);
+  } finally {
+    await Client.deleteMany({ _id: { $in: ids } });
+    clearClientCache();
+  }
 });

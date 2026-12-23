@@ -11,7 +11,7 @@
  */
 import mongoose from 'mongoose';
 import { config } from '../src/config/index.js';
-import { Client } from '../src/models/Client.js';
+import { createClientWithKey } from '../src/services/apiKeys.js';
 
 const [businessName, industry] = process.argv.slice(2);
 
@@ -27,13 +27,14 @@ if (!config.mongodbUri) {
 
 await mongoose.connect(config.mongodbUri);
 
-const client = await Client.create({ businessName, industry });
+const { client, apiKey } = await createClientWithKey({ businessName, industry });
 
 console.log('Client created:');
 console.log(`  id:      ${client._id}`);
 console.log(`  name:    ${client.businessName}`);
-console.log(`  apiKey:  ${client.apiKey}`);
-console.log('\nUse this key as the x-api-key header on /api/clients/* requests,');
+console.log(`  apiKey:  ${apiKey}`);
+console.log('\nSave this key now: only its hash is stored, so it cannot be shown again.');
+console.log('Use this key as the x-api-key header on /api/clients/* requests,');
 console.log('or as the first {"type":"auth","apiKey":"..."} message on the /call/connect WebSocket.');
 
 await mongoose.disconnect();

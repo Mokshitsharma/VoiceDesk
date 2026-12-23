@@ -54,7 +54,7 @@ flowchart LR
 
 | Data | Where | Retention |
 |---|---|---|
-| Tenant config, FAQ, API key | `clients` (Mongo) | until deleted by an operator |
+| Tenant config, FAQ, API key (SHA-256 hash only) | `clients` (Mongo) | until deleted by an operator |
 | Call record (outcome, redacted transcript, turn count) | `callsessions` | TTL index, `RETENTION_DAYS` (default 30) |
 | Turn record (intent, stt/llm/tts/total ms; no text) | `callturns` | TTL index, same |
 | Bookings | `bookings` | business record, not auto-deleted |

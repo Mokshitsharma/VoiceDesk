@@ -21,12 +21,14 @@ if (!process.env.MONGODB_URI) {
 }
 
 const { Client } = await import('../src/models/Client.js');
+const { createClientWithKey } = await import('../src/services/apiKeys.js');
 const { DEMO_CLIENT } = await import('../src/demo/seedData.js');
 
 await mongoose.connect(process.env.MONGODB_URI);
 let demo = await Client.findOne({ isPublicDemo: true });
-if (!demo) demo = await Client.create(DEMO_CLIENT);
+let apiKey = null; // known only when created here: the database keeps just its hash
+if (!demo) ({ client: demo, apiKey } = await createClientWithKey(DEMO_CLIENT));
 await mongoose.disconnect();
-console.log(`[demo] ${demo.businessName} ready (${demo.config.products.length} products). Admin key: ${demo.apiKey}`);
+console.log(`[demo] ${demo.businessName} ready (${demo.config.products.length} products). Admin key: ${apiKey ?? 'shown when it was created; replace it with npm run seed:demo -- --new-key'}`);
 
 await import('../src/index.js');

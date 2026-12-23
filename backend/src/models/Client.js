@@ -1,10 +1,15 @@
 import mongoose from 'mongoose';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 const { Schema } = mongoose;
 
 /** vd_ prefix makes a leaked key greppable/identifiable in logs, same idea as stripe's sk_/pk_. */
 export const generateApiKey = () => `vd_${randomBytes(24).toString('hex')}`;
+
+const HASH_PREFIX = 'sha256:';
+/** What is stored instead of the key. Keys are 192 random bits, so a fast unsalted hash is enough. */
+export const hashApiKey = (key) => HASH_PREFIX + createHash('sha256').update(key).digest('hex');
+export const isHashedKey = (v) => /^sha256:[0-9a-f]{64}$/.test(v);
 
 const BulkTierSchema = new Schema(
   { minQty: { type: Number, required: true, min: 2 }, pricePerUnit: { type: Number, required: true, min: 0 } },
@@ -47,7 +52,9 @@ const ClientSchema = new Schema(
     // Identifies + authenticates this business on every /api/clients/* and
     // /call/connect request — see middleware/auth.js. Generated server-side
     // only; never accepted as client input (see api/clients.js create script).
-    apiKey: { type: String, required: true, unique: true, default: generateApiKey },
+    // Holds hashApiKey(key), never the key: create with services/apiKeys.js#createClientWithKey.
+    // Same field as before hashing, so the existing unique index still applies.
+    apiKey: { type: String, required: true, unique: true, validate: { validator: isHashedKey, message: 'apiKey must be stored hashed' } },
     config: {
       greeting: { type: String, default: 'Namaste! Bataiye, kya maal chahiye? Aur aapka shubh naam?' },
       voicePersona: { type: String, default: 'friendly, sharp, respectful wholesale seller' },
@@ -65,7 +72,16 @@ const ClientSchema = new Schema(
     // The one client the public call page reaches without a key (see app.js / demoLimiter.js).
     isPublicDemo: { type: Boolean, default: false, index: true },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    // Responses never carry the key or its hash.
+    toJSON: {
+      transform: (_doc, out) => {
+        delete out.apiKey;
+        return out;
+      },
+    },
+  },
 );
 
 export const Client = mongoose.model('Client', ClientSchema);
