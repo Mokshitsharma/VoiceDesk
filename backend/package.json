@@ -17,6 +17,7 @@
     "lint": "eslint .",
     "eval": "node scripts/eval-negotiation.mjs",
     "eval:mock": "node scripts/eval-negotiation.mjs --mock",
+    "eval:floor": "node eval/floor.mjs",
     "loadtest": "node --import ./test/setup.mjs eval/loadtest.mjs"
   },
   "engines": {

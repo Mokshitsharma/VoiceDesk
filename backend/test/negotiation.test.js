@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runFloorCheck } from '../eval/floor.mjs';
 import { parseNumbers } from '../src/services/negotiation/numbers.js';
 import { parseBuyerTurn, extractPhone, extractName, matchProduct } from '../src/services/negotiation/parser.js';
 import { detectLanguage } from '../src/services/negotiation/language.js';
@@ -158,6 +159,15 @@ test('engine property: no decision and no deal is ever below the floor (5,000 ra
     for (const deal of e.deals()) assert.ok(deal.finalPrice >= deal.floorPrice && deal.finalPrice >= p.floorPrice);
   }
   assert.ok(checked > 20000);
+});
+
+test('engine property: the live T-Mart store is never sold below its floor (3,000 random negotiations)', () => {
+  const r = runFloorCheck(3000);
+  assert.deepEqual(r.examples, []);
+  assert.equal(r.violations, 0);
+  assert.equal(r.products, 12, 'every item in the store was bargained for');
+  assert.ok(r.decisions > 15000 && r.closed > 500);
+  for (const a of ['quote', 'counter', 'hold', 'accept', 'final_offer', 'walk_away_ok']) assert.ok(r.actions[a] > 100, `${a} was exercised`);
 });
 
 test('floor guard: off-floor, undecided or missing prices are replaced; good phrasing passes', () => {

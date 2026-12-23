@@ -137,6 +137,9 @@ each streamed sentence:
 A rejected sentence stops the stream; the caller hears a fixed template for the same decision in their
 language instead. The engine itself is checked by a property-style test: 5,000 random negotiations
 (over 20,000 decisions) in which no decision or deal goes below the floor.
+The same check runs on the live T-Mart store: 3,000 random negotiations in the test suite, and
+`npm run eval:floor -- 1000000` for a long run (23 December 2026: 1,000,000 negotiations, 6,503,903 decisions,
+709,063 closed deals, 0 below the floor). These are random simulated buyers, not real calls.
 
 ### Languages
 
