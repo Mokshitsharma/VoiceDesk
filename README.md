@@ -313,11 +313,10 @@ The call page is public and every call uses the Groq free-tier quota, so:
     part, so concurrent calls cannot overshoot; once it is used up the page shows "Demo limit reached
     for today" with the `DEMO_VIDEO_URL` link.
 
-  - **Groq daily budget:** a demo call is refused ("demo limit reached for today") once the live LLM
-    or Whisper has used `GROQ_BUDGET_FRACTION` (0.8) of the day's requests (Groq's own counter, from
-    response headers) or tokens / audio seconds (counted by the server: Groq does not report daily
-    tokens). A Groq 429 is retried once if `retry-after` is 8 s or less; otherwise the caller hears a
-    short "busy" line, or a template reply when only the LLM is limited.
+  - **Groq daily limits** (about 100 requests a day per model on the free key): once Whisper has used
+    `GROQ_BUDGET_FRACTION` (0.8) of the day's requests or audio, new demo calls start with typed lines instead of
+    speech. If it runs out during a call, the caller is told to type, and the prices and order so far are kept. When
+    the LLM runs out, replies come from templates at the same prices.
 
   Counters live in Redis when `REDIS_URL` is set, otherwise in MongoDB (so a sleeping Render instance does
   not reset the day's budget), otherwise in memory.
@@ -369,11 +368,12 @@ page says "Waking up the server…".
 | `GROQ_LLM_MODEL` | `openai/gpt-oss-20b` | live phrasing + extraction model |
 | `GROQ_EVAL_MODEL` | `openai/gpt-oss-120b` | eval runs (a different model, so a separate daily quota) |
 | `GROQ_STT_MODEL` | `whisper-large-v3-turbo` | speech to text (`whisper-large-v3` if accuracy is poor) |
-| `GROQ_BUDGET_FRACTION` | 0.8 | share of a daily limit at which demo calls stop |
+| `GROQ_BUDGET_FRACTION` | 0.8 | share of Whisper's daily limit at which new demo calls become typed |
+| `GROQ_RPD_LIMIT` | 100 | requests a day per model, until Groq's headers are seen |
 | `GROQ_TPD_LIMIT` / `GROQ_STT_ASD_LIMIT` | 200000 / 28800 | daily tokens / audio seconds (not in Groq's headers) |
 | `GROQ_TIMEOUT_MS` / `GROQ_STT_TIMEOUT_MS` | 8000 / 10000 | request timeouts |
 | `GROQ_REASONING_HEADROOM_TOKENS` | 128 | extra completion tokens for gpt-oss reasoning |
-| `LLM_PHRASE_ACTIONS` | `counter,hold,accept,final_offer,walk_away_ok` | actions the LLM phrases (others use templates) |
+| `LLM_PHRASE_ACTIONS` | `counter,hold` | actions the LLM phrases (others use templates) |
 | `STT_PROVIDER` / `TTS_PROVIDER` / `DIALOGUE_PROVIDER` | `echo` / `echo` / `stub` | `groq` / `echo` / `groq` in production |
 | `MONGODB_URI` | – | required for calls and admin (`start:demo` starts an in-memory one) |
 | `REDIS_URL` | – | optional: config-cache invalidation across instances, demo counters |
@@ -417,7 +417,7 @@ profile; returns the call token), `GET /demo-config` (the demo store with its ed
 
 ```bash
 cd backend
-npm test             # 149 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
+npm test             # 171 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
 cd ../frontend && npm run build   # type check + build
@@ -471,9 +471,15 @@ bargain/     an older, separate Python (FastAPI) prototype; not used by this ser
 
 - **Voice quality depends on the caller's browser.** Some browsers have no Hindi voice; the agent then
   answers in romanised Hinglish read by an English voice.
-- **Speech accuracy, task completion and results with real callers have never been measured.**
-  [`docs/speech-evaluation.md`](docs/speech-evaluation.md) says how to collect recordings; `backend/eval/speech.mjs`
-  scores them.
+- **Nothing has been measured with real callers yet.** [`docs/tester-kit.md`](docs/tester-kit.md) is ready for that.
+  What exists is simulated:
+  - 100 scripted callers a run, ten kinds of task, no speech recognition and a mock LLM
+    (`node --import ./test/setup.mjs eval/simulated-callers.mjs --set B`). On phrases kept apart from the fixing, 59 of
+    100 calls ended with the right order before the fixes and 93 of 100 the first time after them. Later runs score
+    98-100, but by then those phrases had been seen.
+  - 59 recordings by 20 machine voices: 6.0% raw word error rate, 95% CI 3.4-9.2%
+    ([results](docs/speech-synthetic-results.md)). [`docs/speech-evaluation.md`](docs/speech-evaluation.md) says how
+    to collect real recordings.
 - **Whisper on real Hindi and Hinglish speech is not measured yet.** The scripted calls used the Windows
   English text-to-speech voice as the caller; on romanised Hinglish it produced "Shual Karate Kia Hai"
   for "chawal ka rate kya hai". Switch `GROQ_STT_MODEL` to `whisper-large-v3` if real callers show the
