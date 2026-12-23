@@ -9,7 +9,7 @@ import { unitWordsFor } from './units.js';
 
 const NEGATION_RE = /\b(nahi|nahin|nai|not|mat|no)\b|नहीं|नही|मत/i;
 const ACCEPT_RE =
-  /\b(theek hai|thik hai|theek h|thik h|thik he|done|deal|pakka|pakki|chalega|chalo theek|ok|okay|fine|confirm|bhej do|bhijwa do|le lunga|le leta|le lenge|de do|dedo|haan ji|ha ji|han ji|yes|agreed|sure|book kar|order kar)\b|ठीक है|पक्का|चलेगा|डन|भेज दो|ले लूंगा|दे दो|हाँ जी|हां जी/i;
+  /\b(theek hai|thik hai|theek h|thik h|thik he|done|deal|pakka|pakki|chalega|chalo theek|ok|okay|fine|confirm|bhej do|bhijwa do|le lunga|le leta|le lenge|de do|dedo|haan ji|ha ji|han ji|yes|agreed|sure|alright|all right|perfect|sounds good|works for me|go ahead|i(?:'ll| will) take (?:it|that)|book it|let'?s do it|go with that|book kar|order kar)\b|ठीक है|पक्का|चलेगा|डन|भेज दो|ले लूंगा|दे दो|हाँ जी|हां जी/i;
 const REJECT_RE =
   /rehne do|rahne do|\bchhodo\b|\bchodo\b|nahi chahiye|nahin chahiye|nahi lena|nahin lena|not interested|no thanks|leave it|forget it|kahin aur|kahi aur|\bbye\b|cancel|nahi lunga|nahin lunga|रहने दो|नहीं चाहिए|छोड़ो|नहीं लेना/i;
 const PUSH_RE =
@@ -103,7 +103,7 @@ const NOT_NAMES = new Set([
   // English words that follow "I am / it's" but are not names
   'not', 'so', 'very', 'just', 'also', 'fine', 'ok', 'okay', 'good', 'sure', 'ready', 'here', 'sorry', 'done', 'interested',
   'the', 'a', 'an', 'too', 'only', 'from', 'calling', 'asking', 'looking', 'leaving', 'going', 'buying', 'telling', 'saying',
-  'expensive', 'costly', 'cheap', 'fair', 'final', 'last', 'enough', 'busy', 'serious', 'happy', 'unhappy',
+  'and', 'my', 'number', 'mobile', 'phone', 'is', 'it', 'you', 'can', 'please', 'expensive', 'costly', 'cheap', 'fair', 'final', 'last', 'enough', 'busy', 'serious', 'happy', 'unhappy',
 ]);
 
 /** A name the caller gave ("mera naam Ramesh hai", "Ramesh bol raha hoon", "this is Priya"). */
@@ -189,6 +189,21 @@ export function matchProduct(text, products) {
     return { sku: skus[0], index: own.index, end: own.end, candidates: [skus[0]] };
   }
   return { sku: best.sku, index: best.index, end: best.end, candidates };
+}
+
+/**
+ * "30 kg of toor dal and 50 kg of wheat flour": two or more items with quantities in one line, without a
+ * price. Returns [{ sku, qty }] in the order said, or null when the line is about one item.
+ */
+export function parseItemList(text, products, ctx = {}) {
+  const items = [];
+  for (const part of String(text ?? '').split(/\b(?:and|also|plus)\b|[,;&]|\.(?=\s)/i)) {
+    if (!/[\p{L}\d]/u.test(part)) continue;
+    const p = parseBuyerTurn(part, products, { englishOnly: ctx.englishOnly });
+    if (p.offer != null || p.ambiguous) return null;
+    if (p.sku && p.qty && !items.some((x) => x.sku === p.sku)) items.push({ sku: p.sku, qty: p.qty });
+  }
+  return items.length > 1 ? items : null;
 }
 
 /**

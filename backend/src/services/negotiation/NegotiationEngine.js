@@ -110,9 +110,9 @@ export class NegotiationEngine {
       }
     }
 
+    if (turn.qty) s.qtyGiven = true;
     if (turn.qty && turn.qty !== s.qty) {
       s.qty = turn.qty;
-      s.qtyGiven = true;
       // New quantity, new list price and floor; keep the concession progress made so far.
       if (s.ourLastOffer != null) {
         const requote = s.finalGiven ? finalOfferPrice(p, s.qty, this.settings) : priceAtRound(p, s.qty, s.round, this.settings);
@@ -246,6 +246,12 @@ export class NegotiationEngine {
     s.buyerOffers.push(offer);
     s.outcome = 'escalated';
     return this.#decision('owner_review', p, s, s.ourLastOffer);
+  }
+
+  /** The caller no longer wants this item: it is not part of any order. */
+  drop(sku) {
+    const s = this.state.get(sku);
+    if (s) s.outcome = 'lost';
   }
 
   /** Marks the open products lost (call ended without agreement). */

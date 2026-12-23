@@ -5,7 +5,7 @@
  * "four hundred fifty", "पाँच सौ"). Each number found is tagged with a role guess:
  *   'price' — next to a currency word/sign or a price preposition ("480 mein", "₹480")
  *   'qty'   — followed by a unit word ("50 kilo", "do bori")
- *   'other' — a size or a share, never a price or quantity ("43 inch", "250 g tea", "10%")
+ *   'other' — a size or a share, never a price or quantity ("43 inch", "10%", "one second")
  *   'unknown' — anything else; parser.js resolves it with conversation context.
  */
 
@@ -72,7 +72,7 @@ export const CURRENCY_AFTER = new Set([
 const CURRENCY_BEFORE = new Set(['₹', 'rs', 'inr', 'रु']);
 // "480 mein de do", "500 ka", "450 pe", "480 per kilo", "for 480" (before), "at 480" (before)
 const PRICE_AFTER = new Set(['mein', 'me', 'main', 'mai', 'pe', 'par', 'ka', 'ke', 'ki', 'per', 'mien', 'में', 'का', 'के', 'पे', 'पर', 'प्रति']);
-const SIZE_AFTER = new Set(['percent', 'inch', 'inches', 'mm', 'watt', 'watts', 'w', 'ml']);
+const SIZE_AFTER = new Set(['percent', 'inch', 'inches', 'mm', 'watt', 'watts', 'w', 'ml', 'second', 'seconds', 'sec', 'minute', 'minutes', 'min', 'moment', 'day', 'days', 'month', 'months', 'year', 'years']);
 const PRICE_BEFORE = new Set(['at', 'for', '@']);
 
 export const UNIT_WORDS = new Set([

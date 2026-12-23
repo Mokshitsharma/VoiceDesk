@@ -7,12 +7,13 @@ import { fmtPrice } from '../negotiation/guard.js';
  * Fixed wording in all three languages; no LLM. A spoken number cannot be verified (no OTP).
  *
  * Stages: null (nothing pending) -> 'contact' (asking for name / number) -> 'confirm'
- * (read back, waiting for yes / no) -> 'booked'.
+ * (read back, waiting for yes / no) -> 'booked'. 'held': the caller changed or added an item, which
+ * is being quoted; agreeing to it (start) reads the whole order back again.
  */
 
-const YES_RE = /^\W*(?:haan|haa|han|ha|hanji|haanji|ji|yes|yeah|yep|sure|ok|okay|theek|thik|sahi|correct|right|pakka|confirm|kar do|kardo|हाँ|हां|हा|जी|ठीक|सही|पक्का)(?:[\s,.!]|$)/i;
+const YES_RE = /^\W*(?:(?:please )?(?:book|confirm) it|please book|go ahead|that(?:'s| is) (?:right|correct|fine)|all (?:right|correct|good)|alright|perfect|yup|agreed|sounds good|haan|haa|han|ha|hanji|haanji|ji|yes|yeah|yep|sure|ok|okay|theek|thik|sahi|correct|right|pakka|confirm|kar do|kardo|हाँ|हां|हा|जी|ठीक|सही|पक्का)(?:[\s,.!]|$)/i;
 const NO_RE = /^\W*(?:nahi|nahin|nai|na|no|nope|galat|wrong|नहीं|ना|गलत)(?:[\s,.!]|$)/i;
-const CANCEL_RE = /\bcancel\b|rehne do|rahne do|nahi chahiye|nahin chahiye|don'?t want|order mat|mat karo|कैंसल|रहने दो|नहीं चाहिए/i;
+const CANCEL_RE = /\bcancel\b|\bforget (?:it|the order|everything)\b|\bdo not want\b|rehne do|rahne do|nahi chahiye|nahin chahiye|don'?t want|order mat|mat karo|कैंसल|रहने दो|नहीं चाहिए/i;
 const MAX_ASKS = 3;
 
 const T = {
@@ -35,7 +36,7 @@ const T = {
   fix: {
     hinglish: "Theek hai. Naam ya number galat hai to sahi bataiye; order nahi chahiye to 'cancel' boliye.",
     hi: "ठीक है। नाम या नंबर गलत है तो सही बताइए; ऑर्डर नहीं चाहिए तो 'कैंसल' बोलिए।",
-    en: "Okay. If the name or number is wrong, tell me the right one; say 'cancel' if you don't want the order.",
+    en: "Okay, what should I change? If the name or number is wrong, tell me the right one. You can also change the quantity or take an item out; say 'cancel' if you don't want the order.",
   },
   cancelled: {
     hinglish: 'Theek hai, order cancel kar diya. Aur kuch chahiye?',
@@ -50,13 +51,15 @@ const T = {
 };
 
 const money = (v) => Math.round(v).toLocaleString('en-IN');
+/** "3 pieces", "2 pouches", "50 kg". */
+export const unitCount = (qty, unit) => (unit === 'kg' || Number(qty) === 1 || !unit ? unit : `${unit}${/(?:ch|sh|s|x)$/.test(unit) ? 'es' : 's'}`);
 /** "9 8 2 6 5 4 3 2 1 0": the browser's voice reads it digit by digit, not as a large number. */
 const spaced = (phone) => phone.split('').join(' ');
 
 function readBack(order, customer, lang) {
   const items = order.items.map((it) => {
     const u = unitLabelsFor(it)[lang] || it.unit || '';
-    if (lang === 'en') return `${Number(it.qty).toLocaleString('en-IN')} ${u} of ${it.productName} at ₹${fmtPrice(it.price)} per ${u}`;
+    if (lang === 'en') return `${Number(it.qty).toLocaleString('en-IN')} ${unitCount(it.qty, u)} of ${it.productName} at ₹${fmtPrice(it.price)} per ${u}`;
     if (lang === 'hi') return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} प्रति ${u}`;
     return `${it.productName}, ${it.qty} ${u}, ₹${fmtPrice(it.price)} per ${u}`;
   });
@@ -128,11 +131,18 @@ export class OrderFlow {
    * @param {{ phone: string|null, name: string|null, sku: string|null, offer: number|null }} parsed
    */
   handle(text, parsed, customer, lang) {
+    // Another item, or another quantity of the agreed one: the shop quotes that first. Until it is
+    // settled a "yes" is about the new quote, so the read-back on hold must not be booked by it.
+    const line = this.order?.items.find((it) => it.sku === (parsed.sku ?? this.order.items.at(-1).sku));
+    const same = !!line && !parsed.ambiguous && parsed.offer == null && (parsed.qty == null || parsed.qty === line.qty);
+    if (!parsed.phone && (parsed.sku || parsed.ambiguous || parsed.offer != null || parsed.qty != null) && !(same && this.stage === 'confirm' && YES_RE.test(text)) && !(line && parsed.sku && CANCEL_RE.test(text))) {
+      this.stage = 'held';
+      return null;
+    }
     if (CANCEL_RE.test(text)) {
       this.stage = null;
       return { text: T.cancelled[lang], intent: 'order_cancelled' };
     }
-    if (!parsed.phone && (parsed.sku || parsed.ambiguous || parsed.offer != null)) return null;
     const name = parsed.name || (this.lastAsk === 'name' || this.lastAsk === 'both' ? bareName(text) : null);
     if (parsed.phone || name) {
       if (parsed.phone) customer.phone = parsed.phone;

@@ -6,12 +6,12 @@ import { inc } from '../../util/metrics.js';
 import { sanitizeUtterance, detectInjection } from '../../util/sanitize.js';
 import { GroqLlm } from '../groq/GroqLlm.js';
 import { NegotiationEngine } from '../negotiation/NegotiationEngine.js';
-import { parseBuyerTurn } from '../negotiation/parser.js';
+import { parseBuyerTurn, parseItemList } from '../negotiation/parser.js';
 import { detectLanguage } from '../negotiation/language.js';
 import { guardReply, safeTemplate, checkReply } from '../negotiation/guard.js';
 import { SentenceSplitter, splitSentences } from '../speech/sentences.js';
 import { buildPhraseMessages, buildExtractMessages, parseExtractJson } from '../negotiation/phrasing.js';
-import { OrderFlow, bareName } from './orderFlow.js';
+import { OrderFlow, bareName, unitCount } from './orderFlow.js';
 
 export const TEXTS = {
   reprompt: { hinglish: 'Maaf kijiye, sunai nahi diya. Ek baar phir boliye?', hi: 'माफ़ कीजिए, सुनाई नहीं दिया। एक बार फिर बोलिए?', en: "Sorry, I didn't catch that. Could you say it again?" },
@@ -57,11 +57,11 @@ const ADD_TEXT = {
   hi: 'ज़रूर, आपके खुले ऑर्डर में जोड़ देता हूँ। क्या जोड़ना है?',
 };
 // Product questions: brand, maker, dates, stock. Answered from the product's details.
-const DETAIL_RE = /\b(brand|company|companies|make|maker|manufactur\w*|mfg|made by|who makes|expiry|expire\w*|exp|best before|shelf life|warranty|guarantee|details?|specs?|specifications?|stock|in stock|how much (do )?you have|how many (do )?you have|packed on|packing date|fresh)\b/i;
+const DETAIL_RE = /\b(brand|company|companies|(?:what|which|whose) make|make of|maker|who makes|which .{0,12}makes|manufactur\w*|mfg|made by|who makes|expiry|expire\w*|exp|best before|shelf life|warranty|guarantee|details?|specs?|specifications?|stock|in stock|how much (do )?you have|how many (do )?you have|packed on|packing date|fresh)\b/i;
 const day = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const unitQty = (qty, unit) => {
   const n = Number(qty).toLocaleString('en-IN');
-  return unit === 'kg' || qty === 1 ? `${n} ${unit}` : `${n} ${unit}s`;
+  return `${n} ${unitCount(qty, unit)}`;
 };
 
 // Hard bargaining: once the shop is at its lowest, ask for the caller's final price and take it
@@ -72,11 +72,20 @@ const OWNER = {
     `Noted: ₹${money(offer)} per ${d.unit} for ${unitQty(d.qty, d.unit)} of ${d.name}. I'll ask the owner about your price and call you back${phone ? ' on this number' : ''}. Is there anything else you need?`,
 };
 
-const qtyText = (it) => `${Number(it.qty).toLocaleString('en-IN')} ${it.unit} of ${it.productName}`;
+const qtyText = (it) => `${unitQty(it.qty, it.unit)} of ${it.productName}`;
 const money = (v) => Math.round(v).toLocaleString('en-IN');
 // Words a bare reply may be that are not a name ("hello", "sure").
 const NOT_A_NAME = new Set(['hello', 'hi', 'hey', 'sure', 'okay', 'ok', 'thanks', 'thank', 'please', 'sorry', 'what', 'why', 'how', 'namaste', 'haan', 'ji', 'bhai', 'bhaiya']);
-const FILLER_RE = /\b(my|name|is|it'?s|this|i am|i'?m|and|number|mobile|phone|the|main|mera|naam|hai|hoon|aur)\b/giu;
+const FILLER_RE = /\b(my|name|is|it'?s|it|here|speaking|this|i am|i'?m|and|number|mobile|phone|the|main|mera|naam|hai|hoon|aur)\b/giu;
+
+// Taking an item out, or wanting another one in its place.
+const REMOVE_RE = /\b(remove|delete|drop|leave out|take out|take (?:off )?.{0,30}\boff|(?:don'?t|do not) (?:want|need)|no more)\b/i;
+const INSTEAD_RE = /\b(instead|rather|forget (?:that|it|the)|leave (?:that|it)|changed my mind|not (?:this|that))\b/i;
+const REMOVED = {
+  en: (n, left) => `Okay, I've taken ${n} off.${left ? '' : ' What else do you need?'}`,
+  hinglish: (n, left) => `Theek hai, ${n} hata diya.${left ? '' : ' Aur kya chahiye?'}`,
+  hi: (n, left) => `ठीक है, ${n} हटा दिया।${left ? '' : ' और क्या चाहिए?'}`,
+};
 
 /** "Are you a human / an AI / a robot?" */
 const ARE_YOU_AI_RE =
@@ -143,6 +152,7 @@ export class DialogueManager {
     this.orderFlow = new OrderFlow();
     // The greeting already asked for name and number when askContact is on.
     this.intake = { done: !this.clientConfig.askContact, asks: 1, held: null };
+    this.quotedTogether = []; // skus quoted in one reply: "okay" agrees to all of them
     this.pendingTurn = null; // { qty, offer, skus } while asking which of two products
     this.currentIntent = null; // the reply being produced: an engine action or a fixed line (voice mood)
     this.phraseActions = deps.phraseActions || config.groq.phraseActions;
@@ -279,9 +289,21 @@ export class DialogueManager {
     const products = this.clientConfig.products || [];
     let parsed = parseBuyerTurn(text, products, { ...this.engine.context(), englishOnly: !!this.clientConfig.englishOnly });
 
+    const items = parseItemList(text, products, { englishOnly: !!this.clientConfig.englishOnly });
+    if (items) {
+      parsed = { ...parsed, items };
+      if (this.orderFlow.active) this.orderFlow.stage = 'held';
+    }
+    const changed = this.#changeItems(text, parsed, lang);
+    if (changed) return { done: { ...changed, language: lang } };
+
     if (this.orderFlow.active) {
       const o = this.orderFlow.handle(text, parsed, this.customer, lang);
-      if (o) return { done: { ...o, language: lang } };
+      if (o) {
+        // A cancelled order's items must not come back with the next one.
+        if (o.intent === 'order_cancelled') for (const it of this.orderFlow.order.items) this.engine.drop(it.sku);
+        return { done: { ...o, language: lang } };
+      }
     }
 
     // Every new caller: name and mobile number first. A request made meanwhile is kept and
@@ -367,6 +389,20 @@ export class DialogueManager {
       if (faq) return { done: { text: faq.answer, intent: 'faq', language: lang } };
     }
 
+    // Several items in one line: quote each. A later "okay" is about all of them.
+    const list = parsed.items ?? null;
+    if (list) {
+      const lines = list.map((it) => safeTemplate(this.engine.decide({ ...it, intent: 'ask' }), lang));
+      this.quotedTogether = list.map((it) => it.sku);
+      return { done: { text: [welcome, ...lines].filter(Boolean).join(' '), intent: 'quote', language: lang } };
+    }
+    if (parsed.intent === 'accept' && !parsed.sku && this.quotedTogether.includes(this.engine.activeSku)) {
+      const active = this.engine.activeSku;
+      for (const sku of this.quotedTogether) if (sku !== active && this.engine.state.get(sku)?.outcome === 'open') this.engine.decide({ sku, intent: 'accept' });
+      this.engine.activeSku = active;
+      this.quotedTogether = [];
+    }
+
     if (parsed.needsFallback && this.llm) {
       inc('voicedesk_extract_fallback_total');
       const raw = await this.#llm(buildExtractMessages(text, products), { maxTokens: 80, temperature: 0, json: true }, 'extract');
@@ -376,6 +412,30 @@ export class DialogueManager {
       }
     }
     return { decision: this.engine.decide(parsed), lang, text, welcome, parsed: { sku: parsed.sku, qty: parsed.qty, offer: parsed.offer, intent: parsed.intent } };
+  }
+
+  /** "Remove the soap" and "forget that, 5 fans instead". Returns a reply, or null to carry on with the turn. */
+  #changeItems(text, parsed, lang) {
+    const deals = this.engine.deals();
+    const known = (sku) => deals.some((d) => d.sku === sku && this.engine.state.get(sku).outcome !== 'lost');
+    if (parsed.sku && parsed.sku !== this.engine.activeSku && known(this.engine.activeSku) && INSTEAD_RE.test(text)) {
+      if (this.orderFlow.active) this.orderFlow.stage = 'held';
+      this.engine.drop(this.engine.activeSku);
+      return null;
+    }
+    // While an added item is being quoted, "no" is about that item; the rest of the order stands.
+    const sku = parsed.sku && REMOVE_RE.test(text) ? parsed.sku : this.orderFlow.stage === 'held' && parsed.intent === 'reject' && !parsed.sku ? this.engine.activeSku : null;
+    if (!sku || !known(sku) || parsed.offer != null || parsed.qty != null) return null;
+    this.engine.drop(sku);
+    const kept = this.engine.deals().filter((d) => d.outcome === 'closed');
+    const next = kept.length ? this.orderFlow.start(kept, this.customer, lang, this.addToOrder ? this.customer.openOrder : null) : null;
+    if (kept.length) this.engine.activeSku = kept.at(-1).sku;
+    else {
+      this.engine.activeSku = null;
+      this.orderFlow.stage = null;
+    }
+    const line = (REMOVED[lang] || REMOVED.en)(this.engine.product(sku).name, kept.length);
+    return { text: next ? `${line} ${next.text}` : line, intent: next?.intent || 'item_removed' };
   }
 
   /**
