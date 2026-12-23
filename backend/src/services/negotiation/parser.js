@@ -248,7 +248,8 @@ export function parseBuyerTurn(text, products, ctx = {}) {
     let role = n.role;
     if (role === 'other') continue;
     // "How much for 6 ceiling fans?": a count, though "for" often comes before a price.
-    if (role === 'price' && /\bfor $/.test(normText.slice(0, n.start)) && matchProduct(normText.slice(n.end), products)?.index === 0) role = 'qty';
+    const forCount = role === 'price' && /\bfor $/.test(normText.slice(0, n.start)) && !/^\s*(?:rs|rupees?|per|each|a)\b/.test(normText.slice(n.end));
+    if (forCount && (matchProduct(normText.slice(n.end), products)?.index === 0 || (product && n.value < product.sellingPrice * 0.1))) role = 'qty';
     if (role === 'unknown') {
       const after = normText.slice(n.end, n.end + 20);
       if (WANT_RE.test(after.split(/\s+/).slice(0, 2).join(' '))) role = 'qty';

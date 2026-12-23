@@ -78,6 +78,9 @@ const money = (v) => Math.round(v).toLocaleString('en-IN');
 const NOT_A_NAME = new Set(['hello', 'hi', 'hey', 'sure', 'okay', 'ok', 'thanks', 'thank', 'please', 'sorry', 'what', 'why', 'how', 'namaste', 'haan', 'ji', 'bhai', 'bhaiya']);
 const FILLER_RE = /\b(my|name|is|it'?s|it|here|speaking|this|i am|i'?m|and|number|mobile|phone|the|main|mera|naam|hai|hoon|aur)\b/giu;
 
+// "Okay, let me check with my partner": starts like a yes, but agrees to nothing.
+const WAIT_RE = /\blet me (?:just )?(?:check|think|ask|see|confirm with|talk|speak)\b|\b(?:hold|hang) on\b|\b(?:one|just a|a) (?:second|sec|minute|moment)\b|\bthink about it\b|\bcall you (?:back|later)\b/i;
+const WAIT = { en: 'Sure, take your time.', hinglish: 'Zaroor, aaram se dekhiye.', hi: 'ज़रूर, आराम से देखिए।' };
 // Taking an item out, or wanting another one in its place.
 const REMOVE_RE = /\b(remove|delete|drop|leave out|take out|take (?:off )?.{0,30}\boff|(?:don'?t|do not) (?:want|need)|no more)\b/i;
 const INSTEAD_RE = /\b(instead|rather|forget (?:that|it|the)|leave (?:that|it)|changed my mind|not (?:this|that))\b/i;
@@ -289,6 +292,9 @@ export class DialogueManager {
     const products = this.clientConfig.products || [];
     let parsed = parseBuyerTurn(text, products, { ...this.engine.context(), englishOnly: !!this.clientConfig.englishOnly });
 
+    if (WAIT_RE.test(text) && !parsed.sku && !parsed.hasNumbers && !parsed.phone && !parsed.name && this.intake.done) {
+      return { done: { text: WAIT[lang] || WAIT.en, intent: 'wait', language: lang } };
+    }
     const items = parseItemList(text, products, { englishOnly: !!this.clientConfig.englishOnly });
     if (items) {
       parsed = { ...parsed, items };

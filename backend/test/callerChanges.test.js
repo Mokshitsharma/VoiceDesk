@@ -78,3 +78,13 @@ test('answers built from the agent\'s own words are the caller\'s, not an echo',
   assert.equal(isEchoOf('Shall I book the order? Yes or no?', said), true);
   assert.equal(isEchoOf('tell me your final price', said), true);
 });
+
+test('"okay, let me check with my partner" agrees to nothing, before and at the read-back', async () => {
+  let t = await talk('50 kg of rice', 'Okay, let me check with my partner.');
+  assert.equal(t.r.intent, 'wait');
+  assert.equal(t.items, null);
+  t = await talk('50 kg of rice', 'Okay, done.', 'Okay, let me think.');
+  assert.equal(t.booked, null);
+  assert.deepEqual((await talk('50 kg of rice', 'Okay, done.', 'Hold on.', 'Yes, book it.')).booked, [['ST-RICE-25', 50]]);
+  assert.equal((await talk('What is the fan price for two?')).r.decision.qty, 2);
+});
