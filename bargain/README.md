@@ -1,5 +1,7 @@
 # VoiceDesk Bargain
 
+> **Older, separate prototype.** The live demo runs the Node service in [`../backend`](../backend), not this code.
+
 A wholesale price-negotiation voice agent. "Riya" sells about 20 mobile accessories for an Indore wholesaler over a browser call. She bargains in English, Hindi or Hinglish, upsells bulk tiers, and remembers returning buyers. **Every price she says is chosen by deterministic Python. The language model only phrases it.**
 
 It is built on VoiceDesk, the voice-agent project in this repo, and reuses its ideas:

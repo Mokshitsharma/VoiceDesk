@@ -5,9 +5,13 @@ staples by the bag, packaged goods and electronics. Then play the seller and cha
 The site has a product landing page (`/`) and an app (`/app.html`) with three sections: Live call,
 Catalog and prices, and Call history.
 
-**English only for now.** The demo store sets `englishOnly: true` (`backend/src/demo/shops.js`): replies,
+**The live demo is English only.** The demo store sets `englishOnly: true` (`backend/src/demo/shops.js`): replies,
 speech-to-text hints and number parsing are English. The Hindi and Hinglish code below is kept; remove
 the flag to turn it back on.
+
+**[`bargain/`](bargain/) is a separate, older prototype** in Python with its own catalogue and tests. The live
+demo does not use it, and nothing below describes it.
+
 Fixed rules decide every rupee; an LLM only says it; a guard checks every sentence before it is spoken.
 
 Live demo: **[voicedesk-vv03.onrender.com](https://voicedesk-vv03.onrender.com)** · Demo video (58 s, 9:16): **[English](docs/media/voicedesk_trial_en.mp4)** · **[Hindi](docs/media/voicedesk_trial_hi.mp4)**
@@ -143,7 +147,8 @@ The same check runs on the live T-Mart store: 3,000 random negotiations in the t
 
 ### Languages
 
-Hindi (Devanagari), English and Hinglish (romanised Hindi, or a mix). `negotiation/language.js`
+The live demo is locked to English; this describes the code with the `englishOnly` flag off. Hindi
+(Devanagari), English and Hinglish (romanised Hindi, or a mix). `negotiation/language.js`
 classifies each caller turn and the reply mirrors it; the caller can also pick a language on the page,
 which becomes Whisper's language hint. Units are said per language ("₹1300 प्रति बोरी", "per bori").
 The number parser reads digits, `₹` / `Rs` / `/-`, Devanagari digits, romanised Hindi 1–99 plus sau /
@@ -225,13 +230,17 @@ dialogue manager and guard, with a real Groq model phrasing every reply. It prin
 tokens it expects to use, keeps under the 8K tokens-per-minute limit, and stops at 50% of the day's
 quota. `--benchmark a,b,c` compares models. `npm run eval:mock` runs offline.
 
-Latest run ([`backend/eval/results.md`](backend/eval/results.md)): `openai/gpt-oss-120b`, 20 personas.
+These buyers bargain in Hindi, English and Hinglish over the older 20-item seed catalogue
+(`backend/src/demo/seedData.js`), not the live T-Mart store.
+
+Latest real-model run, 13 December 2026 ([`backend/eval/results.md`](backend/eval/results.md)): `openai/gpt-oss-120b`, 20 personas.
 
 | Metric | Value |
 |---|---|
 | Floor violations (replies + deals) | **0** |
 | Guard rewrite rate | 0% (0 of 63 LLM calls) |
-| Close rate | 80% (16/20) |
+| Close rate, first 20 buyers | 80% (16/20) |
+| Close rate, all 60 buyers (mock LLM, `npm run eval:mock`, 23 December 2026) | **68.3% (41/60)** |
 | Avg final price above floor | ₹20.9 per unit, 1.2% |
 | Avg concession rounds | 1.8 |
 | LLM latency | p50 541 ms, p95 920 ms |
@@ -245,9 +254,10 @@ Model benchmark, same 20 personas ([`benchmark.md`](backend/eval/benchmark.md)):
 | openai/gpt-oss-120b (eval default) | 0% | 0 | 550 / 806 | 468 |
 | qwen/qwen3.8-27b | 17.5% (3.2% in another run) | 0 | 170 / 339 | 404 |
 
-The prompt's output rules and examples took the guard rewrite rate on qwen from **58.7% to 3.2%** on the
-same personas ([before](backend/eval/results-before.md) / [after](backend/eval/results-after.md)).
-The buyers are scripted bots, so close rate and margins describe this engine against those bots only.
+On qwen, the prompt's output rules and examples cut guard rewrites from **58.7%** (37 of 63) to 3.2% in one run
+and **17.5%** in a repeat run on the same 20 personas, so expect it to vary between runs ([before](backend/eval/results-before.md) / [after](backend/eval/results-after.md)).
+The buyers are scripted bots, so close rate and margins describe this engine against those bots only; the
+close rate with real callers has never been measured.
 
 ## Voice latency
 
@@ -407,7 +417,7 @@ profile; returns the call token), `GET /demo-config` (the demo store with its ed
 
 ```bash
 cd backend
-npm test             # 135 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
+npm test             # 149 tests, offline: mock STT/LLM, mongodb-memory-server, no keys
 npm run coverage     # c8 thresholds: lines 80, functions 75, branches 70
 npm run lint
 cd ../frontend && npm run build   # type check + build
@@ -428,9 +438,10 @@ voice call without a browser).
 
 ```
 backend/
-  scripts/   seed-demo, create-client, demo-start, eval-negotiation, latency-report, voice-call,
+  scripts/   seed-demo, create-client, hash-api-keys, demo-start, eval-negotiation, latency-report, voice-call,
              groq-turn, whisper-check
-  eval/      results.md, benchmark.md, results-before/after.md, latency.md, loadtest.mjs
+  eval/      results.md, benchmark.md, results-before/after.md, latency.md, loadtest.mjs,
+             floor.mjs, speech.mjs
   src/
     ws/          CallHandler (one call's state, start and end), demo and call-slot limiters
       call/      messages, listening (STT, barge-in), turns, speech (browser voice, turn metrics), speak, echo
@@ -449,13 +460,20 @@ frontend/    Vite + TypeScript: index.html (landing), app.html (call, catalog, h
              public/ has the AudioWorklet;
              built to dist/
 render.yaml  Render free blueprint
-bargain/     an earlier Python (FastAPI) prototype; not used by this service
+bargain/     an older, separate Python (FastAPI) prototype; not used by this service or the live demo
 ```
+
+## Licence
+
+[MIT](LICENSE)
 
 ## Known issues and what is not verified
 
 - **Voice quality depends on the caller's browser.** Some browsers have no Hindi voice; the agent then
   answers in romanised Hinglish read by an English voice.
+- **Speech accuracy, task completion and results with real callers have never been measured.**
+  [`docs/speech-evaluation.md`](docs/speech-evaluation.md) says how to collect recordings; `backend/eval/speech.mjs`
+  scores them.
 - **Whisper on real Hindi and Hinglish speech is not measured yet.** The scripted calls used the Windows
   English text-to-speech voice as the caller; on romanised Hinglish it produced "Shual Karate Kia Hai"
   for "chawal ka rate kya hai". Switch `GROQ_STT_MODEL` to `whisper-large-v3` if real callers show the
