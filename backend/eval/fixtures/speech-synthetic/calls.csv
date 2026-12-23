@@ -1,0 +1,4 @@
+call_id,caller,task,completed,notes,source
+c1,made-up-1,order 100 kg of rice,yes,,synthetic
+c2,made-up-1,ask the price of a fan,yes,,synthetic
+c3,made-up-2,order 5 TVs,no,"gave up, wrong quantity twice",synthetic

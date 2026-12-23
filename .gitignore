@@ -41,5 +41,8 @@ build/
 .idea/
 .vscode/
 
+# recordings of real people (docs/speech-evaluation.md)
+backend/eval/recordings/
+
 # private working notes
 brain/

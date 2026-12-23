@@ -1,0 +1,5 @@
+file,speaker,reference,hypothesis,source
+u1.wav,made-up-1,"I need 1,200 kg of basmati rice",i need 1200 kg of basmati rice.,synthetic
+u2.wav,made-up-1,can you do 89 a kg,can you do 99 a kg,synthetic
+u3.wav,made-up-2,what is the price of the ceiling fan,what is price of the sealing fan,synthetic
+u4.wav,made-up-2,okay deal,,synthetic

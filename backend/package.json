@@ -18,6 +18,7 @@
     "eval": "node scripts/eval-negotiation.mjs",
     "eval:mock": "node scripts/eval-negotiation.mjs --mock",
     "eval:floor": "node eval/floor.mjs",
+    "eval:speech": "node eval/speech.mjs",
     "loadtest": "node --import ./test/setup.mjs eval/loadtest.mjs"
   },
   "engines": {
