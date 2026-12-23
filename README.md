@@ -432,7 +432,8 @@ backend/
              groq-turn, whisper-check
   eval/      results.md, benchmark.md, results-before/after.md, latency.md, loadtest.mjs
   src/
-    ws/          CallHandler (browser voice, barge-in, turn metrics), demo and call-slot limiters
+    ws/          CallHandler (one call's state, start and end), demo and call-slot limiters
+      call/      messages, listening (STT, barge-in), turns, speech (browser voice, turn metrics), speak, echo
     middleware/  auth.js: API-key resolution (REST + WS)
     services/
       groq/         client (keep-alive pool, 429 retry), GroqLlm (streaming), quota, Whisper languages

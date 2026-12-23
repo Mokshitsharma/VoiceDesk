@@ -42,7 +42,7 @@ flowchart LR
 |---|---|---|
 | HTTP + WS server | `backend/src/app.js` | helmet CSP, CORS allowlist, `/healthz`, `/readyz`, `/metrics`, REST rate limit, WS upgrade with Origin check, first-message auth (close 4401), graceful shutdown |
 | Call limiter | `backend/src/ws/callLimiter.js` | global (20), per-IP, per-IP-per-minute and per-tenant caps; over the limit -> close 4429 before any paid provider is touched |
-| CallHandler | `backend/src/ws/callHandler.js` | one per call: frame size/rate limits, VAD end of utterance, barge-in (200 ms sustained speech), turn cap, max duration, outbound backpressure, per-turn timings, AI/recording disclosure |
+| CallHandler | `backend/src/ws/callHandler.js`, `backend/src/ws/call/` | one per call: frame size/rate limits, VAD end of utterance, barge-in (200 ms sustained speech), turn cap, max duration, outbound backpressure, per-turn timings, AI/recording disclosure |
 | DialogueManager | `backend/src/services/dialogue/DialogueManager.js` | ordered fast paths; only the last step calls the LLM |
 | BookingFlow / bookingService | `backend/src/services/booking/` | slot filling; chrono-node in the business time zone (default Asia/Kolkata); every field validated server-side and re-checked at write time; unique index prevents double booking |
 | Providers | `backend/src/services/{stt,tts,dialogue}/` | Deepgram STT/TTS, Groq LLM; offline echo/stub providers; circuit breakers in `util/circuitBreaker.js` |
