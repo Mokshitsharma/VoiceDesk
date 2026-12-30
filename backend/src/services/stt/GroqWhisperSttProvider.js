@@ -51,9 +51,10 @@ export class GroqWhisperSttProvider extends SttProvider {
   #inflight = new Set();
   #log = logger.child({ svc: 'stt.groq' });
 
-  constructor({ model = config.groq.sttModel, language = null, fetchImpl, sleep } = {}) {
+  constructor({ model = config.groq.sttModel, language = null, hint = null, fetchImpl, sleep } = {}) {
     super();
-    Object.assign(this, { model, fetchImpl, sleep });
+    // hint: { language, prompt } sent instead of the one for `language` (evals compare wordings with it)
+    Object.assign(this, { model, hint, fetchImpl, sleep });
     this.language = language; // caller's pick: 'hi' | 'en' | 'hinglish' | null (auto)
   }
 
@@ -91,7 +92,7 @@ export class GroqWhisperSttProvider extends SttProvider {
       form.append('model', this.model);
       form.append('response_format', 'verbose_json');
       form.append('temperature', '0');
-      const hint = whisperHint(this.language);
+      const hint = this.hint || whisperHint(this.language);
       if (hint.language) form.append('language', hint.language);
       if (hint.prompt) form.append('prompt', hint.prompt);
       const res = await groqPost('/audio/transcriptions', { model: this.model, form, timeoutMs: config.groq.sttTimeoutMs, fetchImpl: this.fetchImpl, sleep: this.sleep });
