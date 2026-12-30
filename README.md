@@ -31,7 +31,6 @@ Live demo: **[voicedesk-vv03.onrender.com](https://voicedesk-vv03.onrender.com)*
 </p>
 
 ![A call: the offers so far, with the Behind the scenes panel](docs/screenshot-call.png)
-<!-- Replace with a GIF of a real call once recorded. -->
 
 ## The problem
 
