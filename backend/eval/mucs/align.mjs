@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { CLIPS, DIR, loadCorpus } from './data.mjs';
 import { consonants } from './text.mjs';
 
-const MIN_MATCH = 0.4; // below this share of matched consonants the published times are kept
+const MIN_MATCH = 0.4; // below this share of matched consonants a clip takes its shift from its neighbours
+const MAX_JUMP = 4; // seconds
 const chars = process.argv[2];
 const corpus = [...loadCorpus().values()];
 const chosen = JSON.parse(readFileSync(CLIPS, 'utf8'));
@@ -56,25 +57,13 @@ function alignPairs(a, b) {
   return pairs.reverse();
 }
 
+/** Consonants heard, letter by letter: the local model can switch script inside a word. */
 function heard(recording) {
   const out = [];
-  let word = [];
-  const flush = () => {
-    const text = word.map((x) => x[0]).join('').toLowerCase();
-    if (/[\u0600-\u06FF]/.test(text)) {
-      for (const [c, t] of word) if (URDU[c] && URDU[c] !== out.at(-1)?.c) out.push({ c: URDU[c], t });
-      word = [];
-      return;
-    }
-    const cs = [...text].every((ch) => (ch >= 'a' && ch <= 'z') || (ch >= '\u0900' && ch <= '\u097F')) ? consonants(text) : '';
-    for (let k = 0; k < cs.length; k++) out.push({ c: cs[k], t: word[Math.min(word.length - 1, Math.floor((k * word.length) / cs.length))][1] });
-    word = [];
-  };
   for (const [c, t] of JSON.parse(readFileSync(join(chars, `${recording}.json`), 'utf8'))) {
-    if (/^[\s▁]*$/.test(c)) flush();
-    else word.push([c, t]);
+    const k = URDU[c] ?? (/[\u0915-\u0939]/.test(c) ? consonants(c) : '');
+    if (k && k !== out.at(-1)?.c) out.push({ c: k, t });
   }
-  flush();
   return out;
 }
 
@@ -108,18 +97,33 @@ for (const recording of new Set(corpus.filter((c) => want.has(c.id)).map((c) => 
   for (const [i, j] of alignPairs(said.map((x) => x.c), got.map((x) => x.c))) hit[said[i].i].push({ k: order[i], t: got[j].t });
   // First and last word, allowing 0.07 s for each consonant before the first match and after the last.
   const span = clips.map((_, i) => (seen[i] && hit[i].length / seen[i] >= MIN_MATCH ? { from: hit[i][0].t - 0.07 * hit[i][0].k, to: hit[i].at(-1).t + 0.07 * (seen[i] - 1 - hit[i].at(-1).k), match: hit[i].length / seen[i] } : null));
+  // Not heard well enough by the local model: the published times, moved as much as the nearest aligned clips.
+  // The same goes for a clip that lands more than MAX_JUMP away from where the clips around it do.
+  const ok = span.map((s) => s && s.to > s.from);
+  const moves = span.map((s, i) => (ok[i] ? s.from - clips[i].start : null));
+  const own = ok.map((yes, i) => {
+    if (!yes) return false;
+    const around = moves.map((m, k) => [Math.abs(k - i), m]).filter(([d, m]) => d && m != null).sort((a, b) => a[0] - b[0]).slice(0, 6).map((x) => x[1]).sort((a, b) => a - b);
+    return Math.abs(moves[i] - (around[2] + around[3]) / 2) <= MAX_JUMP;
+  });
+  clips.forEach((c, i) => {
+    if (own[i]) return;
+    const near = [...own.keys()].filter((k) => own[k]);
+    const prev = near.filter((k) => k < i).at(-1);
+    const next = near.find((k) => k > i);
+    const moved = [prev, next].filter((k) => k != null).map((k) => span[k].from - clips[k].start);
+    const shift = moved.reduce((x, y) => x + y, 0) / moved.length;
+    span[i] = { from: Math.max(c.start + shift, span[prev]?.to ?? 0), to: Math.min(c.end + shift, span[next]?.from ?? Infinity), match: 0 };
+    if (span[i].to - span[i].from < 1) Object.assign(span[i], { from: c.start + shift, to: c.end + shift });
+  });
   const quiet = quietest(recording);
   let kept = 0;
   const shifts = [];
   clips.forEach((c, i) => {
     if (!want.has(c.id)) return;
     const s = span[i];
-    if (!s || s.to <= s.from) {
-      kept++;
-      chosen.times[c.id] = [c.start, c.end, 0];
-      return;
-    }
-    const before = span[i - 1]?.to ?? s.from - 0.6;
+    if (!own[i]) kept++;
+    const before = Math.min(span[i - 1]?.to ?? 0, s.from);
     const after = span[i + 1]?.from ?? s.to + 0.8;
     const start = quiet(Math.max(before, s.from - 0.6), s.from);
     const end = quiet(s.to + 0.1, Math.max(s.to + 0.15, Math.min(after, s.to + 0.8)));
@@ -127,7 +131,7 @@ for (const recording of new Set(corpus.filter((c) => want.has(c.id)).map((c) => 
     shifts.push(start - c.start);
   });
   shifts.sort((a, b) => a - b);
-  summary.push(`${clips[0].speaker}: ${shifts.length + kept} clips, ${kept} kept as published, start moved by ${shifts.length ? `${shifts[0].toFixed(1)} to ${shifts.at(-1).toFixed(1)} s, median ${shifts[shifts.length >> 1].toFixed(1)} s` : '-'}`);
+  summary.push(`${clips[0].speaker}: ${shifts.length} clips, ${kept} timed by their neighbours, start moved by ${shifts.length ? `${shifts[0].toFixed(1)} to ${shifts.at(-1).toFixed(1)} s, median ${shifts[shifts.length >> 1].toFixed(1)} s` : '-'}`);
 }
 writeFileSync(CLIPS, JSON.stringify(chosen, null, 1) + '\n');
 console.log(summary.join('\n'));

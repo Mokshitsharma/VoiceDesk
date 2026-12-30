@@ -17,24 +17,43 @@ import numpy as np
 import sherpa_onnx
 
 STEP, SIDE = 20, 2  # windows of 20 s, heard with 2 s more on each side
+FEW = 8  # characters a second; fewer means the model went blank, so the window is heard again in shorter pieces
 
 model, data, out, *todo = sys.argv[1:]
 rec = sherpa_onnx.OfflineRecognizer.from_omnilingual_asr_ctc(
     model=f"{model}/model.int8.onnx", tokens=f"{model}/tokens.txt", num_threads=1
 )
+
+
+def hear(audio, at, step, side):
+    lo = max(0, at - side)
+    stream = rec.create_stream()
+    stream.accept_waveform(16000, audio[int(lo * 16000) : int((at + step + side) * 16000)])
+    rec.decode_stream(stream)
+    pairs = zip(stream.result.tokens, stream.result.timestamps)
+    return [[c, round(t + lo, 2)] for c, t in pairs if at <= t + lo < at + step]
+
+
+def letters(chars):
+    return sum(c.isalpha() for c, _ in chars)
+
+
 for name in todo:
     with wave.open(f"{data}/{name}.wav") as w:
         audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    path = f"{out}/{name}.json"
+    first = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else None  # go on from an earlier run
     chars = []
     for at in range(0, int(len(audio) / 16000) + 1, STEP):
-        lo = max(0, at - SIDE)
-        stream = rec.create_stream()
-        stream.accept_waveform(16000, audio[lo * 16000 : (at + STEP + SIDE) * 16000])
-        rec.decode_stream(stream)
-        for c, t in zip(stream.result.tokens, stream.result.timestamps):
-            if at <= t + lo < at + STEP:
-                chars.append([c, round(t + lo, 2)])
-    path = f"{out}/{name}.json"
+        best = [x for x in first if at <= x[1] < at + STEP] if first else hear(audio, at, STEP, SIDE)
+        for step, side in ((10, 1), (5, 0.5)):
+            for part in range(at, at + STEP, step):
+                old = [x for x in best if part <= x[1] < part + step]
+                if letters(old) < FEW * step and part * 16000 < len(audio) - 8000:
+                    new = hear(audio, part, step, side)
+                    if letters(new) > letters(old):
+                        best = sorted([x for x in best if x not in old] + new, key=lambda x: x[1])
+        chars += best
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(chars, f, ensure_ascii=False)
     os.rename(path + ".tmp", path)
