@@ -15,6 +15,7 @@ import { CLIPS, DIR, loadCorpus } from './data.mjs';
 import { consonants } from './text.mjs';
 
 const MIN_MATCH = 0.4; // below this share of matched consonants a clip takes its shift from its neighbours
+const SURE = 0.7;
 const MAX_JUMP = 4; // seconds
 const chars = process.argv[2];
 const corpus = [...loadCorpus().values()];
@@ -98,11 +99,13 @@ for (const recording of new Set(corpus.filter((c) => want.has(c.id)).map((c) => 
   // First and last word, allowing 0.07 s for each consonant before the first match and after the last.
   const span = clips.map((_, i) => (seen[i] && hit[i].length / seen[i] >= MIN_MATCH ? { from: hit[i][0].t - 0.07 * hit[i][0].k, to: hit[i].at(-1).t + 0.07 * (seen[i] - 1 - hit[i].at(-1).k), match: hit[i].length / seen[i] } : null));
   // Not heard well enough by the local model: the published times, moved as much as the nearest aligned clips.
-  // The same goes for a clip that lands more than MAX_JUMP away from where the clips around it do.
+  // The same goes for a weak match that lands more than MAX_JUMP away from where the clips around it do. A strong
+  // one is believed: some recordings do jump by several seconds.
   const ok = span.map((s) => s && s.to > s.from);
   const moves = span.map((s, i) => (ok[i] ? s.from - clips[i].start : null));
   const own = ok.map((yes, i) => {
     if (!yes) return false;
+    if (span[i].match >= SURE) return true;
     const around = moves.map((m, k) => [Math.abs(k - i), m]).filter(([d, m]) => d && m != null).sort((a, b) => a[0] - b[0]).slice(0, 6).map((x) => x[1]).sort((a, b) => a - b);
     return Math.abs(moves[i] - (around[2] + around[3]) / 2) <= MAX_JUMP;
   });

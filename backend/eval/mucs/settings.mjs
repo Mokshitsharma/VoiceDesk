@@ -1,6 +1,9 @@
 /**
  * Speech-to-text settings compared on the dev clips. `language` is the caller's language as the app
  * sets it; `hint` replaces the app's own hint; `model` replaces the live model.
+ *
+ * Choice, written down before the full dev run: of `mixed` and `mixed-large`, the one with the lower normalised word
+ * error rate on all 100 dev clips, unless it gets fewer numbers right by more than two. It runs once on final.
  */
 // Shop talk in the mixed script Hinglish is usually written in: Hindi in Devanagari, English in Roman, digits.
 const MIXED = { language: 'hi', prompt: 'भैया, basmati rice का rate क्या है? 20 bag चाहिए, 1250 में दे दो। Sugar का price check करके order confirm करें।' };

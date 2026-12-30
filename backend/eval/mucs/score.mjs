@@ -31,7 +31,7 @@ const score = (ids, got) =>
   ids.map((id) => {
     const { reference, speaker } = corpus.get(id);
     const r = got.get(id);
-    return { ...r, reference, speaker, fit: chosen.timing[speaker].fit, raw: wordErrors(reference, r.text), same: errors(reference, r.text), num: numbers(reference, r.text), ek: numbers(reference, r.text, { ek: true }) };
+    return { ...r, reference, speaker, match: chosen.times[id][2], raw: wordErrors(reference, r.text), same: errors(reference, r.text), num: numbers(reference, r.text), ek: numbers(reference, r.text, { ek: true }) };
   });
 const bySpeaker = (xs) => [...Map.groupBy(xs, (x) => x.speaker).values()];
 const wer = (key) => (xs) => sum(xs, (x) => x[key].errors) / sum(xs, (x) => x[key].words);
@@ -77,8 +77,8 @@ if (split === 'dev') {
   const row = (label, ys) => ys.length && console.log(`| ${label} | ${ys.length} | ${bySpeaker(ys).length} | ${pct(wer('raw')(ys))} | ${ci(est(ys, wer('same')))} | ${sum(ys, (x) => x.num.right)} of ${sum(ys, (x) => x.num.n)} |`);
   row('with a spoken number', xs.filter((x) => x.num.n));
   row('without', xs.filter((x) => !x.num.n));
-  row('clip times confirmed (fit 0.8 or more)', xs.filter((x) => x.fit >= 0.8));
-  row('clip times not confirmed', xs.filter((x) => x.fit < 0.8));
+  row('clip times found from their own words', xs.filter((x) => x.match));
+  row('clip times taken from neighbouring clips', xs.filter((x) => !x.match));
   const t = ms(xs);
   const q = (p) => Math.round(quantile(t, p));
   console.log(`\nResponse time, ${t.length} requests with no free-limit pause: p50 ${q(0.5)} ms, p95 ${q(0.95)} ms, slowest ${Math.max(...t)} ms. With the ${config.audio.vadSilenceMs} ms of silence that ends a turn: p50 ${q(0.5) + config.audio.vadSilenceMs} ms, p95 ${q(0.95) + config.audio.vadSilenceMs} ms.`);
@@ -86,5 +86,5 @@ if (split === 'dev') {
   console.log(`\nDropped by the app (every word counted as missing): ${dropped.length}${dropped.length ? ` (${Object.entries(Object.groupBy(dropped, (x) => x.skipped)).map(([k, v]) => `${k} ${v.length}`).join(', ')})` : ''}.`);
   console.log('\n## The 10 worst clips\n\nMost wrong words first.\n');
   for (const x of [...xs].sort((a, b) => b.same.errors - a.same.errors || a.same.words - b.same.words).slice(0, 10))
-    console.log(`- \`${x.id}\` ${x.same.errors} errors, ${x.same.words} words, timing fit ${x.fit}\n  - said: ${x.reference}\n  - heard: ${x.text || `(dropped: ${x.skipped})`}`);
+    console.log(`- \`${x.id}\` ${x.same.errors} errors, ${x.same.words} words, timing ${x.match ? `match ${x.match}` : 'from neighbours'}\n  - said: ${x.reference}\n  - heard: ${x.text || `(dropped: ${x.skipped})`}`);
 }

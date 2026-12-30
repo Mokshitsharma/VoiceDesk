@@ -4,7 +4,7 @@
  *   node eval/mucs/data.mjs download          443 MB into eval/recordings/mucs/ (git ignores it), checked by SHA-256
  *   node eval/mucs/data.mjs select            writes eval/mucs/clips.json again; the same seed gives the same clips
  *
- * The audio is never committed. clips.json holds only clip ids.
+ * The audio is never committed. clips.json holds only clip ids and times (see align.mjs).
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -49,8 +49,7 @@ export function loadCorpus(dir = DIR) {
 }
 
 /** The clip's samples: mono 16-bit 16 kHz, cut out of the long recording without reading all of it. */
-export function clipPcm({ recording, start, end }, shift = 0, dir = DIR) {
-  const at = Math.max(0, start + shift);
+export function clipPcm(recording, start, end, dir = DIR) {
   const fd = openSync(join(dir, 'test', `${recording}.wav`), 'r');
   try {
     const head = Buffer.alloc(4096);
@@ -58,55 +57,12 @@ export function clipPcm({ recording, start, end }, shift = 0, dir = DIR) {
     const fmt = head.indexOf('fmt ') + 8;
     const data = head.indexOf('data') + 8;
     if (fmt < 8 || data < 8 || head.readUInt16LE(fmt + 2) !== 1 || head.readUInt32LE(fmt + 4) !== 16000 || head.readUInt16LE(fmt + 14) !== 16) throw new Error(`${recording}: not mono 16-bit 16 kHz`);
-    const pcm = Buffer.alloc(Math.round((end + shift - at) * 16000) * 2);
-    const n = readSync(fd, pcm, 0, pcm.length, data + Math.round(at * 16000) * 2);
+    const pcm = Buffer.alloc(Math.round((end - start) * 16000) * 2);
+    const n = readSync(fd, pcm, 0, pcm.length, data + Math.round(start * 16000) * 2);
     return pcm.subarray(0, n - (n % 2));
   } finally {
     closeSync(fd);
   }
-}
-
-/**
- * Some recordings have every published clip time off by about a second, so the words of one clip are in
- * the audio of the next. Clip borders should fall in pauses: for each shift from -5 to +5 s, count the borders
- * with a pause within 0.3 s. A recording is shifted only when that is clear: at least MIN_FIT of its borders fit
- * after the shift, and MIN_GAIN more than before. This looks at loudness only, never at a transcript or a score,
- * and it was fixed before any final clip was transcribed.
- */
-const MIN_FIT = 0.8;
-const MIN_GAIN = 0.2;
-export function timing(clips, dir = DIR) {
-  const wav = readFileSync(join(dir, 'test', `${clips[0].recording}.wav`));
-  const from = wav.indexOf('data') + 8;
-  const FRAME = 1600; // 0.1 s
-  const energy = [];
-  for (let f = 0; from + (f + 1) * FRAME * 2 <= wav.length; f++) {
-    let sum = 0;
-    for (let i = 0; i < FRAME; i += 8) sum += wav.readInt16LE(from + (f * FRAME + i) * 2) ** 2;
-    energy.push(Math.sqrt(sum / (FRAME / 8)));
-  }
-  const limit = [...energy].sort((a, b) => a - b)[energy.length >> 1] * 0.25;
-  const quiet = energy.map((e) => e < limit);
-  const borders = [...new Set(clips.flatMap((c) => [c.start, c.end]))];
-  const fit = (shift) => {
-    let hit = 0;
-    let n = 0;
-    for (const b of borders) {
-      const i = Math.round((b + shift) * 10);
-      if (i < 3 || i >= quiet.length - 4) continue;
-      n++;
-      for (let j = i - 3; j < i + 3; j++) if (quiet[j] && quiet[j + 1]) {
-        hit++;
-        break;
-      }
-    }
-    return n ? hit / n : 0;
-  };
-  const published = fit(0);
-  let best = { shift: 0, fit: published };
-  for (let k = -10; k <= 10; k++) if (fit(k / 2) > best.fit) best = { shift: k / 2, fit: fit(k / 2) };
-  const use = best.fit >= MIN_FIT && best.fit - published >= MIN_GAIN;
-  return { shift: use ? best.shift : 0, fitPublished: +published.toFixed(2), fit: +(use ? best.fit : published).toFixed(2) };
 }
 
 /** Dev and final have different speakers. Every number clip is used; the rest is filled in turn from each speaker. */
@@ -170,11 +126,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else if (process.argv[2] === 'select') {
     const corpus = loadCorpus();
     const s = selectClips(corpus);
-    s.timing = {};
-    for (const id of [...s.dev.ids, ...s.final.ids]) {
-      const { speaker } = corpus.get(id);
-      s.timing[speaker] ??= timing([...corpus.values()].filter((c) => c.speaker === speaker));
-    }
+    // The times from align.mjs belong to the clips, so they stay when the choice is made again.
+    if (existsSync(CLIPS)) s.times = JSON.parse(readFileSync(CLIPS, 'utf8')).times;
     writeFileSync(CLIPS, JSON.stringify(s, null, 1) + '\n');
     for (const k of ['dev', 'final']) console.log(k, s[k].ids.length, 'clips,', s[k].numberClips, 'with numbers,', s[k].speakers, 'speakers');
   } else {

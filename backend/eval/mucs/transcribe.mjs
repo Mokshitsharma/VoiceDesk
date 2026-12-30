@@ -53,7 +53,7 @@ let last = 0;
 let limited = 0;
 while (todo.length) {
   const clip = corpus.get(todo[0]);
-  const pcm = clipPcm(clip, chosen.timing[clip.speaker].shift);
+  const pcm = clipPcm(clip.recording, chosen.times[clip.id][0], chosen.times[clip.id][1]);
   const sec = Math.min(30, pcm.length / 32000);
   const billed = Math.max(MIN_BILLED_SECONDS, sec);
   const { headers, headersSeenAt } = await quotaStatus(model);
