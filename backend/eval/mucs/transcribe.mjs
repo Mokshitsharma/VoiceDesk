@@ -7,10 +7,11 @@
  * continue. Requests are spaced to stay inside the free limits this key had in December 2026, for each
  * model: 100 requests a day (they come back one every 14.4 minutes), about 10 a minute, and 1,800 billed audio
  * seconds an hour (a request is billed as at least 10 s). 25 requests are always left for the live demo, which
- * stops offering voice at 80% used. So 300 clips take about three days: the script stops when
+ * stops offering voice at 80% used. What Groq last said is left is kept between runs, so a new run does not
+ * have to spend a request to find out. So 300 clips take about three days: the script stops when
  * the day's requests are used, and goes on when it is run again.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLIPS, DIR, clipPcm, loadCorpus } from './data.mjs';
@@ -45,6 +46,13 @@ const todo = chosen[split].ids.slice(0, Number(first) || undefined).filter((id) 
 const GAP_MS = 6500;
 const KEEP = 25;
 const HOUR = 3600_000;
+const left = join(DIR, `left-${model}.json`); // { remaining, limit, at }: the last count from Groq
+/** Requests free now: the last count, plus the whole ones that came back since. Null when never seen. */
+function remainingNow() {
+  if (!existsSync(left)) return null;
+  const q = JSON.parse(readFileSync(left, 'utf8'));
+  return Math.min(q.limit, q.remaining + Math.floor((Date.now() - q.at) / ((24 * HOUR) / q.limit)));
+}
 const sent = jsonl(ledger);
 const billedSince = (ms) => sent.filter((x) => x.at > Date.now() - ms).reduce((n, x) => n + x.sec, 0);
 
@@ -56,9 +64,9 @@ while (todo.length) {
   const pcm = clipPcm(clip.recording, chosen.times[clip.id][0], chosen.times[clip.id][1]);
   const sec = Math.min(30, pcm.length / 32000);
   const billed = Math.max(MIN_BILLED_SECONDS, sec);
-  const { headers } = await quotaStatus(model);
-  if (headers?.requestsRemaining <= KEEP) {
-    console.log(`${split} ${name}: ${done.size} saved, ${todo.length} left. Today's free requests are used; run the same command again in some hours.`);
+  const remaining = remainingNow();
+  if (remaining != null && remaining <= KEEP) {
+    console.log(`${split} ${name}: ${done.size} saved, ${todo.length} left. ${remaining} requests free, ${KEEP} kept for the live demo; run the same command again in some hours.`);
     process.exit(2);
   }
   if (billedSince(HOUR) + billed > 1_700) {
@@ -77,6 +85,11 @@ while (todo.length) {
     stt.endUtterance();
   });
   await stt.close();
+  const q = await quotaStatus(model);
+  if (q.headers?.requestsRemaining != null) {
+    const remaining = r.err?.code === 'RATE_LIMITED' ? 0 : q.headers.requestsRemaining;
+    writeFileSync(left, JSON.stringify({ remaining, limit: q.headers.requestsPerDay, at: q.headersSeenAt }));
+  }
   if (r.err) {
     if (++limited > 8 || (r.err.code !== 'RATE_LIMITED' && !/abort|fetch failed|groq 5/.test(r.err.message))) {
       console.error(`Stopped: ${r.err.message}. ${done.size} clips are saved; run the same command again to go on.`);
