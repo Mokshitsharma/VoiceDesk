@@ -93,3 +93,8 @@
 {"id":"161768_ZQC2TFqLsvNDq9bP_0010","sec":3.45,"text":"यह Microsoft Office PowerPoint के सम्तुल्य है।","heardAs":"Hindi","ms":883}
 {"id":"124478_x8iijxWeCf26KNpC_0013","sec":5.11,"text":"Entrance tab screen पर वस्तु के प्रदर्शन के तरीके को नियंद्रित करता है।","heardAs":"Hindi","ms":1024}
 {"id":"408467_5baFeyjOxK8JQnNG_0031","sec":3.06,"text":"Auto, output 0 है।","heardAs":"Hindi","ms":517}
+{"id":"408467_5baFeyjOxK8JQnNG_0060","sec":2.29,"text":"Output निम्न की तरह दिखता है।","heardAs":"Hindi","ms":610}
+{"id":"408467_5baFeyjOxK8JQnNG_0098","sec":6,"text":"प्रदर्शित output देख सकते हैं। Values stored in register memory","heardAs":"Hindi","ms":1331}
+{"id":"408467_5baFeyjOxK8JQnNG_0101","sec":6.66,"text":"एक नियतकारे में पहले 5 numbers के जोड को print करने के लिए एक program लिखें।","heardAs":"Hindi","ms":424}
+{"id":"408467_5baFeyjOxK8JQnNG_0045","sec":5.15,"text":"ऐसा इसलिए है क्योंकि हमने i की value 0 से initialize की है।","heardAs":"Hindi","ms":419}
+{"id":"408467_5baFeyjOxK8JQnNG_0002","sec":12.59,"text":"इस tutorial के लिए मैं उपयोग कर रही हूँ Ubuntu Operating System version 11.10 और Ubuntu पर GCC Compiler version 4.6.1","heardAs":"Hindi","ms":2054}
