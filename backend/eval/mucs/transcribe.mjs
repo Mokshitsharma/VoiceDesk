@@ -7,7 +7,8 @@
  * continue. Requests are spaced to stay inside the free limits this key had in December 2026, for each
  * model: 100 requests a day (they come back one every 14.4 minutes), about 10 a minute, and 1,800 billed audio
  * seconds an hour (a request is billed as at least 10 s). 25 requests are always left for the live demo, which
- * stops offering voice at 80% used. So 300 clips take about three days; the script waits, or can be restarted.
+ * stops offering voice at 80% used. So 300 clips take about three days: the script stops when
+ * the day's requests are used, and goes on when it is run again.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -42,7 +43,6 @@ const chosen = JSON.parse(readFileSync(CLIPS, 'utf8'));
 const todo = chosen[split].ids.slice(0, Number(first) || undefined).filter((id) => !done.has(id));
 
 const GAP_MS = 6500;
-const REFILL_MS = 14.4 * 60_000;
 const KEEP = 25;
 const HOUR = 3600_000;
 const sent = jsonl(ledger);
@@ -56,10 +56,10 @@ while (todo.length) {
   const pcm = clipPcm(clip.recording, chosen.times[clip.id][0], chosen.times[clip.id][1]);
   const sec = Math.min(30, pcm.length / 32000);
   const billed = Math.max(MIN_BILLED_SECONDS, sec);
-  const { headers, headersSeenAt } = await quotaStatus(model);
-  if (headers?.requestsRemaining <= KEEP && Date.now() - headersSeenAt < REFILL_MS * (KEEP + 1 - headers.requestsRemaining)) {
-    await sleep(30_000);
-    continue;
+  const { headers } = await quotaStatus(model);
+  if (headers?.requestsRemaining <= KEEP) {
+    console.log(`${split} ${name}: ${done.size} saved, ${todo.length} left. Today's free requests are used; run the same command again in some hours.`);
+    process.exit(2);
   }
   if (billedSince(HOUR) + billed > 1_700) {
     await sleep(30_000);
